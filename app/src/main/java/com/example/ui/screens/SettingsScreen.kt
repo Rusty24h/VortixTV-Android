@@ -1,11 +1,18 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,9 +36,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
@@ -39,12 +50,16 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCode2
@@ -53,8 +68,10 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -89,6 +106,7 @@ import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
 import com.example.data.model.StartupBehavior
 import com.example.data.model.StbModel
+import com.example.data.model.StreamItemEntity
 import com.example.data.model.StreamOutputFormat
 import com.example.data.model.SubtitleEncoding
 import com.example.data.model.SurfaceStyle
@@ -151,6 +169,7 @@ fun SettingsScreen(
     activeProfile: UserProfileEntity,
     providers: List<ProviderEntity>,
     categories: List<CategoryEntity>,
+    hiddenChannels: List<StreamItemEntity> = emptyList(),
     offlineStorageMb: Float,
     dvrStorageMb: Float,
     drmCapabilities: DeviceDrmCapabilities,
@@ -167,6 +186,13 @@ fun SettingsScreen(
     onSetPreferredAudioLanguage: (String) -> Unit = {},
     onSetPreferredSubtitleLanguage: (String) -> Unit = {},
     onSetAutoCheckUpdates: (Boolean) -> Unit = {},
+    onSetAutoRotatePlayerLandscape: (Boolean) -> Unit = {},
+    onSetAudioSyncOffsetMs: (Long) -> Unit = {},
+    onSetTmdbApiKey: (String) -> Unit = {},
+    onSetTmdbEnrichmentEnabled: (Boolean) -> Unit = {},
+    onSyncTvHomeChannels: () -> Unit = {},
+    onUnhideChannel: (StreamItemEntity) -> Unit = {},
+    onUnhideAllChannels: () -> Unit = {},
     onSetAccentTheme: (AccentTheme) -> Unit,
     onSetSurfaceStyle: (SurfaceStyle) -> Unit,
     onSetBufferProfile: (BufferProfile) -> Unit,
@@ -213,6 +239,7 @@ fun SettingsScreen(
     var activeSection by remember { mutableStateOf(SettingsSection.SOURCES) }
     var showPinSetup by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<ProviderEntity?>(null) }
+    var showStartupBehaviorDrawer by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -222,10 +249,15 @@ fun SettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) onImportBackup(uri) }
 
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize()
-    ) {
+    if (showStartupBehaviorDrawer) {
+        BackHandler { showStartupBehaviorDrawer = false }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -322,6 +354,7 @@ fun SettingsScreen(
                         activeProfile = activeProfile,
                         providers = providers,
                         categories = categories,
+                        hiddenChannels = hiddenChannels,
                         offlineStorageMb = offlineStorageMb,
                         dvrStorageMb = dvrStorageMb,
                         drmCapabilities = drmCapabilities,
@@ -330,6 +363,7 @@ fun SettingsScreen(
                         onOpenQrSetup = onOpenQrSetup,
                         onOpenProfileSwitcher = onOpenProfileSwitcher,
                         onEditProvider = { editingProvider = it },
+                        onOpenStartupDrawer = { showStartupBehaviorDrawer = true },
                         onResyncProvider = onResyncProvider,
                         onDeleteProvider = onDeleteProvider,
                         onSetStartupBehavior = onSetStartupBehavior,
@@ -338,6 +372,13 @@ fun SettingsScreen(
                         onSetPreferredAudioLanguage = onSetPreferredAudioLanguage,
                         onSetPreferredSubtitleLanguage = onSetPreferredSubtitleLanguage,
                         onSetAutoCheckUpdates = onSetAutoCheckUpdates,
+                        onSetAutoRotatePlayerLandscape = onSetAutoRotatePlayerLandscape,
+                        onSetAudioSyncOffsetMs = onSetAudioSyncOffsetMs,
+                        onSetTmdbApiKey = onSetTmdbApiKey,
+                        onSetTmdbEnrichmentEnabled = onSetTmdbEnrichmentEnabled,
+                        onSyncTvHomeChannels = onSyncTvHomeChannels,
+                        onUnhideChannel = onUnhideChannel,
+                        onUnhideAllChannels = onUnhideAllChannels,
                         onSetAccentTheme = onSetAccentTheme,
                         onSetSurfaceStyle = onSetSurfaceStyle,
                         onSetBufferProfile = onSetBufferProfile,
@@ -411,6 +452,7 @@ fun SettingsScreen(
                         activeProfile = activeProfile,
                         providers = providers,
                         categories = categories,
+                        hiddenChannels = hiddenChannels,
                         offlineStorageMb = offlineStorageMb,
                         dvrStorageMb = dvrStorageMb,
                         drmCapabilities = drmCapabilities,
@@ -419,6 +461,7 @@ fun SettingsScreen(
                         onOpenQrSetup = onOpenQrSetup,
                         onOpenProfileSwitcher = onOpenProfileSwitcher,
                         onEditProvider = { editingProvider = it },
+                        onOpenStartupDrawer = { showStartupBehaviorDrawer = true },
                         onResyncProvider = onResyncProvider,
                         onDeleteProvider = onDeleteProvider,
                         onSetStartupBehavior = onSetStartupBehavior,
@@ -427,6 +470,13 @@ fun SettingsScreen(
                         onSetPreferredAudioLanguage = onSetPreferredAudioLanguage,
                         onSetPreferredSubtitleLanguage = onSetPreferredSubtitleLanguage,
                         onSetAutoCheckUpdates = onSetAutoCheckUpdates,
+                        onSetAutoRotatePlayerLandscape = onSetAutoRotatePlayerLandscape,
+                        onSetAudioSyncOffsetMs = onSetAudioSyncOffsetMs,
+                        onSetTmdbApiKey = onSetTmdbApiKey,
+                        onSetTmdbEnrichmentEnabled = onSetTmdbEnrichmentEnabled,
+                        onSyncTvHomeChannels = onSyncTvHomeChannels,
+                        onUnhideChannel = onUnhideChannel,
+                        onUnhideAllChannels = onUnhideAllChannels,
                         onSetAccentTheme = onSetAccentTheme,
                         onSetSurfaceStyle = onSetSurfaceStyle,
                         onSetBufferProfile = onSetBufferProfile,
@@ -478,6 +528,41 @@ fun SettingsScreen(
                 }
             }
         }
+        }
+
+        // Slide-over Drawer for selecting Launch Screen on Startup
+        AnimatedVisibility(
+            visible = showStartupBehaviorDrawer,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { showStartupBehaviorDrawer = false }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showStartupBehaviorDrawer,
+            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            StartupBehaviorDrawer(
+                selectedBehavior = settings.startupBehavior,
+                onSelect = { chosen ->
+                    onSetStartupBehavior(chosen)
+                    showStartupBehaviorDrawer = false
+                },
+                onClose = { showStartupBehaviorDrawer = false }
+            )
+        }
     }
 
     if (showPinSetup) {
@@ -513,6 +598,7 @@ private fun SettingsSectionContent(
     activeProfile: UserProfileEntity,
     providers: List<ProviderEntity>,
     categories: List<CategoryEntity>,
+    hiddenChannels: List<StreamItemEntity>,
     offlineStorageMb: Float,
     dvrStorageMb: Float,
     drmCapabilities: DeviceDrmCapabilities,
@@ -521,6 +607,7 @@ private fun SettingsSectionContent(
     onOpenQrSetup: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onEditProvider: (ProviderEntity) -> Unit,
+    onOpenStartupDrawer: () -> Unit,
     onResyncProvider: (ProviderEntity) -> Unit,
     onDeleteProvider: (ProviderEntity) -> Unit,
     onSetStartupBehavior: (StartupBehavior) -> Unit,
@@ -529,6 +616,13 @@ private fun SettingsSectionContent(
     onSetPreferredAudioLanguage: (String) -> Unit,
     onSetPreferredSubtitleLanguage: (String) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit,
+    onSetAutoRotatePlayerLandscape: (Boolean) -> Unit,
+    onSetAudioSyncOffsetMs: (Long) -> Unit,
+    onSetTmdbApiKey: (String) -> Unit,
+    onSetTmdbEnrichmentEnabled: (Boolean) -> Unit,
+    onSyncTvHomeChannels: () -> Unit,
+    onUnhideChannel: (StreamItemEntity) -> Unit,
+    onUnhideAllChannels: () -> Unit,
     onSetAccentTheme: (AccentTheme) -> Unit,
     onSetSurfaceStyle: (SurfaceStyle) -> Unit,
     onSetBufferProfile: (BufferProfile) -> Unit,
@@ -730,39 +824,68 @@ private fun SettingsSectionContent(
             SettingsSection.STARTUP -> {
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Launch Screen on Startup", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text(
-                                text = "Choose where VortixTV opens every time you launch the app or power on your Android TV.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textMuted
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                StartupBehavior.entries.forEach { behavior ->
-                                    val selected = settings.startupBehavior == behavior
-                                    VortixGlassCard(
-                                        onClick = { onSetStartupBehavior(behavior) },
-                                        selected = selected,
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("startup_behavior_${behavior.name}")
-                                    ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(behavior.label, style = MaterialTheme.typography.titleSmall, color = Color.White)
-                                                Text(behavior.description, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
-                                            }
-                                            if (selected) {
-                                                VortixStatusBadge("ACTIVE", DrmEmerald)
-                                            }
-                                        }
-                                    }
+                            var isTriggerFocused by remember { mutableStateOf(false) }
+                            val triggerShape = RoundedCornerShape(12.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(triggerShape)
+                                    .background(
+                                        if (isTriggerFocused) Color.White
+                                        else colors.canvasBackground.copy(alpha = 0.65f)
+                                    )
+                                    .border(
+                                        width = if (isTriggerFocused) 2.dp else 1.dp,
+                                        color = if (isTriggerFocused) Color.White else colors.accent.copy(alpha = 0.45f),
+                                        shape = triggerShape
+                                    )
+                                    .onFocusChanged { isTriggerFocused = it.isFocused }
+                                    .clickable(onClick = onOpenStartupDrawer)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .testTag("startup_behavior_drawer_trigger")
+                            ) {
+                                Icon(
+                                    imageVector = settings.startupBehavior.icon(),
+                                    contentDescription = null,
+                                    tint = if (isTriggerFocused) Color.Black else colors.accentGlow,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Open on Launch",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isTriggerFocused) Color.Black.copy(alpha = 0.72f) else colors.textMuted
+                                    )
+                                    Text(
+                                        text = settings.startupBehavior.label,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isTriggerFocused) Color.Black else Color.White
+                                    )
+                                    Text(
+                                        text = settings.startupBehavior.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isTriggerFocused) Color.Black.copy(alpha = 0.70f) else colors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                                VortixStatusBadge(
+                                    text = "CHANGE",
+                                    tint = if (isTriggerFocused) Color.Black else colors.accentGlow
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Choose startup screen",
+                                    tint = if (isTriggerFocused) Color.Black else Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                     }
@@ -918,6 +1041,65 @@ private fun SettingsSectionContent(
                         }
                     }
                 }
+
+                item {
+                    var tmdbKeyDraft by remember(settings.tmdbApiKey) { mutableStateOf(settings.tmdbApiKey) }
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Cinema Artwork & Android TV Launcher", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            SettingsToggleRow(
+                                label = "Auto-Enrich VOD & Series Artwork",
+                                subtitle = "Fetch HD posters, backdrops, ratings, cast & trailers via TMDB (or automatic free Cinemeta fallback)",
+                                checked = settings.tmdbEnrichmentEnabled,
+                                onCheckedChange = onSetTmdbEnrichmentEnabled,
+                                testTag = "settings_tmdb_toggle"
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = tmdbKeyDraft,
+                                    onValueChange = { tmdbKeyDraft = it },
+                                    label = { Text("TMDB API Key / Read Token (Optional)") },
+                                    placeholder = { Text("Leave blank for free Cinemeta fallback") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("settings_tmdb_key_input")
+                                )
+                                VortixTvButton(
+                                    label = "Save Key",
+                                    compact = true,
+                                    primary = true,
+                                    onClick = { onSetTmdbApiKey(tmdbKeyDraft) },
+                                    modifier = Modifier.testTag("settings_tmdb_save_button")
+                                )
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text("Android TV Home Channels & Watch Next", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                                    Text(
+                                        "Publish Favorites & Continue Watching directly onto your Android TV launcher",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textMuted
+                                    )
+                                }
+                                VortixTvButton(
+                                    label = "Sync TV Home",
+                                    leadingIcon = Icons.Default.Sync,
+                                    compact = true,
+                                    onClick = onSyncTvHomeChannels,
+                                    modifier = Modifier.testTag("settings_sync_tv_channels_button")
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             SettingsSection.PLAYBACK -> {
@@ -984,6 +1166,23 @@ private fun SettingsSectionContent(
                                 checked = settings.autoPlayNextEpisode,
                                 onCheckedChange = onSetAutoPlayNext,
                                 testTag = "settings_autoplay_next_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Auto-Rotate Player to Landscape (Phone)",
+                                subtitle = "Automatically switch to widescreen landscape during mobile video playback",
+                                checked = settings.autoRotatePlayerLandscape,
+                                onCheckedChange = onSetAutoRotatePlayerLandscape,
+                                testTag = "settings_auto_rotate_switch"
+                            )
+                            VortixTvStepperRow(
+                                label = "Audio Sync Offset",
+                                valueText = if (settings.audioSyncOffsetMs == 0L) "0 ms" else String.format(Locale.US, "%+d ms", settings.audioSyncOffsetMs),
+                                onDecrement = { onSetAudioSyncOffsetMs((settings.audioSyncOffsetMs - 25L).coerceAtLeast(-500L)) },
+                                onIncrement = { onSetAudioSyncOffsetMs((settings.audioSyncOffsetMs + 25L).coerceAtMost(500L)) },
+                                sliderValue = settings.audioSyncOffsetMs.toFloat(),
+                                sliderRange = -500f..500f,
+                                onSliderChange = { onSetAudioSyncOffsetMs((it / 25f).toLong() * 25L) },
+                                sliderTestTag = "settings_audio_sync_slider"
                             )
                         }
                     }
@@ -1307,6 +1506,58 @@ private fun SettingsSectionContent(
                                 },
                                 testTag = "settings_parental_switch"
                             )
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Hidden Channels (${hiddenChannels.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                if (hiddenChannels.isNotEmpty()) {
+                                    VortixTvButton(
+                                        label = "Restore All",
+                                        leadingIcon = Icons.Default.Visibility,
+                                        compact = true,
+                                        onClick = onUnhideAllChannels,
+                                        modifier = Modifier.testTag("settings_unhide_all_button")
+                                    )
+                                }
+                            }
+                            if (hiddenChannels.isEmpty()) {
+                                Text(
+                                    "No hidden channels. Use Manage Channel in the Live TV Guide to hide unwanted channels.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted
+                                )
+                            } else {
+                                hiddenChannels.take(40).forEach { ch ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(ch.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (ch.categoryName.isNotBlank()) {
+                                                Text(ch.categoryName, style = VortixMonoStyle, color = colors.textMuted)
+                                            }
+                                        }
+                                        VortixTvButton(
+                                            label = "Restore",
+                                            leadingIcon = Icons.Default.Visibility,
+                                            compact = true,
+                                            onClick = { onUnhideChannel(ch) },
+                                            modifier = Modifier.testTag("unhide_channel_${ch.id}")
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1976,4 +2227,144 @@ private fun EditProviderDialog(
             VortixTvButton(label = "Cancel", compact = true, onClick = onDismiss)
         }
     )
+}
+
+@Composable
+private fun StartupBehaviorDrawer(
+    selectedBehavior: StartupBehavior,
+    onSelect: (StartupBehavior) -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = LocalVortixColors.current
+    val shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp)
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxHeight()
+            .fillMaxWidth(0.88f)
+            .widthIn(max = 390.dp)
+            .clip(shape)
+            .background(Color(0xFA0A0F1A))
+            .border(1.dp, colors.accent.copy(alpha = 0.55f), shape)
+            .padding(18.dp)
+            .testTag("startup_behavior_drawer")
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Startup Destination",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White
+                )
+                Text(
+                    text = "Where VortixTV opens on launch or TV boot",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted
+                )
+            }
+            VortixTvIconButton(
+                icon = Icons.Default.Close,
+                contentDescription = "Close startup drawer",
+                onClick = onClose,
+                size = 38.dp,
+                modifier = Modifier.testTag("startup_behavior_drawer_close")
+            )
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) {
+            items(StartupBehavior.entries) { behavior ->
+                val selected = behavior == selectedBehavior
+                var isFocused by remember { mutableStateOf(false) }
+                val rowShape = RoundedCornerShape(11.dp)
+                val rowBg = when {
+                    isFocused -> Color.White
+                    selected -> colors.accent.copy(alpha = 0.24f)
+                    else -> colors.canvasBackground.copy(alpha = 0.52f)
+                }
+                val fg = if (isFocused) Color.Black else Color.White
+                val subFg = if (isFocused) Color.Black.copy(alpha = 0.72f) else colors.textMuted
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(rowShape)
+                        .background(rowBg)
+                        .border(
+                            width = if (isFocused) 2.dp else 1.dp,
+                            color = when {
+                                isFocused -> Color.White
+                                selected -> colors.accentGlow
+                                else -> Color.White.copy(alpha = 0.08f)
+                            },
+                            shape = rowShape
+                        )
+                        .onFocusChanged { isFocused = it.isFocused }
+                        .clickable { onSelect(behavior) }
+                        .padding(horizontal = 12.dp, vertical = 11.dp)
+                        .testTag("startup_behavior_${behavior.name}")
+                ) {
+                    Icon(
+                        imageVector = behavior.icon(),
+                        contentDescription = null,
+                        tint = when {
+                            isFocused -> Color.Black
+                            selected -> colors.accentGlow
+                            else -> colors.textMuted
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = behavior.label,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = fg
+                        )
+                        Text(
+                            text = behavior.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = subFg,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = if (isFocused) Color.Black else DrmEmerald,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun StartupBehavior.icon(): ImageVector = when (this) {
+    StartupBehavior.HOME -> Icons.Default.Home
+    StartupBehavior.LIVE_GUIDE -> Icons.Default.LiveTv
+    StartupBehavior.LAST_CHANNEL -> Icons.Default.PlayArrow
+    StartupBehavior.MOVIES -> Icons.Default.Movie
+    StartupBehavior.SERIES -> Icons.Default.Tv
+    StartupBehavior.MULTIVIEW -> Icons.Default.GridView
+    StartupBehavior.GLOBAL_SEARCH -> Icons.Default.Search
 }

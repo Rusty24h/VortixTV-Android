@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -66,6 +67,7 @@ import com.example.data.model.DvrRecordingEntity
 import com.example.data.model.DvrStatus
 import com.example.data.model.EpgProgramEntity
 import com.example.data.model.OfflineDownloadEntity
+import com.example.data.model.ScheduledDvrEntity
 import com.example.data.model.StreamItemEntity
 import com.example.player.ActiveRecordingState
 import com.example.ui.components.VortixGlassCard
@@ -88,12 +90,14 @@ import kotlin.math.sin
 fun DvrAndCatchUpScreen(
     activeRecordings: Map<Long, ActiveRecordingState>,
     recordings: List<DvrRecordingEntity>,
+    scheduledRecordings: List<ScheduledDvrEntity> = emptyList(),
     offlineDownloads: List<OfflineDownloadEntity>,
     catchUpPrograms: List<EpgProgramEntity>,
     liveChannels: List<StreamItemEntity>,
     onStopRecording: (Long) -> Unit,
     onPlayRecording: (DvrRecordingEntity) -> Unit,
     onDeleteRecording: (DvrRecordingEntity) -> Unit,
+    onCancelScheduledDvr: (ScheduledDvrEntity) -> Unit = {},
     onPauseDownload: (Long) -> Unit,
     onResumeDownload: (Long) -> Unit,
     onPlayOfflineDownload: (OfflineDownloadEntity) -> Unit,
@@ -230,6 +234,50 @@ fun DvrAndCatchUpScreen(
                             Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Stop")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (scheduledRecordings.isNotEmpty()) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, tint = CatchUpSky, modifier = Modifier.size(20.dp))
+                    Text("Scheduled DVR (${scheduledRecordings.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                }
+            }
+            items(scheduledRecordings, key = { "sched_${it.id}" }) { sched ->
+                VortixGlassPanel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("scheduled_dvr_${sched.id}")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VortixStatusBadge(
+                                    text = sched.status.label.uppercase(),
+                                    tint = when (sched.status) {
+                                        DvrStatus.RECORDING -> RecordingRose
+                                        DvrStatus.COMPLETED -> DrmEmerald
+                                        else -> CatchUpSky
+                                    }
+                                )
+                                Text(sched.programTitle, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(
+                                text = "${sched.channelTitle} • ${dateFmt.format(Date(sched.startTimeMs))} → ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(sched.endTimeMs))}",
+                                style = VortixMonoStyle,
+                                color = colors.textMuted
+                            )
+                        }
+                        IconButton(onClick = { onCancelScheduledDvr(sched) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Cancel scheduled DVR", tint = colors.textMuted)
                         }
                     }
                 }

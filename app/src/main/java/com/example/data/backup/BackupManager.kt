@@ -34,7 +34,7 @@ class BackupManager(
 ) {
     suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
-        root.put("schemaVersion", 3)
+        root.put("schemaVersion", 4)
         root.put("app", "VortixTV-Android")
         root.put("exportedAt", System.currentTimeMillis())
 
@@ -75,6 +75,10 @@ class BackupManager(
             put("preferredAudioLanguage", settings.preferredAudioLanguage)
             put("preferredSubtitleLanguage", settings.preferredSubtitleLanguage)
             put("autoCheckUpdates", settings.autoCheckUpdates)
+            put("autoRotatePlayerLandscape", settings.autoRotatePlayerLandscape)
+            put("audioSyncOffsetMs", settings.audioSyncOffsetMs)
+            put("tmdbApiKey", settings.tmdbApiKey)
+            put("tmdbEnrichmentEnabled", settings.tmdbEnrichmentEnabled)
         }
         root.put("settings", settingsObj)
 
@@ -200,7 +204,11 @@ class BackupManager(
                 preferredAudioLanguage = s.optString("preferredAudioLanguage", current.preferredAudioLanguage),
                 preferredSubtitleLanguage = s.optString("preferredSubtitleLanguage", current.preferredSubtitleLanguage),
                 autoCheckUpdates = s.optBoolean("autoCheckUpdates", current.autoCheckUpdates),
-                lastUpdateCheckMs = current.lastUpdateCheckMs
+                lastUpdateCheckMs = current.lastUpdateCheckMs,
+                autoRotatePlayerLandscape = s.optBoolean("autoRotatePlayerLandscape", current.autoRotatePlayerLandscape),
+                audioSyncOffsetMs = s.optLong("audioSyncOffsetMs", current.audioSyncOffsetMs),
+                tmdbApiKey = s.optString("tmdbApiKey", current.tmdbApiKey),
+                tmdbEnrichmentEnabled = s.optBoolean("tmdbEnrichmentEnabled", current.tmdbEnrichmentEnabled)
             )
             preferencesRepository.saveAll(restored)
             settingsRestored = true

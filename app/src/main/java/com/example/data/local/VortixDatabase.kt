@@ -27,6 +27,7 @@ import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProfileStreamStateEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
+import com.example.data.model.ScheduledDvrEntity
 import com.example.data.model.StbModel
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.UserProfileEntity
@@ -73,8 +74,8 @@ interface ProfileStreamStateDao {
     @Query(
         "SELECT s.* FROM stream_items s " +
             "INNER JOIN profile_stream_state p ON s.id = p.streamId " +
-            "WHERE p.profileId = :profileId AND p.isFavorite = 1 " +
-            "ORDER BY s.contentType ASC, s.title ASC LIMIT 200"
+            "WHERE p.profileId = :profileId AND p.isFavorite = 1 AND s.isHidden = 0 " +
+            "ORDER BY s.favoriteSortOrder ASC, s.contentType ASC, s.title ASC LIMIT 200"
     )
     fun observeFavoritesForProfile(profileId: Long): Flow<List<StreamItemEntity>>
 
@@ -191,21 +192,21 @@ data class CategoryStreamCount(
 @Dao
 interface StreamDao {
     @Query(
-        "SELECT * FROM stream_items WHERE contentType = :type " +
+        "SELECT * FROM stream_items WHERE contentType = :type AND isHidden = 0 " +
             "AND (:providerId = 0 OR providerId = :providerId) " +
             "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
     )
     fun observeByType(type: ContentType, providerId: Long = 0L, limit: Int = 800): Flow<List<StreamItemEntity>>
 
     @Query(
-        "SELECT * FROM stream_items WHERE contentType = :type AND categoryExternalId = :categoryExtId " +
+        "SELECT * FROM stream_items WHERE contentType = :type AND isHidden = 0 AND categoryExternalId = :categoryExtId " +
             "AND (:providerId = 0 OR providerId = :providerId) " +
             "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
     )
     fun observeByTypeAndCategory(type: ContentType, categoryExtId: String, providerId: Long = 0L, limit: Int = 1500): Flow<List<StreamItemEntity>>
 
     @Query(
-        "SELECT * FROM stream_items WHERE contentType = :type " +
+        "SELECT * FROM stream_items WHERE contentType = :type AND isHidden = 0 " +
             "AND (:providerId = 0 OR providerId = :providerId) " +
             "AND (title LIKE '%' || :query || '%' OR categoryName LIKE '%' || :query || '%' OR genres LIKE '%' || :query || '%') " +
             "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
@@ -213,7 +214,7 @@ interface StreamDao {
     fun searchByType(type: ContentType, query: String, providerId: Long = 0L, limit: Int = 300): Flow<List<StreamItemEntity>>
 
     @Query(
-        "SELECT * FROM stream_items WHERE contentType = :type AND categoryExternalId = :categoryExtId " +
+        "SELECT * FROM stream_items WHERE contentType = :type AND isHidden = 0 AND categoryExternalId = :categoryExtId " +
             "AND (:providerId = 0 OR providerId = :providerId) " +
             "AND (title LIKE '%' || :query || '%' OR genres LIKE '%' || :query || '%') " +
             "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
@@ -232,14 +233,26 @@ interface StreamDao {
     @Query("DELETE FROM stream_items WHERE providerId = :providerId AND contentType = :type AND categoryExternalId = :categoryExtId")
     suspend fun deleteForCategory(providerId: Long, type: ContentType, categoryExtId: String)
 
-    @Query("SELECT * FROM stream_items WHERE isFavorite = 1 ORDER BY contentType ASC, title ASC LIMIT 200")
+    @Query("SELECT * FROM stream_items WHERE isFavorite = 1 AND isHidden = 0 ORDER BY favoriteSortOrder ASC, contentType ASC, title ASC LIMIT 200")
     fun observeFavorites(): Flow<List<StreamItemEntity>>
 
-    @Query("SELECT * FROM stream_items WHERE lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT 30")
+    @Query("SELECT * FROM stream_items WHERE lastWatchedAt > 0 AND isHidden = 0 ORDER BY lastWatchedAt DESC LIMIT 30")
     fun observeContinueWatching(): Flow<List<StreamItemEntity>>
 
-    @Query("SELECT * FROM stream_items WHERE contentType = 'LIVE' AND drmScheme != 'NONE' ORDER BY sortOrder ASC LIMIT 100")
+    @Query("SELECT * FROM stream_items WHERE contentType = 'LIVE' AND isHidden = 0 AND drmScheme != 'NONE' ORDER BY sortOrder ASC LIMIT 100")
     fun observeDrmChannels(): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT * FROM stream_items WHERE isHidden = 1 ORDER BY title ASC LIMIT 200")
+    fun observeHiddenChannels(): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT DISTINCT customGroupName FROM stream_items WHERE isHidden = 0 AND customGroupName != '' ORDER BY customGroupName ASC")
+    fun observeCustomGroupNames(): Flow<List<String>>
+
+    @Query("SELECT * FROM stream_items WHERE isHidden = 0 AND customGroupName = :groupName ORDER BY favoriteSortOrder ASC, sortOrder ASC LIMIT 500")
+    fun observeByCustomGroup(groupName: String): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT * FROM stream_items WHERE isHidden = 1 OR customEpgChannelId != '' OR customGroupName != '' OR favoriteSortOrder != 0")
+    suspend fun getCustomizedItems(): List<StreamItemEntity>
 
     @Query("SELECT * FROM stream_items WHERE id = :id")
     suspend fun getById(id: Long): StreamItemEntity?
@@ -251,7 +264,7 @@ interface StreamDao {
     suspend fun getFavorites(): List<StreamItemEntity>
 
     @Query(
-        "SELECT * FROM stream_items WHERE " +
+        "SELECT * FROM stream_items WHERE isHidden = 0 AND " +
             "(title LIKE '%' || :query || '%' OR categoryName LIKE '%' || :query || '%' " +
             "OR genres LIKE '%' || :query || '%' OR `cast` LIKE '%' || :query || '%' OR director LIKE '%' || :query || '%') " +
             "ORDER BY contentType ASC, sortOrder ASC LIMIT :limit"
@@ -269,6 +282,39 @@ interface StreamDao {
 
     @Query("UPDATE stream_items SET isFavorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: Long, favorite: Boolean)
+
+    @Query("UPDATE stream_items SET isHidden = :hidden WHERE id = :id")
+    suspend fun setHidden(id: Long, hidden: Boolean)
+
+    @Query("UPDATE stream_items SET isHidden = 0")
+    suspend fun unhideAll()
+
+    @Query("UPDATE stream_items SET customEpgChannelId = :epgId WHERE id = :id")
+    suspend fun setCustomEpgChannelId(id: Long, epgId: String)
+
+    @Query("UPDATE stream_items SET customGroupName = :groupName WHERE id = :id")
+    suspend fun setCustomGroupName(id: Long, groupName: String)
+
+    @Query("UPDATE stream_items SET favoriteSortOrder = :sortOrder WHERE id = :id")
+    suspend fun setFavoriteSortOrder(id: Long, sortOrder: Int)
+
+    @Query(
+        "UPDATE stream_items SET logoUrl = :logoUrl, backdropUrl = :backdropUrl, plot = :plot, " +
+            "rating = :rating, year = :year, genres = :genres, director = :director, `cast` = :cast, trailerUrl = :trailerUrl " +
+            "WHERE id = :id"
+    )
+    suspend fun updateMetadata(
+        id: Long,
+        logoUrl: String,
+        backdropUrl: String,
+        plot: String,
+        rating: String,
+        year: String,
+        genres: String,
+        director: String,
+        cast: String,
+        trailerUrl: String
+    )
 
     @Query("UPDATE stream_items SET lastWatchedAt = :timestamp, resumePositionMs = :positionMs, durationMs = :durationMs WHERE id = :id")
     suspend fun updateWatchProgress(id: Long, timestamp: Long, positionMs: Long, durationMs: Long)
@@ -371,6 +417,24 @@ interface DvrDao {
     suspend fun deleteById(id: Long)
 }
 
+@Dao
+interface ScheduledDvrDao {
+    @Query("SELECT * FROM scheduled_dvr ORDER BY startTimeMs ASC")
+    fun observeAll(): Flow<List<ScheduledDvrEntity>>
+
+    @Query("SELECT * FROM scheduled_dvr WHERE id = :id")
+    suspend fun getById(id: Long): ScheduledDvrEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: ScheduledDvrEntity): Long
+
+    @Query("UPDATE scheduled_dvr SET status = :status WHERE id = :id")
+    suspend fun updateStatus(id: Long, status: DvrStatus)
+
+    @Query("DELETE FROM scheduled_dvr WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
 @Database(
     entities = [
         UserProfileEntity::class,
@@ -382,9 +446,10 @@ interface DvrDao {
         EpisodeEntity::class,
         EpgProgramEntity::class,
         EpgChannelAliasEntity::class,
-        DvrRecordingEntity::class
+        DvrRecordingEntity::class,
+        ScheduledDvrEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(VortixTypeConverters::class)
@@ -399,6 +464,7 @@ abstract class VortixDatabase : RoomDatabase() {
     abstract fun epgDao(): EpgDao
     abstract fun epgAliasDao(): EpgAliasDao
     abstract fun dvrDao(): DvrDao
+    abstract fun scheduledDvrDao(): ScheduledDvrDao
 
     companion object {
         @Volatile
@@ -419,6 +485,26 @@ abstract class VortixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN isHidden INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN customEpgChannelId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN favoriteSortOrder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN customGroupName TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `scheduled_dvr` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`channelId` INTEGER NOT NULL, " +
+                        "`channelTitle` TEXT NOT NULL, " +
+                        "`programTitle` TEXT NOT NULL, " +
+                        "`startTimeMs` INTEGER NOT NULL, " +
+                        "`endTimeMs` INTEGER NOT NULL, " +
+                        "`workRequestId` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): VortixDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -426,7 +512,7 @@ abstract class VortixDatabase : RoomDatabase() {
                     VortixDatabase::class.java,
                     "vortix_tv.db"
                 ).setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_6_7)
+                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2, 3, 4, 5)
                     .build()
                     .also { INSTANCE = it }

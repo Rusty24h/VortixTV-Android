@@ -7,20 +7,24 @@ import com.example.data.local.VortixDatabase
 import com.example.data.model.CategoryEntity
 import com.example.data.model.ContentType
 import com.example.data.model.DrmScheme
+import com.example.data.model.DvrStatus
 import com.example.data.model.EpgProgramEntity
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProfileStreamStateEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
+import com.example.data.model.ScheduledDvrEntity
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.StreamOutputFormat
 import com.example.data.model.SyncProgress
 import com.example.data.model.UserProfileEntity
 import com.example.data.parser.M3uPlaylistParser
 import com.example.data.parser.XmltvEpgParser
+import com.example.data.remote.EnrichedMediaMetadata
 import com.example.data.remote.StalkerPortalClient
 import com.example.data.remote.XtreamCodesClient
+import com.example.data.sync.ScheduledDvrScheduler
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -53,6 +57,9 @@ class VortixRepository(
     val continueWatchingFlow: Flow<List<StreamItemEntity>> = database.streamDao().observeContinueWatching()
     val drmChannelsFlow: Flow<List<StreamItemEntity>> = database.streamDao().observeDrmChannels()
     val dvrRecordingsFlow = database.dvrDao().observeAll()
+    val scheduledDvrFlow: Flow<List<ScheduledDvrEntity>> = database.scheduledDvrDao().observeAll()
+    val hiddenChannelsFlow: Flow<List<StreamItemEntity>> = database.streamDao().observeHiddenChannels()
+    val customGroupNamesFlow: Flow<List<String>> = database.streamDao().observeCustomGroupNames()
     val profilesFlow: Flow<List<UserProfileEntity>> = database.userProfileDao().observeAll()
     val offlineDownloadsFlow: Flow<List<OfflineDownloadEntity>> = database.offlineDownloadDao().observeAll()
 
@@ -194,6 +201,84 @@ class VortixRepository(
     suspend fun setCategoryPinned(id: Long, pinned: Boolean) = database.categoryDao().setPinned(id, pinned)
     suspend fun setCategoryHidden(id: Long, hidden: Boolean) = database.categoryDao().setHidden(id, hidden)
     suspend fun setCategoryLocked(id: Long, locked: Boolean) = database.categoryDao().setLocked(id, locked)
+
+    fun observeStreamsByCustomGroup(groupName: String): Flow<List<StreamItemEntity>> =
+        database.streamDao().observeByCustomGroup(groupName)
+
+    suspend fun setChannelHidden(id: Long, hidden: Boolean) = withContext(Dispatchers.IO) {
+        database.streamDao().setHidden(id, hidden)
+    }
+
+    suspend fun unhideAllChannels() = withContext(Dispatchers.IO) {
+        database.streamDao().unhideAll()
+    }
+
+    suspend fun setCustomEpgChannelId(id: Long, epgId: String) = withContext(Dispatchers.IO) {
+        database.streamDao().setCustomEpgChannelId(id, epgId.trim())
+    }
+
+    suspend fun setCustomGroupName(id: Long, groupName: String) = withContext(Dispatchers.IO) {
+        database.streamDao().setCustomGroupName(id, groupName.trim())
+    }
+
+    suspend fun reorderFavorites(orderedIds: List<Long>) = withContext(Dispatchers.IO) {
+        orderedIds.forEachIndexed { idx, streamId ->
+            database.streamDao().setFavoriteSortOrder(streamId, idx + 1)
+        }
+    }
+
+    suspend fun scheduleDvrRecording(channel: StreamItemEntity, program: EpgProgramEntity): ScheduledDvrEntity =
+        withContext(Dispatchers.IO) {
+            val draft = ScheduledDvrEntity(
+                channelId = channel.id,
+                channelTitle = channel.title,
+                programTitle = program.title,
+                startTimeMs = program.startTimeMs,
+                endTimeMs = program.endTimeMs,
+                status = DvrStatus.SCHEDULED
+            )
+            val id = database.scheduledDvrDao().insert(draft)
+            val withId = draft.copy(id = id)
+            val workId = ScheduledDvrScheduler.schedule(context, withId)
+            val finalized = withId.copy(workRequestId = workId)
+            database.scheduledDvrDao().insert(finalized)
+            finalized
+        }
+
+    suspend fun cancelScheduledDvr(scheduled: ScheduledDvrEntity) = withContext(Dispatchers.IO) {
+        ScheduledDvrScheduler.cancel(context, scheduled.workRequestId)
+        database.scheduledDvrDao().deleteById(scheduled.id)
+    }
+
+    suspend fun enrichStreamMetadata(item: StreamItemEntity, meta: EnrichedMediaMetadata): StreamItemEntity =
+        withContext(Dispatchers.IO) {
+            val updated = item.copy(
+                logoUrl = item.logoUrl.ifBlank { meta.posterUrl },
+                backdropUrl = item.backdropUrl.ifBlank { meta.backdropUrl.ifBlank { meta.posterUrl } },
+                plot = item.plot.ifBlank { meta.plot },
+                rating = item.rating.ifBlank { meta.rating },
+                year = item.year.ifBlank { meta.year },
+                genres = item.genres.ifBlank { meta.genres },
+                director = item.director.ifBlank { meta.director },
+                cast = item.cast.ifBlank { meta.cast },
+                trailerUrl = item.trailerUrl.ifBlank { meta.trailerUrl }
+            )
+            if (updated != item && item.id > 0L) {
+                database.streamDao().updateMetadata(
+                    id = updated.id,
+                    logoUrl = updated.logoUrl,
+                    backdropUrl = updated.backdropUrl,
+                    plot = updated.plot,
+                    rating = updated.rating,
+                    year = updated.year,
+                    genres = updated.genres,
+                    director = updated.director,
+                    cast = updated.cast,
+                    trailerUrl = updated.trailerUrl
+                )
+            }
+            updated
+        }
 
     suspend fun deleteProvider(providerId: Long) = withContext(Dispatchers.IO) {
         database.streamDao().deleteForProvider(providerId)

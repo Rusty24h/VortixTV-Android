@@ -64,6 +64,10 @@ class PreferencesRepository(private val context: Context) {
         val PREFERRED_SUBTITLE_LANG = stringPreferencesKey("preferred_subtitle_lang")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val AUTO_ROTATE_LANDSCAPE = booleanPreferencesKey("auto_rotate_landscape")
+        val AUDIO_SYNC_OFFSET_MS = longPreferencesKey("audio_sync_offset_ms")
+        val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
+        val TMDB_ENRICHMENT_ENABLED = booleanPreferencesKey("tmdb_enrichment_enabled")
     }
 
     val settingsFlow: Flow<VortixSettings> = context.vortixDataStore.data.map { prefs ->
@@ -111,7 +115,11 @@ class PreferencesRepository(private val context: Context) {
             preferredAudioLanguage = prefs[Keys.PREFERRED_AUDIO_LANG] ?: "",
             preferredSubtitleLanguage = prefs[Keys.PREFERRED_SUBTITLE_LANG] ?: "",
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
-            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L
+            lastUpdateCheckMs = prefs[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            autoRotatePlayerLandscape = prefs[Keys.AUTO_ROTATE_LANDSCAPE] ?: true,
+            audioSyncOffsetMs = prefs[Keys.AUDIO_SYNC_OFFSET_MS] ?: 0L,
+            tmdbApiKey = prefs[Keys.TMDB_API_KEY] ?: "",
+            tmdbEnrichmentEnabled = prefs[Keys.TMDB_ENRICHMENT_ENABLED] ?: true
         )
     }
 
@@ -161,6 +169,10 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.PREFERRED_SUBTITLE_LANG] = settings.preferredSubtitleLanguage
             prefs[Keys.AUTO_CHECK_UPDATES] = settings.autoCheckUpdates
             prefs[Keys.LAST_UPDATE_CHECK_MS] = settings.lastUpdateCheckMs
+            prefs[Keys.AUTO_ROTATE_LANDSCAPE] = settings.autoRotatePlayerLandscape
+            prefs[Keys.AUDIO_SYNC_OFFSET_MS] = settings.audioSyncOffsetMs
+            prefs[Keys.TMDB_API_KEY] = settings.tmdbApiKey
+            prefs[Keys.TMDB_ENRICHMENT_ENABLED] = settings.tmdbEnrichmentEnabled
         }
     }
 }

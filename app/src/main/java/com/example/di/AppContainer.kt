@@ -6,6 +6,7 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.local.VortixDatabase
 import com.example.data.remote.AppUpdateManager
 import com.example.data.remote.OnlineSubtitleClient
+import com.example.data.remote.TmdbMetadataClient
 import com.example.data.repository.VortixRepository
 import com.example.player.DvrRecorderManager
 import com.example.player.OfflineDownloadManager
@@ -40,4 +41,5 @@ class AppContainer(context: Context) {
     val backupManager: BackupManager = BackupManager(appContext, database, preferencesRepository)
     val appUpdateManager: AppUpdateManager = AppUpdateManager(appContext, syncOkHttpClient)
     val onlineSubtitleClient: OnlineSubtitleClient = OnlineSubtitleClient(appContext, okHttpClient)
+    val tmdbMetadataClient: TmdbMetadataClient = TmdbMetadataClient(okHttpClient)
 }

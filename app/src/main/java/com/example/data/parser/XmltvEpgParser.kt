@@ -291,6 +291,19 @@ object XmltvEpgParser {
     ): List<EpgProgramEntity> {
         if (epgByChannel.isEmpty()) return emptyList()
 
+        // 1. User-assigned manual EPG channel ID override takes highest priority
+        val customEpgId = channel.customEpgChannelId.trim()
+        if (customEpgId.isNotEmpty()) {
+            epgByChannel[customEpgId]?.takeIf { it.isNotEmpty() }?.let { return it }
+            for (tok in buildXmltvLookupTokens(customEpgId, isChannelId = true)) {
+                val mapped = aliasMap[tok]
+                if (!mapped.isNullOrEmpty()) {
+                    epgByChannel[mapped]?.takeIf { it.isNotEmpty() }?.let { return it }
+                }
+            }
+        }
+
+        // 2. Playlist tvg-id / epgChannelId
         val rawEpgId = channel.epgChannelId.trim()
         if (rawEpgId.isNotEmpty()) {
             epgByChannel[rawEpgId]?.takeIf { it.isNotEmpty() }?.let { return it }

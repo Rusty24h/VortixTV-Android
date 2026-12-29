@@ -243,7 +243,11 @@ data class StreamItemEntity(
     val resumePositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val sortOrder: Int = 0,
-    val backupLinksJson: String = ""
+    val backupLinksJson: String = "",
+    val isHidden: Boolean = false,
+    val customEpgChannelId: String = "",
+    val favoriteSortOrder: Int = 0,
+    val customGroupName: String = ""
 )
 
 @Entity(
@@ -315,6 +319,18 @@ data class DvrRecordingEntity(
     val status: DvrStatus = DvrStatus.RECORDING
 )
 
+@Entity(tableName = "scheduled_dvr")
+data class ScheduledDvrEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val channelId: Long,
+    val channelTitle: String,
+    val programTitle: String,
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+    val workRequestId: String = "",
+    val status: DvrStatus = DvrStatus.SCHEDULED
+)
+
 data class VortixSettings(
     val accentTheme: AccentTheme = AccentTheme.CLASSIC_BLUE,
     val surfaceStyle: SurfaceStyle = SurfaceStyle.LIQUID_GLASS,
@@ -354,7 +370,12 @@ data class VortixSettings(
     val preferredAudioLanguage: String = "",
     val preferredSubtitleLanguage: String = "",
     val autoCheckUpdates: Boolean = true,
-    val lastUpdateCheckMs: Long = 0L
+    val lastUpdateCheckMs: Long = 0L,
+    // Mobile Gestures, Audio Sync & TMDB Metadata Enrichment
+    val autoRotatePlayerLandscape: Boolean = true,
+    val audioSyncOffsetMs: Long = 0L,
+    val tmdbApiKey: String = "",
+    val tmdbEnrichmentEnabled: Boolean = true
 )
 
 data class StreamTelemetry(

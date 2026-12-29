@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Theaters
@@ -64,6 +65,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -121,6 +123,8 @@ fun CinemaCatalogScreen(
         else categories.firstOrNull { it.externalId == selectedCategoryExtId }?.name ?: title
     }
 
+    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 620
+
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
@@ -130,7 +134,7 @@ fun CinemaCatalogScreen(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (categories.isNotEmpty()) {
+            if (isWideScreen && categories.isNotEmpty()) {
                 VortixTvButton(
                     label = if (showCategoriesPane) "Categories" else "Categories ▸",
                     leadingIcon = Icons.AutoMirrored.Filled.List,
@@ -483,6 +487,7 @@ fun CinemaDetailsScreen(
     episodes: List<EpisodeEntity>,
     downloads: List<OfflineDownloadEntity>,
     moreLikeThis: List<StreamItemEntity>,
+    isEnrichingMetadata: Boolean = false,
     onBack: () -> Unit,
     onPlayMovie: (StreamItemEntity) -> Unit,
     onPlayEpisode: (StreamItemEntity, EpisodeEntity, List<EpisodeEntity>) -> Unit,
@@ -490,6 +495,7 @@ fun CinemaDetailsScreen(
     onDownloadEpisode: (StreamItemEntity, EpisodeEntity) -> Unit,
     onPlayOffline: (OfflineDownloadEntity) -> Unit,
     onToggleFavorite: (StreamItemEntity) -> Unit,
+    onRefreshArtwork: (StreamItemEntity) -> Unit = {},
     onSelectSimilar: (StreamItemEntity) -> Unit,
     onDiscoverChip: (String) -> Unit
 ) {
@@ -568,7 +574,11 @@ fun CinemaDetailsScreen(
                         Text(item.plot, style = MaterialTheme.typography.bodyLarge, color = colors.textMuted)
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 6.dp)
+                    ) {
                         VortixTvButton(
                             label = when {
                                 item.contentType == ContentType.SERIES -> "Play S${episodes.firstOrNull()?.seasonNumber ?: 1}E${episodes.firstOrNull()?.episodeNumber ?: 1}"
@@ -623,6 +633,14 @@ fun CinemaDetailsScreen(
                                 modifier = Modifier.testTag("cinema_watch_trailer")
                             )
                         }
+
+                        VortixTvButton(
+                            label = if (isEnrichingMetadata) "Enriching…" else "Refresh Artwork",
+                            leadingIcon = Icons.Default.Refresh,
+                            enabled = !isEnrichingMetadata,
+                            onClick = { onRefreshArtwork(item) },
+                            modifier = Modifier.testTag("cinema_refresh_artwork_button")
+                        )
                     }
                 }
             }

@@ -6,6 +6,8 @@ import com.example.data.remote.StalkerPortalClient
 import com.example.player.VortixDrmEngine
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -940,5 +942,219 @@ class VortixCoreEngineTest {
         } finally {
             dbFile.delete()
         }
+    }
+
+    @Test
+    fun roomMigration7To8PreservesStreamsAndCreatesScheduledDvrTable() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbFile = ctx.getDatabasePath("migration_test_v7_v8.db")
+        if (dbFile.exists()) dbFile.delete()
+        try {
+            val helper = object : android.database.sqlite.SQLiteOpenHelper(ctx, dbFile.name, null, 7) {
+                override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE stream_items (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "providerId INTEGER NOT NULL, externalId TEXT NOT NULL, categoryExternalId TEXT NOT NULL, " +
+                            "categoryName TEXT NOT NULL, contentType TEXT NOT NULL, title TEXT NOT NULL, " +
+                            "streamUrl TEXT NOT NULL, logoUrl TEXT NOT NULL, backdropUrl TEXT NOT NULL, " +
+                            "epgChannelId TEXT NOT NULL, channelNumber INTEGER NOT NULL, isFavorite INTEGER NOT NULL, " +
+                            "drmScheme TEXT NOT NULL, drmLicenseUrl TEXT NOT NULL, clearKeyIdHex TEXT NOT NULL, " +
+                            "clearKeyHex TEXT NOT NULL, httpHeadersJson TEXT NOT NULL, containerExt TEXT NOT NULL, " +
+                            "catchupType TEXT NOT NULL, catchupSource TEXT NOT NULL, catchupDays INTEGER NOT NULL, " +
+                            "plot TEXT NOT NULL, rating TEXT NOT NULL, year TEXT NOT NULL, genres TEXT NOT NULL, " +
+                            "director TEXT NOT NULL, `cast` TEXT NOT NULL, trailerUrl TEXT NOT NULL, " +
+                            "resumePositionMs INTEGER NOT NULL, durationMs INTEGER NOT NULL, " +
+                            "lastWatchedAt INTEGER NOT NULL, backupLinksJson TEXT NOT NULL)"
+                    )
+                    db.execSQL(
+                        "INSERT INTO stream_items (providerId,externalId,categoryExternalId,categoryName,contentType,title,streamUrl,logoUrl,backdropUrl,epgChannelId,channelNumber,isFavorite,drmScheme,drmLicenseUrl,clearKeyIdHex,clearKeyHex,httpHeadersJson,containerExt,catchupType,catchupSource,catchupDays,plot,rating,year,genres,director,`cast`,trailerUrl,resumePositionMs,durationMs,lastWatchedAt,backupLinksJson) " +
+                            "VALUES (1,'ch1','sports','Sports','LIVE','ESPN HD','https://example.com/espn.m3u8','','','espn.us',10,1,'NONE','','','','{}','m3u8','','',0,'','','','','','','',0,0,0,'[]')"
+                    )
+                }
+                override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }
+            helper.writableDatabase.close()
+            helper.close()
+
+            val supportDb = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+            val cfg = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbFile.name)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(8) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        com.example.data.local.VortixDatabase.MIGRATION_7_8.migrate(db)
+                    }
+                })
+                .build()
+            val migrated = supportDb.create(cfg).writableDatabase
+            migrated.query("SELECT title, isHidden, customEpgChannelId, favoriteSortOrder, customGroupName FROM stream_items").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("ESPN HD", c.getString(0))
+                assertEquals(0, c.getInt(1))
+                assertEquals("", c.getString(2))
+                assertEquals(0, c.getInt(3))
+                assertEquals("", c.getString(4))
+            }
+            migrated.execSQL(
+                "INSERT INTO scheduled_dvr (channelId, channelTitle, programTitle, startTimeMs, endTimeMs, workRequestId, status) " +
+                    "VALUES (1, 'ESPN HD', 'Champions Final', 2000000, 5600000, 'work-1', 'SCHEDULED')"
+            )
+            migrated.query("SELECT programTitle, status FROM scheduled_dvr WHERE workRequestId = 'work-1'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Champions Final", c.getString(0))
+                assertEquals("SCHEDULED", c.getString(1))
+            }
+            migrated.close()
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    @Test
+    fun tmdbAndCinemetaMetadataParsersExtractPostersBackdropsCreditsAndTrailers() {
+        val tmdbSearchJson = """
+            {
+              "results": [
+                {
+                  "id": 27205,
+                  "poster_path": "/inception_poster.jpg",
+                  "backdrop_path": "/inception_bg.jpg",
+                  "overview": "A thief steals corporate secrets via dreams.",
+                  "vote_average": 8.4,
+                  "release_date": "2010-07-16"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedSearch = com.example.data.remote.TmdbMetadataClient.parseTmdbSearchJson(tmdbSearchJson, isSeries = false)
+        assertNotNull(parsedSearch)
+        assertEquals(27205, parsedSearch!!.first)
+        assertEquals("https://image.tmdb.org/t/p/w500/inception_poster.jpg", parsedSearch.second.posterUrl)
+        assertEquals("https://image.tmdb.org/t/p/w1280/inception_bg.jpg", parsedSearch.second.backdropUrl)
+        assertEquals("8.4", parsedSearch.second.rating)
+        assertEquals("2010", parsedSearch.second.year)
+
+        val tmdbDetailsJson = """
+            {
+              "overview": "Detailed dream heist plot.",
+              "genres": [{"name": "Sci-Fi"}, {"name": "Action"}],
+              "credits": {
+                "cast": [{"name": "Leonardo DiCaprio"}, {"name": "Elliot Page"}],
+                "crew": [{"job": "Director", "name": "Christopher Nolan"}]
+              },
+              "videos": {
+                "results": [{"site": "YouTube", "type": "Trailer", "key": "YoHD9XEInc0"}]
+              }
+            }
+        """.trimIndent()
+        val enriched = com.example.data.remote.TmdbMetadataClient.parseTmdbDetailsJson(tmdbDetailsJson, parsedSearch.second)
+        assertEquals("Sci-Fi, Action", enriched.genres)
+        assertEquals("Christopher Nolan", enriched.director)
+        assertEquals("Leonardo DiCaprio, Elliot Page", enriched.cast)
+        assertEquals("https://www.youtube.com/watch?v=YoHD9XEInc0", enriched.trailerUrl)
+
+        val cinemetaJson = """
+            {
+              "metas": [
+                {
+                  "name": "Tears of Steel",
+                  "poster": "https://images.metahub.space/poster/small/tt2285752/img",
+                  "background": "https://images.metahub.space/background/medium/tt2285752/img",
+                  "description": "In an apocalyptic Amsterdam, warriors battle robots.",
+                  "imdbRating": "5.7",
+                  "releaseInfo": "2012",
+                  "genres": ["Sci-Fi", "Short"],
+                  "cast": ["Derek de Lint", "Sergio Hasselbaink"]
+                }
+              ]
+            }
+        """.trimIndent()
+        val cinemeta = com.example.data.remote.TmdbMetadataClient.parseCinemetaCatalogJson(cinemetaJson, yearHint = "2012")
+        assertNotNull(cinemeta)
+        assertEquals("2012", cinemeta!!.year)
+        assertEquals("5.7", cinemeta.rating)
+        assertTrue(cinemeta.posterUrl.contains("tt2285752"))
+        assertTrue(cinemeta.genres.contains("Sci-Fi"))
+    }
+
+    @Test
+    fun tvDeepLinkExternalPlayerAudioSyncAndCustomEpgOverrideWorkCorrectly() {
+        // 1. Android TV Home Channel deep link round-trip
+        val deepUri = com.example.data.tv.TvHomeChannelPublisher.buildDeepLinkUri(42L)
+        assertEquals("vortixtv://play/42", deepUri.toString())
+        assertEquals(42L, com.example.data.tv.TvHomeChannelPublisher.parseStreamIdFromDeepLink(deepUri))
+        assertNull(com.example.data.tv.TvHomeChannelPublisher.parseStreamIdFromDeepLink(android.net.Uri.parse("https://example.com/play/42")))
+
+        // 2. External Player intent extras & headers
+        val extIntent = com.example.player.ExternalPlayerLauncher.buildExternalPlayerIntent(
+            streamUrl = "https://cdn.example.com/live.m3u8",
+            title = "Sky Sports 4K",
+            headers = mapOf("User-Agent" to "VortixTV/1.1", "Referer" to "https://cdn.example.com"),
+            positionMs = 15_000L
+        )
+        assertEquals("video/*", extIntent.type)
+        assertEquals("Sky Sports 4K", extIntent.getStringExtra("title"))
+        assertEquals(15_000, extIntent.getIntExtra("position", 0))
+        assertEquals("VortixTV/1.1", extIntent.getStringExtra("user_agent"))
+        val flatHeaders = extIntent.getStringArrayExtra("headers")
+        assertNotNull(flatHeaders)
+        assertEquals(4, flatHeaders!!.size)
+
+        // 3. AudioSyncOffsetProcessor PCM silence delay & leading trim
+        val processor = com.example.player.AudioSyncOffsetProcessor(initialOffsetMs = 100L)
+        assertEquals(100L, processor.getOffsetMs())
+        processor.setOffsetMs(999L)
+        assertEquals(500L, processor.getOffsetMs()) // clamped
+        processor.setOffsetMs(10L) // 10ms delay @ 48kHz stereo 16-bit = 48*4*10 = 1920 bytes silence
+        val fmt = androidx.media3.common.audio.AudioProcessor.AudioFormat(48_000, 2, androidx.media3.common.C.ENCODING_PCM_16BIT)
+        processor.configure(fmt)
+        processor.flush()
+        val inputPcm = java.nio.ByteBuffer.allocateDirect(400).apply {
+            repeat(400) { put(0x2A.toByte()) }
+            flip()
+        }
+        processor.queueInput(inputPcm)
+        val delayedOut = processor.output
+        assertEquals(1920 + 400, delayedOut.remaining())
+        assertEquals(0.toByte(), delayedOut.get(0)) // leading silence
+        assertEquals(0x2A.toByte(), delayedOut.get(1920)) // shifted audio sample
+
+        // Negative offset trims leading frames
+        processor.setOffsetMs(-5L) // 5ms = 960 bytes dropped
+        processor.flush()
+        val inputTrim = java.nio.ByteBuffer.allocateDirect(1200).apply {
+            repeat(1200) { put(0x55.toByte()) }
+            flip()
+        }
+        processor.queueInput(inputTrim)
+        val trimmedOut = processor.output
+        assertEquals(1200 - 960, trimmedOut.remaining())
+
+        // 4. Custom EPG Channel ID override takes priority over playlist tvg-id
+        val epgByChannel = mapOf(
+            "wrong.id" to listOf(
+                com.example.data.model.EpgProgramEntity(
+                    id = 1L, providerId = 1L, epgChannelId = "wrong.id",
+                    title = "Wrong Show", startTimeMs = 1000L, endTimeMs = 2000L
+                )
+            ),
+            "manual.override.id" to listOf(
+                com.example.data.model.EpgProgramEntity(
+                    id = 2L, providerId = 1L, epgChannelId = "manual.override.id",
+                    title = "Correct Overridden Show", startTimeMs = 1000L, endTimeMs = 2000L
+                )
+            )
+        )
+        val ch = com.example.data.model.StreamItemEntity(
+            id = 5L, providerId = 1L, externalId = "5", categoryExternalId = "news",
+            contentType = com.example.data.model.ContentType.LIVE,
+            title = "Channel 5", streamUrl = "https://example.com/5.m3u8",
+            epgChannelId = "wrong.id",
+            customEpgChannelId = "manual.override.id"
+        )
+        val resolved = com.example.data.parser.XmltvEpgParser.resolveChannelPrograms(ch, epgByChannel, emptyMap())
+        assertEquals(1, resolved.size)
+        assertEquals("Correct Overridden Show", resolved.first().title)
     }
 }

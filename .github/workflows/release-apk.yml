@@ -75,7 +75,7 @@ jobs:
           cp app/build/outputs/apk/release/*.apk dist-apks/VortixTV-release.apk
 
       - name: Upload APK build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: vortixtv-apks
           path: dist-apks/*.apk
@@ -100,14 +100,13 @@ jobs:
 
             Complete Android port of VortixTV with native Media3 playback, hardware DRM, and OwnTV-inspired living-room features.
 
-            ### Highlights
-            - **Production Package & R8 Optimization**: Permanent `com.rusty24h.vortixtv` application ID, R8 code shrinking & resource optimization, persistent OTA release signing, and lossless Room database migrations.
-            - **FFmpeg Software Audio Decoder**: Built-in Media3 FFmpeg extension decoding AC3, E-AC3 (Dolby Digital+), DTS, TrueHD, and FLAC natively on Android TV boxes without passthrough hardware.
-            - **Unified Global Search & Fuzzy XMLTV EPG**: Search across Live TV, On-Now/Upcoming EPG programs, Movies, Series, Categories, and remote Xtream/Stalker catalogs — plus Tizen-ported fuzzy XMLTV channel alias matching.
-            - **Startup & Background Sync Engine**: Dedicated Startup & Sync settings (boot straight to Home, Live Guide, Last Played Channel, Movies, Series, Multi-View, or Search), Android TV Boot-to-App receiver, and periodic `WorkManager` EPG auto-sync.
-            - **Playlist Editor, Audio/Subtitle Defaults & Online Subtitles**: Edit playlists in place with per-playlist User-Agent, set preferred Audio & Subtitle languages, and search/download online subtitles directly inside the Player.
-            - **Phone Companion Remote, Keyboard & Backup**: 3-tab LAN mobile web portal for adding playlists, D-pad/volume/channel remote control, instant TV search keyboard, and 1-tap JSON backup download/restore.
-            - **System PiP & Silent Update Checks**: Android TV Picture-in-Picture mode, silent 24h update checks with subtle sidebar badge, and built-in GitHub Releases APK self-updater.
+            ### What's New & Core Highlights
+            - **Phone-First Player & Global Search Polish**: Left/right vertical drag for Brightness & Volume, double-tap seek/channel zap, Screen Lock with floating Unlock pill, Auto-Rotate to Landscape, responsive 2-row phone OSD, and full-width single-line phone Global Search.
+            - **TMDB & Cinemeta Artwork Enrichment**: Automatic HD posters, 16:9 hero backdrops, ratings, cast, directors, and trailers for Movies & Series (official TMDB API key support + zero-key Cinemeta fallback).
+            - **Android TV Home Channels & Watch Next**: Native `TvContractCompat` Favorites launcher channel, Watch Next integration, and `vortixtv://play/<streamId>` deep-link playback.
+            - **MediaSession, PiP `RemoteAction` & Cast Handoff**: Lock-screen/Bluetooth media controls, floating System PiP buttons (`CH −`, `Play/Pause`, `CH +`), and 1-tap Cast / External Player (`VLC / MX / Nova / Web Video Caster`) handoff.
+            - **Custom Channel Organization & Scheduled DVR**: Custom channel groups, Favorite ordering, per-channel Custom EPG ID override, Hidden Channels manager, and timed `WorkManager` DVR recordings directly from upcoming EPG broadcasts.
+            - **Live Audio Sync Offset & Startup Drawer**: `−500 ms` to `+500 ms` PCM lip-sync adjustment for Bluetooth/soundbars, slide-over Startup Destination drawer, FFmpeg AC3/DTS/TrueHD software decoding, and Hardware DRM (Widevine / PlayReady / ClearKey).
 
             ### Installation
             1. Download **`VortixTV-release.apk`** (or **`VortixTV-debug.apk`**) below.

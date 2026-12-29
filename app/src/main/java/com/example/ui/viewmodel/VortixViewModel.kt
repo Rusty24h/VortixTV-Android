@@ -17,6 +17,7 @@ import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
+import com.example.data.model.ScheduledDvrEntity
 import com.example.data.model.StartupBehavior
 import com.example.data.model.StbModel
 import com.example.data.model.StreamItemEntity
@@ -35,9 +36,11 @@ import com.example.data.remote.LanRemoteSetupServer
 import com.example.data.remote.OnlineSubtitleClient
 import com.example.data.remote.OnlineSubtitleResult
 import com.example.data.remote.RemoteSourcePayload
+import com.example.data.remote.TmdbMetadataClient
 import com.example.data.repository.GlobalSearchResults
 import com.example.data.repository.VortixRepository
 import com.example.data.sync.VortixSyncScheduler
+import com.example.data.tv.TvHomeChannelPublisher
 import com.example.di.AppContainer
 import com.example.player.ActiveRecordingState
 import com.example.player.DeviceDrmCapabilities
@@ -113,7 +116,8 @@ class VortixViewModel(
     private val backupManager: BackupManager,
     private val appUpdateManager: AppUpdateManager? = null,
     private val onlineSubtitleClient: OnlineSubtitleClient? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val tmdbMetadataClient: TmdbMetadataClient? = null
 ) : ViewModel() {
 
     val okHttpClient = repository.okHttpClient
@@ -142,6 +146,16 @@ class VortixViewModel(
 
     private val _onlineSubtitleStatus = MutableStateFlow("")
     val onlineSubtitleStatus: StateFlow<String> = _onlineSubtitleStatus.asStateFlow()
+
+    private val _isEnrichingMetadata = MutableStateFlow(false)
+    val isEnrichingMetadata: StateFlow<Boolean> = _isEnrichingMetadata.asStateFlow()
+
+    private val _selectedCustomGroup = MutableStateFlow("")
+    val selectedCustomGroup: StateFlow<String> = _selectedCustomGroup.asStateFlow()
+
+    fun emitRemoteKey(key: String) {
+        _remoteKeyEvents.tryEmit(key)
+    }
 
     private val lanSetupServer = LanRemoteSetupServer(
         onSourceReceived = { payload -> handleLanRemotePayload(payload) },
@@ -480,6 +494,22 @@ class VortixViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dvrRecordings: StateFlow<List<DvrRecordingEntity>> = repository.dvrRecordingsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val scheduledDvrRecordings: StateFlow<List<ScheduledDvrEntity>> = repository.scheduledDvrFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val hiddenChannels: StateFlow<List<StreamItemEntity>> = repository.hiddenChannelsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customGroupNames: StateFlow<List<String>> = repository.customGroupNamesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customGroupChannels: StateFlow<List<StreamItemEntity>> = _selectedCustomGroup
+        .flatMapLatest { name ->
+            if (name.isBlank()) flowOf(emptyList())
+            else repository.observeStreamsByCustomGroup(name).conflate()
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Sliding 15-minute EPG window ticker so long TV sessions never freeze on stale timestamps
@@ -914,7 +944,145 @@ class VortixViewModel(
             _pendingPinCategory.value = category
             return
         }
+        _selectedCustomGroup.value = ""
         _selectedLiveCategory.value = category?.externalId.orEmpty()
+    }
+
+    fun selectCustomGroup(groupName: String) {
+        _selectedLiveCategory.value = ""
+        _selectedCustomGroup.value = groupName.trim()
+    }
+
+    fun hideChannel(channel: StreamItemEntity) {
+        viewModelScope.launch {
+            repository.setChannelHidden(channel.id, true)
+            showStatus("Hidden ${channel.title} (unhide in Settings → Parental & Groups)")
+        }
+    }
+
+    fun unhideChannel(channel: StreamItemEntity) {
+        viewModelScope.launch {
+            repository.setChannelHidden(channel.id, false)
+            showStatus("Restored ${channel.title}")
+        }
+    }
+
+    fun unhideAllChannels() {
+        viewModelScope.launch {
+            repository.unhideAllChannels()
+            showStatus("Restored all hidden channels")
+        }
+    }
+
+    fun setChannelCustomEpgId(channel: StreamItemEntity, epgChannelId: String) {
+        viewModelScope.launch {
+            repository.setCustomEpgChannelId(channel.id, epgChannelId)
+            showStatus(
+                if (epgChannelId.isBlank()) "Cleared custom EPG ID for ${channel.title}"
+                else "Assigned EPG ID \"$epgChannelId\" to ${channel.title}"
+            )
+        }
+    }
+
+    fun setChannelCustomGroup(channel: StreamItemEntity, customGroup: String) {
+        viewModelScope.launch {
+            repository.setCustomGroupName(channel.id, customGroup)
+            showStatus(
+                if (customGroup.isBlank()) "Removed ${channel.title} from custom group"
+                else "Added ${channel.title} to \"$customGroup\""
+            )
+        }
+    }
+
+    fun moveFavoriteChannel(channel: StreamItemEntity, moveUp: Boolean) {
+        val liveFavs = favorites.value.filter { it.contentType == channel.contentType }
+        val idx = liveFavs.indexOfFirst { it.id == channel.id }
+        if (idx < 0) return
+        val swapIdx = if (moveUp) idx - 1 else idx + 1
+        if (swapIdx !in liveFavs.indices) return
+        val reordered = liveFavs.toMutableList()
+        val removed = reordered.removeAt(idx)
+        reordered.add(swapIdx, removed)
+        viewModelScope.launch {
+            repository.reorderFavorites(reordered.map { it.id })
+            syncAndroidTvHomeChannels()
+        }
+    }
+
+    fun scheduleDvrRecording(channel: StreamItemEntity, program: EpgProgramEntity) {
+        viewModelScope.launch {
+            repository.scheduleDvrRecording(channel, program)
+            showStatus("Scheduled DVR: ${program.title} on ${channel.title}")
+        }
+    }
+
+    fun cancelScheduledDvr(scheduled: ScheduledDvrEntity) {
+        viewModelScope.launch {
+            repository.cancelScheduledDvr(scheduled)
+            showStatus("Cancelled scheduled DVR: ${scheduled.programTitle}")
+        }
+    }
+
+    fun playStreamById(streamId: Long) {
+        if (streamId <= 0L) return
+        viewModelScope.launch {
+            val item = repository.getStreamById(streamId)
+            if (item != null) {
+                if (item.contentType == ContentType.SERIES) {
+                    openCinemaDetails(item)
+                } else {
+                    playStream(item, liveChannels.value)
+                }
+            }
+        }
+    }
+
+    fun syncAndroidTvHomeChannels(showFeedback: Boolean = false) {
+        val ctx = appContext ?: return
+        viewModelScope.launch {
+            val pool = favorites.value.ifEmpty { liveChannels.value.take(12) }
+            if (pool.isEmpty()) {
+                if (showFeedback) showStatus("Add a playlist or favorite channels first")
+                return@launch
+            }
+            val published = TvHomeChannelPublisher.publishFavoritesChannel(ctx, pool)
+            if (showFeedback) {
+                showStatus(
+                    if (published) "Synced ${pool.size.coerceAtMost(20)} channels to Android TV Home"
+                    else if (!TvHomeChannelPublisher.isAndroidTvDevice(ctx)) "Android TV Home Channels apply on Android TV devices"
+                    else "Android TV Home sync unavailable on this launcher"
+                )
+            }
+        }
+    }
+
+    fun enrichCinemaItem(item: StreamItemEntity, force: Boolean = false) {
+        val client = tmdbMetadataClient ?: return
+        if (!force && !settings.value.tmdbEnrichmentEnabled) return
+        val needsEnrich = force || item.logoUrl.isBlank() || item.backdropUrl.isBlank() || item.plot.isBlank()
+        if (!needsEnrich) return
+        viewModelScope.launch {
+            _isEnrichingMetadata.value = true
+            client.fetchMetadata(
+                rawTitle = item.title,
+                yearHint = item.year,
+                isSeries = item.contentType == ContentType.SERIES,
+                apiKey = settings.value.tmdbApiKey
+            ).onSuccess { meta ->
+                if (meta != null) {
+                    val updated = repository.enrichStreamMetadata(item, meta)
+                    if (_selectedCinemaItem.value?.id == updated.id) {
+                        _selectedCinemaItem.value = updated
+                    }
+                    if (force) showStatus("Updated artwork & metadata for ${item.title}")
+                } else if (force) {
+                    showStatus("No metadata match found for ${item.title}")
+                }
+            }.onFailure { err ->
+                if (force) showStatus("Metadata lookup failed: ${err.message}")
+            }
+            _isEnrichingMetadata.value = false
+        }
     }
 
     fun unlockPendingCategory() {
@@ -1005,6 +1173,7 @@ class VortixViewModel(
         if (item.contentType == ContentType.SERIES) {
             viewModelScope.launch { repository.hydrateSeriesEpisodes(item) }
         }
+        enrichCinemaItem(item, force = false)
     }
 
     fun closeCinemaDetails() {
@@ -1114,6 +1283,9 @@ class VortixViewModel(
         if (current != null && !current.isLocalRecording && current.stream.id > 0L) {
             viewModelScope.launch {
                 repository.recordWatchProgress(current.stream.id, lastPositionMs, durationMs, pid)
+                appContext?.let { ctx ->
+                    TvHomeChannelPublisher.publishWatchNext(ctx, current.stream, lastPositionMs, durationMs)
+                }
                 current.activeEpisode?.let { ep ->
                     val completed = durationMs > 0 && lastPositionMs >= (durationMs * 0.9f).toLong()
                     repository.updateEpisodeProgress(ep.id, lastPositionMs, completed)
@@ -1124,7 +1296,11 @@ class VortixViewModel(
 
     fun toggleFavorite(item: StreamItemEntity) {
         val pid = activeProfile.value.id
-        viewModelScope.launch { repository.toggleFavorite(item, pid) }
+        viewModelScope.launch {
+            repository.toggleFavorite(item, pid)
+            delay(250L)
+            syncAndroidTvHomeChannels()
+        }
     }
 
     fun startOrToggleDvr(channel: StreamItemEntity, programTitle: String = "") {
@@ -1344,6 +1520,22 @@ class VortixViewModel(
         preferencesRepository.update { it.copy(autoCheckUpdates = enabled) }
     }
 
+    fun setAutoRotatePlayerLandscape(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(autoRotatePlayerLandscape = enabled) }
+    }
+
+    fun setAudioSyncOffsetMs(offsetMs: Long) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(audioSyncOffsetMs = offsetMs.coerceIn(-500L, 500L)) }
+    }
+
+    fun setTmdbApiKey(apiKey: String) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(tmdbApiKey = apiKey.trim()) }
+    }
+
+    fun setTmdbEnrichmentEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(tmdbEnrichmentEnabled = enabled) }
+    }
+
     fun syncAllNow() {
         viewModelScope.launch {
             showStatus("Refreshing EPG & playlists…")
@@ -1461,7 +1653,8 @@ class VortixViewModel(
                 backupManager = container.backupManager,
                 appUpdateManager = container.appUpdateManager,
                 onlineSubtitleClient = container.onlineSubtitleClient,
-                appContext = container.appContext
+                appContext = container.appContext,
+                tmdbMetadataClient = container.tmdbMetadataClient
             ) as T
         }
     }

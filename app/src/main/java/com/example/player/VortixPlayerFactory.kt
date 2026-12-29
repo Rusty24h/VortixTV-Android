@@ -12,6 +12,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.example.data.model.BufferProfile
 import com.example.data.model.DrmScheme
@@ -68,7 +70,8 @@ object VortixPlayerFactory {
         preferHardwareDecoding: Boolean = true,
         autoFrameRateEnabled: Boolean = true,
         preferredAudioLanguage: String = "",
-        preferredSubtitleLanguage: String = ""
+        preferredSubtitleLanguage: String = "",
+        audioSyncProcessor: AudioSyncOffsetProcessor? = null
     ): ExoPlayer {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -79,7 +82,22 @@ object VortixPlayerFactory {
             )
             .build()
 
-        val renderersFactory = DefaultRenderersFactory(context).apply {
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                ctx: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink? {
+                if (audioSyncProcessor == null) {
+                    return super.buildAudioSink(ctx, enableFloatOutput, enableAudioTrackPlaybackParams)
+                }
+                return DefaultAudioSink.Builder(ctx)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(audioSyncProcessor))
+                    .build()
+            }
+        }.apply {
             setExtensionRendererMode(
                 if (preferHardwareDecoding) {
                     DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON

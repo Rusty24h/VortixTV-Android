@@ -31,14 +31,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -199,7 +203,7 @@ fun HomeScreen(
                             ),
                             color = Color.White.copy(alpha = 0.92f)
                         )
-                        if (providers.isNotEmpty()) {
+                        if (isWideLayout && providers.isNotEmpty()) {
                             val totalLive = maxOf(totalLiveCount, liveChannels.size)
                             val totalVod = maxOf(totalVodCount, vodItems.size) + maxOf(totalSeriesCount, seriesItems.size)
                             val summary = buildString {
@@ -252,7 +256,7 @@ fun HomeScreen(
                             }
                         }
                         VortixTvButton(
-                            label = "Add Source",
+                            label = if (isWideLayout) "Add Source" else "Add",
                             leadingIcon = Icons.Default.Add,
                             compact = true,
                             onClick = onAddSource,
@@ -363,6 +367,57 @@ fun HomeScreen(
                                 modifier = Modifier.testTag("empty_add_source_button")
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Compact Phone Quick-Access Strip for destinations outside the 5 bottom tabs
+        if (!isWideLayout) {
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = shelfPad),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        VortixPillChip(
+                            label = "Series",
+                            selected = false,
+                            compact = true,
+                            leadingIcon = Icons.Default.Tv,
+                            onClick = { onNavigate(VortixDestination.SERIES) },
+                            modifier = Modifier.testTag("phone_quick_series")
+                        )
+                    }
+                    item {
+                        VortixPillChip(
+                            label = "Multi-View",
+                            selected = false,
+                            compact = true,
+                            leadingIcon = Icons.Default.GridView,
+                            onClick = { onNavigate(VortixDestination.MULTIVIEW) },
+                            modifier = Modifier.testTag("phone_quick_multiview")
+                        )
+                    }
+                    item {
+                        VortixPillChip(
+                            label = "DVR",
+                            selected = false,
+                            compact = true,
+                            leadingIcon = Icons.Default.FiberManualRecord,
+                            onClick = { onNavigate(VortixDestination.DVR_CATCHUP) },
+                            modifier = Modifier.testTag("phone_quick_dvr")
+                        )
+                    }
+                    item {
+                        VortixPillChip(
+                            label = "Radio",
+                            selected = false,
+                            compact = true,
+                            leadingIcon = Icons.Default.Radio,
+                            onClick = { onNavigate(VortixDestination.RADIO) },
+                            modifier = Modifier.testTag("phone_quick_radio")
+                        )
                     }
                 }
             }

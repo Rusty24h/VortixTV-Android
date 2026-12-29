@@ -16,8 +16,8 @@ android {
     applicationId = "com.rusty24h.vortixtv"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0.0"
+    versionCode = 2
+    versionName = "1.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -131,6 +131,7 @@ dependencies {
   implementation(libs.androidx.media3.session)
   implementation(libs.jellyfin.media3.ffmpeg.decoder)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.androidx.tvprovider)
   implementation(libs.zxing.core)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

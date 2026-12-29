@@ -1,14 +1,22 @@
 package com.example
 
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.app.UiModeManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.drawable.Icon as AndroidIcon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -105,6 +113,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.UserProfileEntity
 import com.example.data.remote.UpdateStage
+import com.example.data.tv.TvHomeChannelPublisher
 import com.example.di.AppContainer
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.VortixAtmosphericCanvas
@@ -130,16 +139,45 @@ import com.example.ui.viewmodel.VortixViewModel
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        const val ACTION_PIP_CONTROL = "com.rusty24h.vortixtv.PIP_CONTROL"
+        const val EXTRA_PIP_COMMAND = "pip_command"
+    }
+
     private lateinit var appContainer: AppContainer
     private lateinit var viewModel: VortixViewModel
     private var isInPipModeState by mutableStateOf(false)
+    private var pipReceiverRegistered = false
+
+    private val pipControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != ACTION_PIP_CONTROL) return
+            val cmd = intent.getStringExtra(EXTRA_PIP_COMMAND) ?: return
+            if (::viewModel.isInitialized) {
+                viewModel.emitRemoteKey(cmd)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
 
         appContainer = AppContainer(applicationContext)
         viewModel = ViewModelProvider(this, VortixViewModel.Factory(appContainer))[VortixViewModel::class.java]
+
+        ContextCompat.registerReceiver(
+            this,
+            pipControlReceiver,
+            IntentFilter(ACTION_PIP_CONTROL),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        pipReceiverRegistered = true
+
+        handleIncomingIntent(intent)
 
         val pipSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -152,6 +190,7 @@ class MainActivity : ComponentActivity() {
                         setPictureInPictureParams(
                             PictureInPictureParams.Builder()
                                 .setAspectRatio(Rational(16, 9))
+                                .setActions(buildPipActions())
                                 .setAutoEnterEnabled(activePlayback != null)
                                 .setSeamlessResizeEnabled(true)
                                 .build()
@@ -166,6 +205,48 @@ class MainActivity : ComponentActivity() {
                 onEnterPip = ::tryEnterPictureInPicture
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onDestroy() {
+        if (pipReceiverRegistered) {
+            runCatching { unregisterReceiver(pipControlReceiver) }
+            pipReceiverRegistered = false
+        }
+        super.onDestroy()
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val streamId = TvHomeChannelPublisher.parseStreamIdFromDeepLink(intent?.data) ?: return
+        if (::viewModel.isInitialized) {
+            viewModel.playStreamById(streamId)
+        }
+    }
+
+    private fun buildPipActions(): List<RemoteAction> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
+        fun action(reqCode: Int, cmd: String, iconRes: Int, title: String): RemoteAction {
+            val intent = Intent(ACTION_PIP_CONTROL)
+                .setPackage(packageName)
+                .putExtra(EXTRA_PIP_COMMAND, cmd)
+            val pi = PendingIntent.getBroadcast(
+                this,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            return RemoteAction(AndroidIcon.createWithResource(this, iconRes), title, title, pi)
+        }
+        return listOf(
+            action(101, "ch_down", android.R.drawable.ic_media_previous, "Previous Channel"),
+            action(102, "playpause", android.R.drawable.ic_media_play, "Play / Pause"),
+            action(103, "ch_up", android.R.drawable.ic_media_next, "Next Channel")
+        )
     }
 
     override fun onUserLeaveHint() {
@@ -196,6 +277,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             val builder = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))
+                .setActions(buildPipActions())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 builder.setAutoEnterEnabled(true)
                 builder.setSeamlessResizeEnabled(true)
@@ -248,6 +330,12 @@ fun VortixTVRoot(
     val onlineSubtitleStatus by viewModel.onlineSubtitleStatus.collectAsStateWithLifecycle()
     val catchUpPrograms by viewModel.catchUpPrograms.collectAsStateWithLifecycle()
     val dvrRecordings by viewModel.dvrRecordings.collectAsStateWithLifecycle()
+    val scheduledDvrRecordings by viewModel.scheduledDvrRecordings.collectAsStateWithLifecycle()
+    val hiddenChannels by viewModel.hiddenChannels.collectAsStateWithLifecycle()
+    val customGroupNames by viewModel.customGroupNames.collectAsStateWithLifecycle()
+    val selectedCustomGroup by viewModel.selectedCustomGroup.collectAsStateWithLifecycle()
+    val customGroupChannels by viewModel.customGroupChannels.collectAsStateWithLifecycle()
+    val isEnrichingMetadata by viewModel.isEnrichingMetadata.collectAsStateWithLifecycle()
     val activeRecordings by viewModel.activeRecordings.collectAsStateWithLifecycle()
     val syncProgress by viewModel.syncProgress.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -392,6 +480,7 @@ fun VortixTVRoot(
                     onUpdateSubtitleEncoding = viewModel::setSubtitleEncoding,
                     onUpdateSubtitleSize = viewModel::setSubtitleFontSize,
                     onUpdateSubtitleOffset = viewModel::setSubtitleOffsetMs,
+                    onUpdateAudioSyncOffset = viewModel::setAudioSyncOffsetMs,
                     onAttachLocalSubtitle = viewModel::attachLocalSubtitle
                 )
             } else if (selectedCinemaItem != null) {
@@ -405,6 +494,7 @@ fun VortixTVRoot(
                     episodes = selectedSeriesEpisodes,
                     downloads = offlineDownloads,
                     moreLikeThis = similar,
+                    isEnrichingMetadata = isEnrichingMetadata,
                     onBack = viewModel::closeCinemaDetails,
                     onPlayMovie = { viewModel.playStream(it, emptyList()) },
                     onPlayEpisode = viewModel::playEpisode,
@@ -412,6 +502,7 @@ fun VortixTVRoot(
                     onDownloadEpisode = viewModel::downloadEpisode,
                     onPlayOffline = viewModel::playOfflineDownload,
                     onToggleFavorite = viewModel::toggleFavorite,
+                    onRefreshArtwork = { viewModel.enrichCinemaItem(it, force = true) },
                     onSelectSimilar = viewModel::openCinemaDetails,
                     onDiscoverChip = { tag ->
                         viewModel.discoverByTag(tag, cinemaItem.contentType)
@@ -537,6 +628,9 @@ fun VortixTVRoot(
                                             totalLiveCount = liveCount,
                                             favoriteChannels = favorites,
                                             recentChannels = recentChannels,
+                                            customGroupNames = customGroupNames,
+                                            selectedCustomGroup = selectedCustomGroup,
+                                            customGroupChannels = customGroupChannels,
                                             providers = providers,
                                             selectedProviderFilter = selectedProviderFilter,
                                             epgPrograms = epgPrograms,
@@ -551,6 +645,7 @@ fun VortixTVRoot(
                                             onSelectProviderFilter = viewModel::selectProviderFilter,
                                             onSearchChange = viewModel::updateSearchQuery,
                                             onSelectCategory = viewModel::selectLiveCategory,
+                                            onSelectCustomGroup = viewModel::selectCustomGroup,
                                             onPlayChannel = { ch, list -> viewModel.playStream(ch, list) },
                                             onPlayCatchUp = viewModel::playCatchUp,
                                             onToggleFavorite = viewModel::toggleFavorite,
@@ -559,6 +654,11 @@ fun VortixTVRoot(
                                                 viewModel.navigateTo(VortixDestination.MULTIVIEW)
                                             },
                                             onToggleRecord = viewModel::startOrToggleDvr,
+                                            onHideChannel = viewModel::hideChannel,
+                                            onSetCustomEpgId = viewModel::setChannelCustomEpgId,
+                                            onSetCustomGroup = viewModel::setChannelCustomGroup,
+                                            onMoveFavorite = viewModel::moveFavoriteChannel,
+                                            onScheduleDvr = viewModel::scheduleDvrRecording,
                                             onAddSource = { viewModel.openAddSourceSheet(true) }
                                         )
 
@@ -606,12 +706,14 @@ fun VortixTVRoot(
                                         VortixDestination.DVR_CATCHUP -> DvrAndCatchUpScreen(
                                             activeRecordings = activeRecordings,
                                             recordings = dvrRecordings,
+                                            scheduledRecordings = scheduledDvrRecordings,
                                             offlineDownloads = offlineDownloads,
                                             catchUpPrograms = catchUpPrograms,
                                             liveChannels = liveChannels,
                                             onStopRecording = viewModel.dvrRecorderManager::stopRecording,
                                             onPlayRecording = viewModel::playDvrRecording,
                                             onDeleteRecording = viewModel.dvrRecorderManager::deleteRecording,
+                                            onCancelScheduledDvr = viewModel::cancelScheduledDvr,
                                             onPauseDownload = viewModel::pauseDownload,
                                             onResumeDownload = viewModel::resumeDownload,
                                             onPlayOfflineDownload = viewModel::playOfflineDownload,
@@ -629,6 +731,7 @@ fun VortixTVRoot(
                                             activeProfile = activeProfile,
                                             providers = providers,
                                             categories = allCategories,
+                                            hiddenChannels = hiddenChannels,
                                             offlineStorageMb = offlineDownloads.sumOf { it.bytesDownloaded } / 1_048_576f,
                                             dvrStorageMb = dvrRecordings.sumOf { it.fileSizeBytes } / 1_048_576f,
                                             drmCapabilities = drmCapabilities,
@@ -645,6 +748,19 @@ fun VortixTVRoot(
                                             onSetPreferredAudioLanguage = viewModel::setPreferredAudioLanguage,
                                             onSetPreferredSubtitleLanguage = viewModel::setPreferredSubtitleLanguage,
                                             onSetAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+                                            onSetAutoRotatePlayerLandscape = viewModel::setAutoRotatePlayerLandscape,
+                                            onSetAudioSyncOffsetMs = viewModel::setAudioSyncOffsetMs,
+                                            onSetTmdbApiKey = {
+                                                viewModel.setTmdbApiKey(it)
+                                                viewModel.showStatus(
+                                                    if (it.isBlank()) "TMDB key cleared (using Cinemeta fallback)"
+                                                    else "TMDB API key saved"
+                                                )
+                                            },
+                                            onSetTmdbEnrichmentEnabled = viewModel::setTmdbEnrichmentEnabled,
+                                            onSyncTvHomeChannels = { viewModel.syncAndroidTvHomeChannels(showFeedback = true) },
+                                            onUnhideChannel = viewModel::unhideChannel,
+                                            onUnhideAllChannels = viewModel::unhideAllChannels,
                                             onSetAccentTheme = viewModel::setAccentTheme,
                                             onSetSurfaceStyle = viewModel::setSurfaceStyle,
                                             onSetBufferProfile = viewModel::setBufferProfile,

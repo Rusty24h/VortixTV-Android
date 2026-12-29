@@ -30,10 +30,12 @@
 
 # WorkManager Workers & Android Manifest Receivers
 -keep class com.example.data.sync.** { *; }
+-keep class com.example.data.tv.** { *; }
 -keep class com.example.VortixBootReceiver { *; }
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+-keep class androidx.tvprovider.** { *; }
 
 # OkHttp / Okio / Kotlin Coroutines
 -dontwarn okhttp3.**

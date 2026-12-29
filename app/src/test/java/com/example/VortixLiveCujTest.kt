@@ -95,6 +95,9 @@ class VortixLiveCujTest {
         composeRule.onNodeWithTag("about_kofi_card").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_section_STARTUP").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("startup_behavior_drawer_trigger").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("startup_behavior_drawer").assertIsDisplayed()
         composeRule.onNodeWithTag("startup_behavior_LAST_CHANNEL").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_PLAYBACK").performClick()
@@ -359,7 +362,11 @@ class VortixLiveCujTest {
                     autoStartOnBoot = true,
                     preferredAudioLanguage = "ar",
                     preferredSubtitleLanguage = "en",
-                    autoCheckUpdates = false
+                    autoCheckUpdates = false,
+                    autoRotatePlayerLandscape = false,
+                    audioSyncOffsetMs = 125L,
+                    tmdbApiKey = "tmdb_demo_key_123",
+                    tmdbEnrichmentEnabled = false
                 )
             }
             db.userProfileDao().insert(UserProfileEntity(name = "Main", isDefault = true))
@@ -376,10 +383,12 @@ class VortixLiveCujTest {
             )
 
             val json = backup.exportToJson()
-            assertTrue("Schema v3 must serialize autoFrameRateEnabled", json.contains("\"autoFrameRateEnabled\""))
-            assertTrue("Schema v3 must serialize startupBehavior", json.contains("\"LAST_CHANNEL\""))
-            assertTrue("Schema v3 must serialize customUserAgent", json.contains("\"customUserAgent\"") && json.contains("CustomAgent"))
-            assertTrue("Schema v3 must serialize custom profiles", json.contains("\"Junior\""))
+            assertTrue("Schema v4 must serialize autoFrameRateEnabled", json.contains("\"autoFrameRateEnabled\""))
+            assertTrue("Schema v4 must serialize startupBehavior", json.contains("\"LAST_CHANNEL\""))
+            assertTrue("Schema v4 must serialize audioSyncOffsetMs", json.contains("\"audioSyncOffsetMs\""))
+            assertTrue("Schema v4 must serialize tmdbApiKey", json.contains("\"tmdb_demo_key_123\""))
+            assertTrue("Schema v4 must serialize customUserAgent", json.contains("\"customUserAgent\"") && json.contains("CustomAgent"))
+            assertTrue("Schema v4 must serialize custom profiles", json.contains("\"Junior\""))
 
             // Wipe state to simulate fresh device restore
             prefs.update {
@@ -391,7 +400,11 @@ class VortixLiveCujTest {
                     autoStartOnBoot = false,
                     preferredAudioLanguage = "",
                     preferredSubtitleLanguage = "",
-                    autoCheckUpdates = true
+                    autoCheckUpdates = true,
+                    autoRotatePlayerLandscape = true,
+                    audioSyncOffsetMs = 0L,
+                    tmdbApiKey = "",
+                    tmdbEnrichmentEnabled = true
                 )
             }
             db.userProfileDao().deleteById(kidsId)
@@ -408,6 +421,10 @@ class VortixLiveCujTest {
             assertEquals("ar", restoredSettings.preferredAudioLanguage)
             assertEquals("en", restoredSettings.preferredSubtitleLanguage)
             assertFalse(restoredSettings.autoCheckUpdates)
+            assertFalse(restoredSettings.autoRotatePlayerLandscape)
+            assertEquals(125L, restoredSettings.audioSyncOffsetMs)
+            assertEquals("tmdb_demo_key_123", restoredSettings.tmdbApiKey)
+            assertFalse(restoredSettings.tmdbEnrichmentEnabled)
 
             val restoredProfiles = db.userProfileDao().getAll()
             assertTrue(restoredProfiles.any { it.name == "Junior" && it.isKidsMode })

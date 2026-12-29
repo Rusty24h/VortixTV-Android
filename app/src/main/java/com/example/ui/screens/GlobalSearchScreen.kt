@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +87,7 @@ fun GlobalSearchScreen(
     onOpenCategory: (CategoryEntity) -> Unit
 ) {
     val colors = LocalVortixColors.current
+    val isCompactPhone = LocalConfiguration.current.screenWidthDp < 620
     var scope by remember { mutableStateOf(GlobalSearchScope.ALL) }
     val timePattern = if (settings.use24HourClock) "HH:mm" else "h:mm a"
     val timeFmt = remember(timePattern) { SimpleDateFormat(timePattern, Locale.getDefault()) }
@@ -120,41 +122,94 @@ fun GlobalSearchScreen(
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = { Text("Search Live channels, EPG shows, Movies, Series, or Groups…") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.accentGlow) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        VortixTvIconButton(
-                            icon = Icons.Default.Close,
-                            contentDescription = "Clear search",
-                            onClick = { onQueryChange("") },
-                            size = 34.dp,
-                            iconSize = 18.dp
+        if (isCompactPhone) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = {
+                        Text(
+                            text = "Search channels, shows, movies…",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("global_search_input")
-            )
+                    },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.accentGlow) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            VortixTvIconButton(
+                                icon = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                onClick = { onQueryChange("") },
+                                size = 34.dp,
+                                iconSize = 18.dp
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("global_search_input")
+                )
+                VortixTvButton(
+                    label = if (results.isSearchingRemote) "Scanning Remote Catalog…" else "Scan Remote Catalog",
+                    leadingIcon = Icons.Default.CloudDownload,
+                    compact = true,
+                    enabled = query.trim().length >= 2 && !results.isSearchingRemote,
+                    onClick = onScanRemoteCatalog,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("global_search_remote_button")
+                )
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = {
+                        Text(
+                            text = "Search Live channels, EPG shows, Movies, Series, or Groups…",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = colors.accentGlow) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            VortixTvIconButton(
+                                icon = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                onClick = { onQueryChange("") },
+                                size = 34.dp,
+                                iconSize = 18.dp
+                            )
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("global_search_input")
+                )
 
-            VortixTvButton(
-                label = if (results.isSearchingRemote) "Scanning…" else "Scan Remote Catalog",
-                leadingIcon = Icons.Default.CloudDownload,
-                compact = true,
-                enabled = query.trim().length >= 2 && !results.isSearchingRemote,
-                onClick = onScanRemoteCatalog,
-                modifier = Modifier.testTag("global_search_remote_button")
-            )
+                VortixTvButton(
+                    label = if (results.isSearchingRemote) "Scanning…" else "Scan Remote Catalog",
+                    leadingIcon = Icons.Default.CloudDownload,
+                    compact = true,
+                    enabled = query.trim().length >= 2 && !results.isSearchingRemote,
+                    onClick = onScanRemoteCatalog,
+                    modifier = Modifier.testTag("global_search_remote_button")
+                )
+            }
         }
 
         if (results.remoteStatus.isNotBlank()) {
