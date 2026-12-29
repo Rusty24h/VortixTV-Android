@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,10 +42,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -97,14 +102,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AccentTheme
 import com.example.data.model.BufferProfile
 import com.example.data.model.CategoryEntity
+import com.example.data.model.EpgSourceEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
+import com.example.data.model.RemoteActionTarget
+import com.example.data.model.RemoteButtonKey
+import com.example.data.model.RemoteKeyBindings
 import com.example.data.model.StartupBehavior
 import com.example.data.model.StbModel
 import com.example.data.model.StreamItemEntity
@@ -135,6 +145,8 @@ import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.VortixMonoStyle
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private val ErrorRedBright = Color(0xFFFF5252)
@@ -245,12 +257,28 @@ fun SettingsScreen(
     onDownloadAndInstallUpdate: () -> Unit = {},
     onInstallDownloadedUpdate: () -> Unit = {},
     onOpenUnknownSourcesSettings: () -> Unit = {},
-    onOpenExternalUrl: (String) -> Unit = {}
+    onOpenExternalUrl: (String) -> Unit = {},
+    epgSources: List<EpgSourceEntity> = emptyList(),
+    isCloudSyncing: Boolean = false,
+    cloudSyncStatusText: String = "",
+    onSetMinimizeToMiniPlayerOnBack: (Boolean) -> Unit = {},
+    onSetRemoteKeyBinding: (RemoteButtonKey, RemoteActionTarget) -> Unit = { _, _ -> },
+    onResetRemoteKeyBindings: () -> Unit = {},
+    onAddEpgSource: (String, String) -> Unit = { _, _ -> },
+    onToggleEpgSourceEnabled: (EpgSourceEntity) -> Unit = {},
+    onMoveEpgSourcePriority: (EpgSourceEntity, Boolean) -> Unit = { _, _ -> },
+    onRefreshEpgSource: (EpgSourceEntity) -> Unit = {},
+    onDeleteEpgSource: (EpgSourceEntity) -> Unit = {},
+    onSetWebDavAutoSync: (Boolean) -> Unit = {},
+    onTestWebDavConnection: (String, String, String) -> Unit = { _, _, _ -> },
+    onPushCloudSync: (String, String, String) -> Unit = { _, _, _ -> },
+    onPullCloudSync: (String, String, String) -> Unit = { _, _, _ -> }
 ) {
     val colors = LocalVortixColors.current
     var activeSection by remember { mutableStateOf(SettingsSection.SOURCES) }
     var showPinSetup by remember { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<ProviderEntity?>(null) }
+    var pickingRemoteKey by remember { mutableStateOf<RemoteButtonKey?>(null) }
     var showStartupBehaviorDrawer by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -442,6 +470,21 @@ fun SettingsScreen(
                         onInstallDownloadedUpdate = onInstallDownloadedUpdate,
                         onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
                         onOpenExternalUrl = onOpenExternalUrl,
+                        epgSources = epgSources,
+                        isCloudSyncing = isCloudSyncing,
+                        cloudSyncStatusText = cloudSyncStatusText,
+                        onSetMinimizeToMiniPlayerOnBack = onSetMinimizeToMiniPlayerOnBack,
+                        onPickRemoteKey = { pickingRemoteKey = it },
+                        onResetRemoteKeyBindings = onResetRemoteKeyBindings,
+                        onAddEpgSource = onAddEpgSource,
+                        onToggleEpgSourceEnabled = onToggleEpgSourceEnabled,
+                        onMoveEpgSourcePriority = onMoveEpgSourcePriority,
+                        onRefreshEpgSource = onRefreshEpgSource,
+                        onDeleteEpgSource = onDeleteEpgSource,
+                        onSetWebDavAutoSync = onSetWebDavAutoSync,
+                        onTestWebDavConnection = onTestWebDavConnection,
+                        onPushCloudSync = onPushCloudSync,
+                        onPullCloudSync = onPullCloudSync,
                         onJumpToUpdates = {
                             activeSection = SettingsSection.UPDATES
                             onCheckForUpdates()
@@ -552,6 +595,21 @@ fun SettingsScreen(
                         onInstallDownloadedUpdate = onInstallDownloadedUpdate,
                         onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
                         onOpenExternalUrl = onOpenExternalUrl,
+                        epgSources = epgSources,
+                        isCloudSyncing = isCloudSyncing,
+                        cloudSyncStatusText = cloudSyncStatusText,
+                        onSetMinimizeToMiniPlayerOnBack = onSetMinimizeToMiniPlayerOnBack,
+                        onPickRemoteKey = { pickingRemoteKey = it },
+                        onResetRemoteKeyBindings = onResetRemoteKeyBindings,
+                        onAddEpgSource = onAddEpgSource,
+                        onToggleEpgSourceEnabled = onToggleEpgSourceEnabled,
+                        onMoveEpgSourcePriority = onMoveEpgSourcePriority,
+                        onRefreshEpgSource = onRefreshEpgSource,
+                        onDeleteEpgSource = onDeleteEpgSource,
+                        onSetWebDavAutoSync = onSetWebDavAutoSync,
+                        onTestWebDavConnection = onTestWebDavConnection,
+                        onPushCloudSync = onPushCloudSync,
+                        onPullCloudSync = onPullCloudSync,
                         onJumpToUpdates = {
                             activeSection = SettingsSection.UPDATES
                             onCheckForUpdates()
@@ -619,6 +677,22 @@ fun SettingsScreen(
             onSave = { updated, resync ->
                 editingProvider = null
                 onUpdateProvider(updated, resync)
+            }
+        )
+    }
+
+    val keyToBind = pickingRemoteKey
+    if (keyToBind != null) {
+        val currentBindings = remember(settings.remoteKeyBindingsJson) {
+            RemoteKeyBindings.parse(settings.remoteKeyBindingsJson)
+        }
+        RemoteActionPickerDialog(
+            key = keyToBind,
+            activeTarget = RemoteKeyBindings.resolve(keyToBind, currentBindings),
+            onDismiss = { pickingRemoteKey = null },
+            onSelect = { chosen ->
+                onSetRemoteKeyBinding(keyToBind, chosen)
+                pickingRemoteKey = null
             }
         )
     }
@@ -708,6 +782,21 @@ private fun SettingsSectionContent(
     onInstallDownloadedUpdate: () -> Unit,
     onOpenUnknownSourcesSettings: () -> Unit,
     onOpenExternalUrl: (String) -> Unit,
+    epgSources: List<EpgSourceEntity>,
+    isCloudSyncing: Boolean,
+    cloudSyncStatusText: String,
+    onSetMinimizeToMiniPlayerOnBack: (Boolean) -> Unit,
+    onPickRemoteKey: (RemoteButtonKey) -> Unit,
+    onResetRemoteKeyBindings: () -> Unit,
+    onAddEpgSource: (String, String) -> Unit,
+    onToggleEpgSourceEnabled: (EpgSourceEntity) -> Unit,
+    onMoveEpgSourcePriority: (EpgSourceEntity, Boolean) -> Unit,
+    onRefreshEpgSource: (EpgSourceEntity) -> Unit,
+    onDeleteEpgSource: (EpgSourceEntity) -> Unit,
+    onSetWebDavAutoSync: (Boolean) -> Unit,
+    onTestWebDavConnection: (String, String, String) -> Unit,
+    onPushCloudSync: (String, String, String) -> Unit,
+    onPullCloudSync: (String, String, String) -> Unit,
     onJumpToUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -764,12 +853,18 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Connected Playlists (${providers.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                Text(
+                                    text = "Connected Playlists (${providers.size})",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     VortixTvButton(
                                         label = "Phone QR",
@@ -1542,6 +1637,104 @@ private fun SettingsSectionContent(
                         }
                     }
                 }
+
+                item {
+                    var epgNameDraft by remember { mutableStateOf("") }
+                    var epgUrlDraft by remember { mutableStateOf("") }
+                    val orderedSources = remember(epgSources) {
+                        epgSources.sortedWith(compareBy<EpgSourceEntity> { it.priority }.thenBy { it.id })
+                    }
+
+                    VortixGlassPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_epg_sources_panel")
+                    ) {
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val compactRow = maxWidth < 460.dp
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "External EPG Sources (${orderedSources.size})",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = "Add standalone XMLTV / .xml.gz URLs merged in priority order.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textMuted
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedTextField(
+                                        value = epgNameDraft,
+                                        onValueChange = { epgNameDraft = it },
+                                        label = { Text("Source Name") },
+                                        placeholder = { Text("e.g., Sports XMLTV") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(0.9f)
+                                            .testTag("settings_epg_source_name_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = epgUrlDraft,
+                                        onValueChange = { epgUrlDraft = it },
+                                        label = { Text("XMLTV URL") },
+                                        placeholder = { Text("https://.../epg.xml.gz") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1.4f)
+                                            .testTag("settings_epg_source_url_input")
+                                    )
+                                }
+
+                                VortixTvButton(
+                                    label = "Add EPG Source",
+                                    leadingIcon = Icons.Default.Add,
+                                    primary = true,
+                                    compact = true,
+                                    enabled = epgUrlDraft.isNotBlank(),
+                                    onClick = {
+                                        val cleanUrl = epgUrlDraft.trim()
+                                        if (cleanUrl.isNotEmpty()) {
+                                            val cleanName = epgNameDraft.trim().ifBlank { "External EPG #${orderedSources.size + 1}" }
+                                            onAddEpgSource(cleanName, cleanUrl)
+                                            epgNameDraft = ""
+                                            epgUrlDraft = ""
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("settings_add_epg_source_button")
+                                )
+
+                                if (orderedSources.isEmpty()) {
+                                    Text(
+                                        text = "No external EPG sources added yet.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textMuted
+                                    )
+                                } else {
+                                    orderedSources.forEachIndexed { index, src ->
+                                        EpgSourceRow(
+                                            index = index,
+                                            totalCount = orderedSources.size,
+                                            source = src,
+                                            compactRow = compactRow,
+                                            onMoveUp = { onMoveEpgSourcePriority(src, true) },
+                                            onMoveDown = { onMoveEpgSourcePriority(src, false) },
+                                            onToggleEnabled = { onToggleEpgSourceEnabled(src) },
+                                            onRefresh = { onRefreshEpgSource(src) },
+                                            onDelete = { onDeleteEpgSource(src) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             SettingsSection.REMOTE -> {
@@ -1587,6 +1780,103 @@ private fun SettingsSectionContent(
                                 onCheckedChange = onSetConfirmBackToExit,
                                 testTag = "settings_confirm_exit_switch"
                             )
+                            SettingsToggleRow(
+                                label = "Minimize to Mini-Player on Back",
+                                subtitle = "Keeps video playing in a floating corner preview when pressing Back",
+                                checked = settings.minimizeToMiniPlayerOnBack,
+                                onCheckedChange = onSetMinimizeToMiniPlayerOnBack,
+                                testTag = "settings_miniplayer_back_switch"
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    val bindings = remember(settings.remoteKeyBindingsJson) {
+                        RemoteKeyBindings.parse(settings.remoteKeyBindingsJson)
+                    }
+                    VortixGlassPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_remote_remapping_panel")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Remote Button Remapping",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                VortixTvButton(
+                                    label = "Reset Defaults",
+                                    compact = true,
+                                    onClick = onResetRemoteKeyBindings,
+                                    modifier = Modifier.testTag("settings_reset_remote_bindings_button")
+                                )
+                            }
+
+                            RemoteButtonKey.entries.forEach { key ->
+                                val target = RemoteKeyBindings.resolve(key, bindings)
+                                val isCustomized = target != RemoteActionTarget.DEFAULT
+                                var isFocused by remember { mutableStateOf(false) }
+                                val rowShape = RoundedCornerShape(10.dp)
+                                val rowBg = when {
+                                    isFocused -> Color.White
+                                    isCustomized -> colors.accent.copy(alpha = 0.16f)
+                                    else -> colors.canvasBackground.copy(alpha = 0.60f)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(rowShape)
+                                        .background(rowBg)
+                                        .border(
+                                            width = if (isFocused) 2.dp else 1.dp,
+                                            color = when {
+                                                isFocused -> Color.White
+                                                isCustomized -> colors.accent.copy(alpha = 0.55f)
+                                                else -> colors.glassBorder
+                                            },
+                                            shape = rowShape
+                                        )
+                                        .onFocusChanged { isFocused = it.isFocused }
+                                        .clickable { onPickRemoteKey(key) }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                        .testTag("remote_bind_${key.name}")
+                                ) {
+                                    Text(
+                                        text = key.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (isFocused || isCustomized) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = if (isFocused) Color.Black else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    VortixStatusBadge(
+                                        text = target.label,
+                                        tint = when {
+                                            isFocused -> Color.Black
+                                            isCustomized -> colors.accentGlow
+                                            else -> colors.textMuted
+                                        }
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "Remap ${key.label}",
+                                        tint = if (isFocused) Color.Black else colors.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1898,6 +2188,162 @@ private fun SettingsSectionContent(
                                     onClick = onTriggerImport,
                                     modifier = Modifier.testTag("import_backup_button")
                                 )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    var urlDraft by remember(settings.webdavUrl) { mutableStateOf(settings.webdavUrl) }
+                    var userDraft by remember(settings.webdavUsername) { mutableStateOf(settings.webdavUsername) }
+                    var passDraft by remember(settings.webdavPassword) { mutableStateOf(settings.webdavPassword) }
+                    val lastSyncFormatted = remember(settings.webdavLastSyncMs, settings.use24HourClock) {
+                        if (settings.webdavLastSyncMs > 0L) {
+                            val pattern = if (settings.use24HourClock) "MMM d, yyyy • HH:mm" else "MMM d, yyyy • h:mm a"
+                            SimpleDateFormat(pattern, Locale.getDefault()).format(Date(settings.webdavLastSyncMs))
+                        } else {
+                            ""
+                        }
+                    }
+
+                    VortixGlassPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_webdav_panel")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Cross-Device Cloud Sync (WebDAV)",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (settings.webdavUrl.isNotBlank()) {
+                                    VortixStatusBadge("CONFIGURED", DrmEmerald)
+                                }
+                            }
+
+                            Text(
+                                text = "Sync playlists, favorites, My List, groups & settings via Nextcloud, NAS, Koofr, or any WebDAV server.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted
+                            )
+
+                            OutlinedTextField(
+                                value = urlDraft,
+                                onValueChange = { urlDraft = it },
+                                label = { Text("WebDAV Server URL") },
+                                placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/VortixTV/") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_webdav_url_input")
+                            )
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = userDraft,
+                                    onValueChange = { userDraft = it },
+                                    label = { Text("Username") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_webdav_user_input")
+                                )
+                                OutlinedTextField(
+                                    value = passDraft,
+                                    onValueChange = { passDraft = it },
+                                    label = { Text("Password") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_webdav_pass_input")
+                                )
+                            }
+
+                            SettingsToggleRow(
+                                label = "Auto-Sync from Cloud on App Launch",
+                                checked = settings.webdavAutoSyncEnabled,
+                                onCheckedChange = onSetWebDavAutoSync,
+                                testTag = "settings_webdav_autosync_switch"
+                            )
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                VortixTvButton(
+                                    label = "Test Connection",
+                                    leadingIcon = Icons.Default.Sync,
+                                    compact = true,
+                                    enabled = !isCloudSyncing && urlDraft.isNotBlank(),
+                                    onClick = { onTestWebDavConnection(urlDraft.trim(), userDraft.trim(), passDraft) },
+                                    modifier = Modifier.testTag("settings_webdav_test_button")
+                                )
+                                VortixTvButton(
+                                    label = "Push Backup",
+                                    leadingIcon = Icons.Default.CloudUpload,
+                                    primary = true,
+                                    compact = true,
+                                    enabled = !isCloudSyncing && urlDraft.isNotBlank(),
+                                    onClick = { onPushCloudSync(urlDraft.trim(), userDraft.trim(), passDraft) },
+                                    modifier = Modifier.testTag("settings_webdav_push_button")
+                                )
+                                VortixTvButton(
+                                    label = "Pull & Restore",
+                                    leadingIcon = Icons.Default.CloudDownload,
+                                    compact = true,
+                                    enabled = !isCloudSyncing && urlDraft.isNotBlank(),
+                                    onClick = { onPullCloudSync(urlDraft.trim(), userDraft.trim(), passDraft) },
+                                    modifier = Modifier.testTag("settings_webdav_pull_button")
+                                )
+                            }
+
+                            if (isCloudSyncing || cloudSyncStatusText.isNotBlank() || lastSyncFormatted.isNotBlank()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (isCloudSyncing) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = colors.accentGlow,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = cloudSyncStatusText.ifBlank { "Syncing with WebDAV server…" },
+                                                style = VortixMonoStyle,
+                                                color = colors.accentGlow,
+                                                modifier = Modifier.testTag("settings_webdav_status_text")
+                                            )
+                                        }
+                                    } else if (cloudSyncStatusText.isNotBlank()) {
+                                        Text(
+                                            text = cloudSyncStatusText,
+                                            style = VortixMonoStyle,
+                                            color = colors.accentGlow,
+                                            modifier = Modifier.testTag("settings_webdav_status_text")
+                                        )
+                                    }
+                                    if (lastSyncFormatted.isNotBlank()) {
+                                        Text(
+                                            text = "Last synced: $lastSyncFormatted",
+                                            style = VortixMonoStyle,
+                                            color = colors.textMuted,
+                                            modifier = Modifier.testTag("settings_webdav_last_sync_text")
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -2608,4 +3054,246 @@ private fun StartupBehavior.icon(): ImageVector = when (this) {
     StartupBehavior.SERIES -> Icons.Default.Tv
     StartupBehavior.MULTIVIEW -> Icons.Default.GridView
     StartupBehavior.GLOBAL_SEARCH -> Icons.Default.Search
+}
+
+@Composable
+private fun EpgSourceRow(
+    index: Int,
+    totalCount: Int,
+    source: EpgSourceEntity,
+    compactRow: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onToggleEnabled: () -> Unit,
+    onRefresh: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = LocalVortixColors.current
+    val infoContent: @Composable (Modifier) -> Unit = { mod ->
+        Column(
+            modifier = mod,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "#${index + 1}",
+                    style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold),
+                    color = colors.accentGlow
+                )
+                Text(
+                    text = source.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                VortixStatusBadge(
+                    text = if (source.isEnabled) "ENABLED" else "PAUSED",
+                    tint = if (source.isEnabled) DrmEmerald else RatingGold
+                )
+                Text(
+                    text = "${source.programCount} shows",
+                    style = VortixMonoStyle,
+                    color = colors.textMuted
+                )
+            }
+            Text(
+                text = source.url,
+                style = VortixMonoStyle.copy(fontSize = 11.sp),
+                color = colors.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (source.lastStatus.isNotBlank()) {
+                Text(
+                    text = source.lastStatus,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.accentGlow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
+    val actionsContent: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            VortixTvIconButton(
+                icon = Icons.Default.ArrowUpward,
+                contentDescription = "Move EPG source up",
+                tint = if (index > 0) Color.White else colors.textMuted.copy(alpha = 0.45f),
+                onClick = onMoveUp,
+                size = 34.dp,
+                iconSize = 17.dp,
+                modifier = Modifier.testTag("epg_source_up_${source.id}")
+            )
+            VortixTvIconButton(
+                icon = Icons.Default.ArrowDownward,
+                contentDescription = "Move EPG source down",
+                tint = if (index < totalCount - 1) Color.White else colors.textMuted.copy(alpha = 0.45f),
+                onClick = onMoveDown,
+                size = 34.dp,
+                iconSize = 17.dp,
+                modifier = Modifier.testTag("epg_source_down_${source.id}")
+            )
+            VortixTvIconButton(
+                icon = if (source.isEnabled) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                contentDescription = if (source.isEnabled) "Pause EPG source" else "Enable EPG source",
+                tint = if (source.isEnabled) DrmEmerald else RatingGold,
+                selected = source.isEnabled,
+                onClick = onToggleEnabled,
+                size = 34.dp,
+                iconSize = 17.dp,
+                modifier = Modifier.testTag("epg_source_toggle_${source.id}")
+            )
+            VortixTvIconButton(
+                icon = Icons.Default.Refresh,
+                contentDescription = "Refresh EPG source",
+                tint = colors.accentGlow,
+                onClick = onRefresh,
+                size = 34.dp,
+                iconSize = 17.dp,
+                modifier = Modifier.testTag("epg_source_refresh_${source.id}")
+            )
+            VortixTvIconButton(
+                icon = Icons.Default.Delete,
+                contentDescription = "Delete EPG source",
+                tint = ErrorRedBright.copy(alpha = 0.90f),
+                onClick = onDelete,
+                size = 34.dp,
+                iconSize = 17.dp,
+                modifier = Modifier.testTag("epg_source_delete_${source.id}")
+            )
+        }
+    }
+
+    val containerModifier = Modifier
+        .fillMaxWidth()
+        .clip(RoundedCornerShape(10.dp))
+        .background(colors.canvasBackground.copy(alpha = 0.65f))
+        .border(1.dp, colors.glassBorder, RoundedCornerShape(10.dp))
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+        .testTag("epg_source_row_${source.id}")
+
+    if (compactRow) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = containerModifier
+        ) {
+            infoContent(Modifier.fillMaxWidth())
+            actionsContent()
+        }
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = containerModifier
+        ) {
+            infoContent(Modifier.weight(1f).padding(end = 10.dp))
+            actionsContent()
+        }
+    }
+}
+
+@Composable
+private fun RemoteActionPickerDialog(
+    key: RemoteButtonKey,
+    activeTarget: RemoteActionTarget,
+    onDismiss: () -> Unit,
+    onSelect: (RemoteActionTarget) -> Unit
+) {
+    val colors = LocalVortixColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.glassSurfaceElevated,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Remap ${key.label}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White
+                )
+                Text(
+                    text = "Select the player action for this remote button.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted
+                )
+            }
+        },
+        text = {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .testTag("remote_action_picker_dialog")
+            ) {
+                items(RemoteActionTarget.entries) { target ->
+                    val selected = target == activeTarget
+                    var isFocused by remember { mutableStateOf(false) }
+                    val rowShape = RoundedCornerShape(10.dp)
+                    val rowBg = when {
+                        isFocused -> Color.White
+                        selected -> colors.accent.copy(alpha = 0.24f)
+                        else -> colors.canvasBackground.copy(alpha = 0.55f)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(rowShape)
+                            .background(rowBg)
+                            .border(
+                                width = if (isFocused) 2.dp else 1.dp,
+                                color = when {
+                                    isFocused -> Color.White
+                                    selected -> colors.accentGlow
+                                    else -> Color.White.copy(alpha = 0.08f)
+                                },
+                                shape = rowShape
+                            )
+                            .onFocusChanged { isFocused = it.isFocused }
+                            .clickable { onSelect(target) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("remote_action_${target.name}")
+                    ) {
+                        Text(
+                            text = target.label,
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (isFocused) Color.Black else Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Active action",
+                                tint = if (isFocused) Color.Black else DrmEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            VortixTvButton(
+                label = "Cancel",
+                compact = true,
+                onClick = onDismiss
+            )
+        }
+    )
 }

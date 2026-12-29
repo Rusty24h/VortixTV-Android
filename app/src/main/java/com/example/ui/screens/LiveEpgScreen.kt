@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
@@ -143,6 +144,7 @@ fun LiveEpgScreen(
     epgAliases: Map<String, String> = emptyMap(),
     activeRecordings: Map<Long, ActiveRecordingState>,
     settings: VortixSettings,
+    isMiniPlayerActive: Boolean = false,
     searchQuery: String,
     okHttpClient: OkHttpClient,
     resolvePlayableUrl: suspend (StreamItemEntity) -> String,
@@ -163,6 +165,7 @@ fun LiveEpgScreen(
     onSetCustomLogoUrl: (StreamItemEntity, String) -> Unit = { _, _ -> },
     onMoveFavorite: (StreamItemEntity, Boolean) -> Unit = { _, _ -> },
     onScheduleDvr: (StreamItemEntity, EpgProgramEntity) -> Unit = { _, _ -> },
+    onScheduleReminder: (StreamItemEntity, EpgProgramEntity) -> Unit = { _, _ -> },
     onAddSource: () -> Unit
 ) {
     val colors = LocalVortixColors.current
@@ -183,6 +186,9 @@ fun LiveEpgScreen(
     }
     val runtimeEpgAliases = remember(epgByChannel, epgAliases) {
         XmltvEpgParser.buildRuntimeAliasMap(epgByChannel, epgAliases)
+    }
+    val availableEpgIds = remember(epgByChannel, epgAliases) {
+        (epgByChannel.keys + epgAliases.values).filter { it.isNotBlank() }.distinct().sorted()
     }
 
     val currentHourBucket = nowMs / 3_600_000L
@@ -650,6 +656,7 @@ fun LiveEpgScreen(
                                     epgOffsetMs = epgOffsetMs,
                                     timeFmt = timeFmt,
                                     settings = settings,
+                                    showPreview = settings.showEpgPreview && !isMiniPlayerActive,
                                     okHttpClient = okHttpClient,
                                     resolvePlayableUrl = resolvePlayableUrl,
                                     effectiveUserAgentFor = effectiveUserAgentFor,
@@ -745,6 +752,7 @@ fun LiveEpgScreen(
         ManageChannelDialog(
             channel = channelToManage,
             existingCustomGroups = customGroupNames,
+            availableEpgIds = availableEpgIds,
             onDismiss = { managingChannel = null },
             onSaveCustomGroup = { groupName ->
                 onSetCustomGroup(channelToManage, groupName)
@@ -774,7 +782,11 @@ fun LiveEpgScreen(
             epgOffsetMs = epgOffsetMs,
             timeFmt = timeFmt,
             onDismiss = { schedulingDvrTarget = null },
-            onConfirm = {
+            onRemindMe = {
+                onScheduleReminder(dvrTarget.first, dvrTarget.second)
+                schedulingDvrTarget = null
+            },
+            onScheduleDvr = {
                 onScheduleDvr(dvrTarget.first, dvrTarget.second)
                 schedulingDvrTarget = null
             }
@@ -860,6 +872,7 @@ private fun LiveEpgPreviewDeck(
     epgOffsetMs: Long,
     timeFmt: SimpleDateFormat,
     settings: VortixSettings,
+    showPreview: Boolean = settings.showEpgPreview,
     okHttpClient: OkHttpClient,
     resolvePlayableUrl: suspend (StreamItemEntity) -> String,
     effectiveUserAgentFor: (StreamItemEntity) -> String,
@@ -879,8 +892,8 @@ private fun LiveEpgPreviewDeck(
         VortixDrmEngine.extractFailoverCandidates(channel)
     }
 
-    val previewPlayer = remember(settings.showEpgPreview, settings.preferHardwareDecoding) {
-        if (settings.showEpgPreview) {
+    val previewPlayer = remember(showPreview, settings.preferHardwareDecoding) {
+        if (showPreview) {
             VortixPlayerFactory.createPlayer(
                 context = context,
                 bufferProfile = BufferProfile.LOW_LATENCY,
@@ -1474,6 +1487,7 @@ private fun EpgChannelRow(
 private fun ManageChannelDialog(
     channel: StreamItemEntity,
     existingCustomGroups: List<String>,
+    availableEpgIds: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onSaveCustomGroup: (String) -> Unit,
     onSaveCustomEpgId: (String) -> Unit,
@@ -1553,6 +1567,28 @@ private fun ManageChannelDialog(
                 }
 
                 // Custom EPG Channel ID Override
+                val matchingEpgIds = remember(customEpgInput, availableEpgIds, channel.title) {
+                    val query = customEpgInput.trim()
+                    when {
+                        query.length >= 2 -> availableEpgIds
+                            .filter { it.contains(query, ignoreCase = true) }
+                            .take(6)
+                        query.isEmpty() -> {
+                            val titleToken = channel.title
+                                .replace(Regex("[^A-Za-z0-9 ]"), " ")
+                                .split(Regex("\\s+"))
+                                .firstOrNull { it.length >= 3 }
+                            if (!titleToken.isNullOrBlank()) {
+                                availableEpgIds
+                                    .filter { it.contains(titleToken, ignoreCase = true) }
+                                    .take(6)
+                            } else {
+                                emptyList()
+                            }
+                        }
+                        else -> emptyList()
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Custom EPG ID Override", style = MaterialTheme.typography.titleSmall, color = Color.White)
                     Row(
@@ -1573,6 +1609,25 @@ private fun ManageChannelDialog(
                             onClick = { onSaveCustomEpgId(customEpgInput) },
                             modifier = Modifier.testTag("manage_channel_epg_save")
                         )
+                    }
+                    if (matchingEpgIds.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.testTag("manage_channel_epg_suggestions")
+                        ) {
+                            matchingEpgIds.forEach { epgId ->
+                                VortixPillChip(
+                                    label = epgId,
+                                    selected = customEpgInput.equals(epgId, ignoreCase = true),
+                                    compact = true,
+                                    onClick = {
+                                        customEpgInput = epgId
+                                        onSaveCustomEpgId(epgId)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1640,6 +1695,7 @@ private fun ManageChannelDialog(
     )
 }
 
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduleDvrDialog(
     channel: StreamItemEntity,
@@ -1647,7 +1703,8 @@ private fun ScheduleDvrDialog(
     epgOffsetMs: Long,
     timeFmt: SimpleDateFormat,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onRemindMe: () -> Unit,
+    onScheduleDvr: () -> Unit
 ) {
     val colors = LocalVortixColors.current
     val adjStart = program.startTimeMs + epgOffsetMs
@@ -1656,13 +1713,17 @@ private fun ScheduleDvrDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .widthIn(max = 540.dp)
+            .fillMaxWidth(0.92f),
         containerColor = colors.glassSurfaceElevated,
         titleContentColor = Color.White,
         textContentColor = Color.White,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Schedule, contentDescription = null, tint = RatingGold)
-                Text("Schedule DVR Recording", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = RatingGold)
+                Text("Upcoming Program", style = MaterialTheme.typography.headlineSmall, color = Color.White)
             }
         },
         text = {
@@ -1686,21 +1747,33 @@ private fun ScheduleDvrDialog(
                     )
                 }
                 Text(
-                    text = "Recording starts automatically at air time.",
+                    text = "Get an on-screen alert when this program starts, or schedule an automatic DVR recording.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textMuted
                 )
             }
         },
         confirmButton = {
-            VortixTvButton(
-                label = "Schedule Recording",
-                leadingIcon = Icons.Default.FiberManualRecord,
-                primary = true,
-                compact = true,
-                onClick = onConfirm,
-                modifier = Modifier.testTag("schedule_dvr_confirm_button")
-            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VortixTvButton(
+                    label = "Schedule DVR",
+                    leadingIcon = Icons.Default.Schedule,
+                    compact = true,
+                    onClick = onScheduleDvr,
+                    modifier = Modifier.testTag("epg_schedule_dvr_button")
+                )
+                VortixTvButton(
+                    label = "Remind Me",
+                    leadingIcon = Icons.Default.NotificationsActive,
+                    primary = true,
+                    compact = true,
+                    onClick = onRemindMe,
+                    modifier = Modifier.testTag("epg_remind_me_button")
+                )
+            }
         },
         dismissButton = {
             VortixTvButton(label = "Cancel", compact = true, onClick = onDismiss)

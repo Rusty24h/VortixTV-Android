@@ -15,10 +15,15 @@ import com.example.data.model.CinemaSortMode
 import com.example.data.model.ContentType
 import com.example.data.model.DvrRecordingEntity
 import com.example.data.model.EpgProgramEntity
+import com.example.data.model.EpgSourceEntity
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
+import com.example.data.model.ProgramReminderEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
+import com.example.data.model.RemoteActionTarget
+import com.example.data.model.RemoteButtonKey
+import com.example.data.model.RemoteKeyBindings
 import com.example.data.model.ScheduledDvrEntity
 import com.example.data.model.StartupBehavior
 import com.example.data.model.StbModel
@@ -33,6 +38,7 @@ import com.example.data.model.VortixSettings
 import com.example.data.parser.XmltvEpgParser
 import com.example.data.remote.AppUpdateManager
 import com.example.data.remote.AppUpdateState
+import com.example.data.remote.CloudSyncClient
 import com.example.data.remote.LanPortalState
 import com.example.data.remote.LanRemoteCommand
 import com.example.data.remote.LanRemoteSetupServer
@@ -130,7 +136,8 @@ class VortixViewModel(
     private val onlineSubtitleClient: OnlineSubtitleClient? = null,
     private val appContext: Context? = null,
     private val tmdbMetadataClient: TmdbMetadataClient? = null,
-    private val traktSyncClient: TraktSyncClient? = null
+    private val traktSyncClient: TraktSyncClient? = null,
+    private val cloudSyncClient: CloudSyncClient? = null
 ) : ViewModel() {
 
     val okHttpClient = repository.okHttpClient
@@ -190,6 +197,15 @@ class VortixViewModel(
     val traktStatusText: StateFlow<String> = _traktStatusText.asStateFlow()
 
     private var traktPollJob: Job? = null
+
+    private val _activeReminderAlert = MutableStateFlow<ProgramReminderEntity?>(null)
+    val activeReminderAlert: StateFlow<ProgramReminderEntity?> = _activeReminderAlert.asStateFlow()
+
+    private val _isCloudSyncing = MutableStateFlow(false)
+    val isCloudSyncing: StateFlow<Boolean> = _isCloudSyncing.asStateFlow()
+
+    private val _cloudSyncStatusText = MutableStateFlow("")
+    val cloudSyncStatusText: StateFlow<String> = _cloudSyncStatusText.asStateFlow()
 
     fun setCinemaSortMode(mode: CinemaSortMode) {
         _cinemaSortMode.value = mode
@@ -260,6 +276,29 @@ class VortixViewModel(
                 launch { runCatching { repository.refreshAllEpg() } }
             }
 
+            // Optional quiet WebDAV Cloud Sync pull & restore on startup
+            val syncClient = cloudSyncClient
+            if (cfg.webdavAutoSyncEnabled && cfg.webdavUrl.isNotBlank() && syncClient != null) {
+                launch {
+                    runCatching {
+                        val rawJson = syncClient.pullBackupJson(
+                            cfg.webdavUrl,
+                            cfg.webdavUsername,
+                            cfg.webdavPassword
+                        ).getOrThrow()
+                        backupManager.importFromJson(rawJson)
+                        preferencesRepository.update {
+                            it.copy(
+                                webdavUrl = cfg.webdavUrl,
+                                webdavUsername = cfg.webdavUsername,
+                                webdavPassword = cfg.webdavPassword,
+                                webdavLastSyncMs = System.currentTimeMillis()
+                            )
+                        }
+                    }
+                }
+            }
+
             // Silent 24h update check on startup
             val updater = appUpdateManager
             if (updater != null && cfg.autoCheckUpdates) {
@@ -268,6 +307,22 @@ class VortixViewModel(
                     launch {
                         runCatching { updater.checkForUpdates() }
                         preferencesRepository.update { it.copy(lastUpdateCheckMs = System.currentTimeMillis()) }
+                    }
+                }
+            }
+        }
+
+        // Lightweight EPG Program Reminder monitor (checks every 15s for programs starting within 60s)
+        viewModelScope.launch {
+            while (true) {
+                delay(15_000L)
+                if (_activeReminderAlert.value == null) {
+                    val due = runCatching {
+                        repository.getDueReminders(System.currentTimeMillis() + 60_000L).firstOrNull()
+                    }.getOrNull()
+                    if (due != null) {
+                        runCatching { repository.markReminderTriggered(due.id) }
+                        _activeReminderAlert.value = due
                     }
                 }
             }
@@ -349,6 +404,9 @@ class VortixViewModel(
 
     private val _playbackSession = MutableStateFlow<PlaybackSession?>(null)
     val playbackSession: StateFlow<PlaybackSession?> = _playbackSession.asStateFlow()
+
+    private val _miniPlayerSession = MutableStateFlow<PlaybackSession?>(null)
+    val miniPlayerSession: StateFlow<PlaybackSession?> = _miniPlayerSession.asStateFlow()
 
     private val _showAddSourceSheet = MutableStateFlow(false)
     val showAddSourceSheet: StateFlow<Boolean> = _showAddSourceSheet.asStateFlow()
@@ -602,6 +660,12 @@ class VortixViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val scheduledDvrRecordings: StateFlow<List<ScheduledDvrEntity>> = repository.scheduledDvrFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val upcomingReminders: StateFlow<List<ProgramReminderEntity>> = repository.observeUpcomingReminders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val epgSources: StateFlow<List<EpgSourceEntity>> = repository.observeEpgSources()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val hiddenChannels: StateFlow<List<StreamItemEntity>> = repository.hiddenChannelsFlow
@@ -1185,6 +1249,7 @@ class VortixViewModel(
         }
         clearOnlineSubtitleState()
         clearSidecarSubtitleCache()
+        _miniPlayerSession.value = null
         val synthetic = StreamItemEntity(
             id = -10_000L - entity.id,
             providerId = 0,
@@ -1589,6 +1654,7 @@ class VortixViewModel(
         }
         clearOnlineSubtitleState()
         clearSidecarSubtitleCache()
+        _miniPlayerSession.value = null
         val nextVod = if (item.contentType == ContentType.VOD) {
             val pool = channelList.ifEmpty { vodItems.value }.filter { it.contentType == ContentType.VOD }
             val idx = pool.indexOfFirst { it.id == item.id }
@@ -1622,6 +1688,7 @@ class VortixViewModel(
         val nextEp = if (currentIdx >= 0 && currentIdx + 1 < sortedEpisodes.size) sortedEpisodes[currentIdx + 1] else null
         clearOnlineSubtitleState()
         clearSidecarSubtitleCache()
+        _miniPlayerSession.value = null
         viewModelScope.launch {
             val resolved = repository.resolveEpisodePlayableUrl(series, episode)
             val epStream = series.copy(
@@ -1660,6 +1727,7 @@ class VortixViewModel(
     fun playCatchUp(channel: StreamItemEntity, program: EpgProgramEntity) {
         clearOnlineSubtitleState()
         clearSidecarSubtitleCache()
+        _miniPlayerSession.value = null
         viewModelScope.launch {
             val catchUpUrl = repository.buildCatchUpUrl(channel, program)
             _playbackSession.value = PlaybackSession(
@@ -1745,6 +1813,7 @@ class VortixViewModel(
     fun playDvrRecording(recording: DvrRecordingEntity) {
         clearOnlineSubtitleState()
         clearSidecarSubtitleCache()
+        _miniPlayerSession.value = null
         val synthetic = StreamItemEntity(
             id = -recording.id,
             providerId = 0,
@@ -1787,6 +1856,279 @@ class VortixViewModel(
                     repository.updateEpisodeProgress(ep.id, lastPositionMs, completed)
                 }
             }
+        }
+    }
+
+    // Persistent Mini-Player
+    fun minimizeToMiniPlayer(positionMs: Long = 0L, durationMs: Long = 0L) {
+        val current = _playbackSession.value ?: return
+        _miniPlayerSession.value = current.copy(startPositionMs = positionMs.coerceAtLeast(0L))
+        _playbackSession.value = null
+    }
+
+    fun expandMiniPlayer(positionMs: Long = 0L) {
+        val current = _miniPlayerSession.value ?: return
+        _playbackSession.value = current.copy(
+            startPositionMs = if (positionMs > 0L) positionMs else current.startPositionMs
+        )
+        _miniPlayerSession.value = null
+    }
+
+    fun closeMiniPlayer(positionMs: Long = 0L, durationMs: Long = 0L) {
+        val current = _miniPlayerSession.value
+        val pid = activeProfile.value.id
+        if (_playbackSession.value == null) {
+            clearSidecarSubtitleCache()
+        }
+        _miniPlayerSession.value = null
+        if (current != null && !current.isLocalRecording && current.stream.id > 0L && positionMs > 0L) {
+            if (current.stream.contentType == ContentType.VOD || current.stream.contentType == ContentType.SERIES) {
+                viewModelScope.launch {
+                    val effectiveDuration = if (durationMs > 0L) durationMs else current.stream.durationMs
+                    val pct = if (effectiveDuration > 0L) ((positionMs.toFloat() / effectiveDuration.toFloat()) * 100f).coerceIn(0f, 100f) else 0f
+                    val completed = effectiveDuration > 0L && positionMs >= (effectiveDuration * 0.9f).toLong()
+                    repository.recordWatchProgress(current.stream.id, positionMs, effectiveDuration, pid)
+                    if (completed && current.stream.contentType == ContentType.VOD) {
+                        repository.setWatched(current.stream.id, true)
+                    }
+                    scrobbleTraktIfEnabled(current.stream, "stop", pct)
+                    appContext?.let { ctx ->
+                        TvHomeChannelPublisher.publishWatchNext(ctx, current.stream, positionMs, effectiveDuration)
+                    }
+                    current.activeEpisode?.let { ep ->
+                        repository.updateEpisodeProgress(ep.id, positionMs, completed)
+                    }
+                }
+            }
+        }
+    }
+
+    fun setMinimizeToMiniPlayerOnBack(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(minimizeToMiniPlayerOnBack = enabled) }
+    }
+
+    // Remote Button Remapping
+    fun setRemoteKeyBinding(key: RemoteButtonKey, target: RemoteActionTarget) {
+        viewModelScope.launch {
+            preferencesRepository.update { cfg ->
+                val map = RemoteKeyBindings.parse(cfg.remoteKeyBindingsJson).toMutableMap()
+                if (target == RemoteActionTarget.DEFAULT) {
+                    map.remove(key)
+                } else {
+                    map[key] = target
+                }
+                cfg.copy(remoteKeyBindingsJson = RemoteKeyBindings.encode(map))
+            }
+            showStatus("${key.label} → ${target.label}")
+        }
+    }
+
+    fun resetRemoteKeyBindings() {
+        viewModelScope.launch {
+            preferencesRepository.update { it.copy(remoteKeyBindingsJson = "") }
+            showStatus("Remote buttons reset to defaults")
+        }
+    }
+
+    // EPG Program Reminders
+    fun scheduleProgramReminder(channel: StreamItemEntity, program: EpgProgramEntity) {
+        viewModelScope.launch {
+            repository.scheduleProgramReminder(channel, program)
+            showStatus("Reminder set: ${program.title}")
+        }
+    }
+
+    fun cancelProgramReminder(reminder: ProgramReminderEntity) {
+        viewModelScope.launch {
+            repository.cancelProgramReminder(reminder.id)
+            showStatus("Cancelled reminder: ${reminder.programTitle}")
+        }
+    }
+
+    fun dismissActiveReminderAlert() {
+        _activeReminderAlert.value = null
+    }
+
+    fun tuneActiveReminderAlert() {
+        val rem = _activeReminderAlert.value ?: return
+        _activeReminderAlert.value = null
+        playStreamById(rem.channelId)
+    }
+
+    // Multi-Source XMLTV EPG Manager
+    fun addEpgSource(name: String, url: String) {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
+            showStatus("Enter a valid http:// or https:// XMLTV URL")
+            return
+        }
+        viewModelScope.launch {
+            val saved = repository.addEpgSource(name, cleanUrl)
+            showStatus("Syncing EPG: ${saved.name}…")
+            val count = repository.syncEpgSource(saved)
+            showStatus(
+                if (count > 0) "Synced ${saved.name}: $count programs"
+                else "Added ${saved.name} (0 programs loaded)"
+            )
+        }
+    }
+
+    fun toggleEpgSourceEnabled(source: EpgSourceEntity) {
+        val nextEnabled = !source.isEnabled
+        viewModelScope.launch {
+            repository.updateEpgSource(source.copy(isEnabled = nextEnabled))
+            showStatus(if (nextEnabled) "Enabled EPG: ${source.name}" else "Disabled EPG: ${source.name}")
+        }
+    }
+
+    fun moveEpgSourcePriority(source: EpgSourceEntity, moveUp: Boolean) {
+        val list = epgSources.value.toMutableList()
+        val idx = list.indexOfFirst { it.id == source.id }
+        if (idx < 0) return
+        val swapIdx = if (moveUp) idx - 1 else idx + 1
+        if (swapIdx !in list.indices) return
+        val moved = list.removeAt(idx)
+        list.add(swapIdx, moved)
+        viewModelScope.launch {
+            list.forEachIndexed { newPriority, item ->
+                if (item.priority != newPriority) {
+                    repository.updateEpgSource(item.copy(priority = newPriority))
+                }
+            }
+        }
+    }
+
+    fun refreshEpgSource(source: EpgSourceEntity) {
+        viewModelScope.launch {
+            showStatus("Syncing EPG: ${source.name}…")
+            val count = repository.syncEpgSource(source)
+            showStatus(
+                if (count > 0) "Updated ${source.name}: $count programs"
+                else "EPG sync finished for ${source.name}"
+            )
+        }
+    }
+
+    fun deleteEpgSource(source: EpgSourceEntity) {
+        viewModelScope.launch {
+            repository.deleteEpgSource(source)
+            showStatus("Removed EPG source: ${source.name}")
+        }
+    }
+
+    // Cross-Device WebDAV Cloud Sync
+    fun setWebDavAutoSyncEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(webdavAutoSyncEnabled = enabled) }
+    }
+
+    fun testWebDavConnection(url: String, username: String, password: String) {
+        val client = cloudSyncClient ?: return
+        val cleanUrl = url.trim().ifBlank { settings.value.webdavUrl.trim() }
+        if (cleanUrl.isBlank()) {
+            _cloudSyncStatusText.value = "Enter a WebDAV server URL first"
+            showStatus("Enter a WebDAV server URL first")
+            return
+        }
+        val cleanUser = username.trim()
+        viewModelScope.launch {
+            _isCloudSyncing.value = true
+            _cloudSyncStatusText.value = "Testing WebDAV connection…"
+            preferencesRepository.update {
+                it.copy(
+                    webdavUrl = cleanUrl,
+                    webdavUsername = cleanUser,
+                    webdavPassword = password
+                )
+            }
+            client.testConnection(cleanUrl, cleanUser, password)
+                .onSuccess { msg ->
+                    _cloudSyncStatusText.value = msg
+                    showStatus("WebDAV: $msg")
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: "Connection failed"
+                    _cloudSyncStatusText.value = msg
+                    showStatus("WebDAV failed: $msg")
+                }
+            _isCloudSyncing.value = false
+        }
+    }
+
+    fun pushCloudSyncNow(url: String, username: String, password: String) {
+        val client = cloudSyncClient ?: return
+        val cleanUrl = url.trim().ifBlank { settings.value.webdavUrl.trim() }
+        if (cleanUrl.isBlank()) {
+            _cloudSyncStatusText.value = "Enter a WebDAV server URL first"
+            showStatus("Enter a WebDAV server URL first")
+            return
+        }
+        val cleanUser = username.trim()
+        viewModelScope.launch {
+            _isCloudSyncing.value = true
+            _cloudSyncStatusText.value = "Uploading backup to WebDAV…"
+            preferencesRepository.update {
+                it.copy(
+                    webdavUrl = cleanUrl,
+                    webdavUsername = cleanUser,
+                    webdavPassword = password
+                )
+            }
+            runCatching {
+                val json = backupManager.exportToJson()
+                client.pushBackupJson(cleanUrl, cleanUser, password, json).getOrThrow()
+            }.onSuccess { msg ->
+                preferencesRepository.update { it.copy(webdavLastSyncMs = System.currentTimeMillis()) }
+                _cloudSyncStatusText.value = msg
+                showStatus("Cloud Sync: $msg")
+            }.onFailure { err ->
+                val msg = err.message ?: "Upload failed"
+                _cloudSyncStatusText.value = "Push failed: $msg"
+                showStatus("Cloud Sync failed: $msg")
+            }
+            _isCloudSyncing.value = false
+        }
+    }
+
+    fun pullCloudSyncNow(url: String, username: String, password: String) {
+        val client = cloudSyncClient ?: return
+        val cleanUrl = url.trim().ifBlank { settings.value.webdavUrl.trim() }
+        if (cleanUrl.isBlank()) {
+            _cloudSyncStatusText.value = "Enter a WebDAV server URL first"
+            showStatus("Enter a WebDAV server URL first")
+            return
+        }
+        val cleanUser = username.trim()
+        viewModelScope.launch {
+            _isCloudSyncing.value = true
+            _cloudSyncStatusText.value = "Downloading backup from WebDAV…"
+            preferencesRepository.update {
+                it.copy(
+                    webdavUrl = cleanUrl,
+                    webdavUsername = cleanUser,
+                    webdavPassword = password
+                )
+            }
+            runCatching {
+                val rawJson = client.pullBackupJson(cleanUrl, cleanUser, password).getOrThrow()
+                backupManager.importFromJson(rawJson)
+            }.onSuccess { summary ->
+                preferencesRepository.update {
+                    it.copy(
+                        webdavUrl = cleanUrl,
+                        webdavUsername = cleanUser,
+                        webdavPassword = password,
+                        webdavLastSyncMs = System.currentTimeMillis()
+                    )
+                }
+                val msg = "Restored ${summary.providersCount} sources, ${summary.favoritesCount} favorites & settings"
+                _cloudSyncStatusText.value = msg
+                showStatus("Cloud Sync: $msg")
+            }.onFailure { err ->
+                val msg = err.message ?: "Download failed"
+                _cloudSyncStatusText.value = "Pull failed: $msg"
+                showStatus("Cloud Sync failed: $msg")
+            }
+            _isCloudSyncing.value = false
         }
     }
 
@@ -2304,7 +2646,8 @@ class VortixViewModel(
                 onlineSubtitleClient = container.onlineSubtitleClient,
                 appContext = container.appContext,
                 tmdbMetadataClient = container.tmdbMetadataClient,
-                traktSyncClient = container.traktSyncClient
+                traktSyncClient = container.traktSyncClient,
+                cloudSyncClient = container.cloudSyncClient
             ) as T
         }
     }

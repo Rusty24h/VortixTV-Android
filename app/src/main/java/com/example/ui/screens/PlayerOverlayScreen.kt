@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -133,6 +134,9 @@ import com.example.data.model.CategoryEntity
 import com.example.data.model.ContentType
 import com.example.data.model.DrmScheme
 import com.example.data.model.EpgProgramEntity
+import com.example.data.model.RemoteActionTarget
+import com.example.data.model.RemoteButtonKey
+import com.example.data.model.RemoteKeyBindings
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.StreamTelemetry
 import com.example.data.model.SubtitleEncoding
@@ -252,7 +256,8 @@ fun FullscreenPlayerScreen(
     onUpdateSubtitleOffset: (Long) -> Unit,
     onUpdateAudioSyncOffset: (Long) -> Unit = {},
     onAttachLocalSubtitle: (Uri) -> Unit,
-    onToggleRecordWithTitle: ((StreamItemEntity, String) -> Unit)? = null
+    onToggleRecordWithTitle: ((StreamItemEntity, String) -> Unit)? = null,
+    onMinimizeToMiniPlayer: ((positionMs: Long, durationMs: Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -491,6 +496,9 @@ fun FullscreenPlayerScreen(
         when {
             showMiniZap -> showMiniZap = false
             showTrackPanel -> showTrackPanel = false
+            settings.minimizeToMiniPlayerOnBack && onMinimizeToMiniPlayer != null -> {
+                onMinimizeToMiniPlayer(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+            }
             else -> onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
         }
     }
@@ -795,6 +803,79 @@ fun FullscreenPlayerScreen(
         interactionNonce++
     }
 
+    val remoteBindings = remember(settings.remoteKeyBindingsJson) {
+        RemoteKeyBindings.parse(settings.remoteKeyBindingsJson)
+    }
+
+    fun triggerRemoteAction(target: RemoteActionTarget): Boolean = when (target) {
+        RemoteActionTarget.DEFAULT -> false
+        RemoteActionTarget.SHOW_OSD -> {
+            showControls = !showControls
+            true
+        }
+        RemoteActionTarget.CHANNEL_UP -> {
+            if (session.channelList.isNotEmpty()) zapBy(1) else showControls = true
+            true
+        }
+        RemoteActionTarget.CHANNEL_DOWN -> {
+            if (session.channelList.isNotEmpty()) zapBy(-1) else showControls = true
+            true
+        }
+        RemoteActionTarget.MINI_ZAP -> {
+            showMiniZap = !showMiniZap
+            if (showMiniZap) {
+                showTrackPanel = false
+                showControls = false
+            }
+            true
+        }
+        RemoteActionTarget.TRACKS_PANEL -> {
+            showTrackPanel = !showTrackPanel
+            if (showTrackPanel) {
+                showMiniZap = false
+                showControls = false
+            }
+            true
+        }
+        RemoteActionTarget.TELEMETRY -> {
+            showTelemetry = !showTelemetry
+            true
+        }
+        RemoteActionTarget.TOGGLE_FAVORITE -> {
+            onToggleFavorite(session.stream)
+            quickToast = if (isFavorite) "Removed Favorite" else "Added Favorite"
+            true
+        }
+        RemoteActionTarget.ASPECT_MODE -> {
+            aspectMode = aspectMode.next()
+            quickToast = "Aspect: ${aspectMode.label}"
+            true
+        }
+        RemoteActionTarget.TIMESHIFT_REWIND -> {
+            seekByDelta(-10_000L)
+            true
+        }
+        RemoteActionTarget.MULTI_VIEW -> {
+            onAddToMultiView(session.stream)
+            true
+        }
+        RemoteActionTarget.MINIMIZE_MINI_PLAYER -> {
+            onMinimizeToMiniPlayer?.invoke(
+                exoPlayer.currentPosition,
+                exoPlayer.duration.coerceAtLeast(0L)
+            )
+            true
+        }
+        RemoteActionTarget.RECORD_DVR -> {
+            if (onToggleRecordWithTitle != null) {
+                onToggleRecordWithTitle(session.stream, currentStreamEpg?.title.orEmpty())
+            } else {
+                onToggleRecord(session.stream)
+            }
+            true
+        }
+    }
+
     // Phone Companion Remote Control events
     LaunchedEffect(remoteKeyEvents, exoPlayer) {
         remoteKeyEvents?.collect { key ->
@@ -818,6 +899,9 @@ fun FullscreenPlayerScreen(
                 "back" -> when {
                     showMiniZap -> showMiniZap = false
                     showTrackPanel -> showTrackPanel = false
+                    settings.minimizeToMiniPlayerOnBack && onMinimizeToMiniPlayer != null -> {
+                        onMinimizeToMiniPlayer(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                    }
                     else -> onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
                 }
             }
@@ -843,6 +927,31 @@ fun FullscreenPlayerScreen(
                         return@onPreviewKeyEvent true
                     }
                     when (code) {
+                        KeyEvent.KEYCODE_MENU -> {
+                            if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.MENU_KEY, remoteBindings))) {
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_PROG_RED -> {
+                            if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.RED_KEY, remoteBindings))) {
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_PROG_GREEN -> {
+                            if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.GREEN_KEY, remoteBindings))) {
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_PROG_YELLOW -> {
+                            if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.YELLOW_KEY, remoteBindings))) {
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_PROG_BLUE -> {
+                            if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.BLUE_KEY, remoteBindings))) {
+                                return@onPreviewKeyEvent true
+                            }
+                        }
                         KeyEvent.KEYCODE_CHANNEL_UP -> {
                             if (session.channelList.isNotEmpty()) {
                                 zapBy(1)
@@ -873,6 +982,21 @@ fun FullscreenPlayerScreen(
                             return@onPreviewKeyEvent true
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                            val repeatCount = keyEvent.nativeKeyEvent.repeatCount
+                            if (repeatCount == 1) {
+                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.LONG_OK, remoteBindings))) {
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (!showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                                    showMiniZap = true
+                                    showControls = false
+                                    return@onPreviewKeyEvent true
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            if (repeatCount > 1) {
+                                return@onPreviewKeyEvent true
+                            }
                             if (typedChannelDigits.isNotEmpty()) {
                                 val num = typedChannelDigits.toIntOrNull()
                                 typedChannelDigits = ""
@@ -886,18 +1010,27 @@ fun FullscreenPlayerScreen(
                         }
                         KeyEvent.KEYCODE_DPAD_UP -> {
                             if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_UP, remoteBindings))) {
+                                    return@onPreviewKeyEvent true
+                                }
                                 if (session.channelList.isNotEmpty()) zapBy(1) else showControls = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
                             if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_DOWN, remoteBindings))) {
+                                    return@onPreviewKeyEvent true
+                                }
                                 if (session.channelList.isNotEmpty()) zapBy(-1) else showControls = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
                             if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_LEFT, remoteBindings))) {
+                                    return@onPreviewKeyEvent true
+                                }
                                 if (durationMs > 0L && session.stream.contentType != ContentType.LIVE) {
                                     seekByDelta(-10_000L)
                                 } else if (guideChannels.isNotEmpty()) {
@@ -912,6 +1045,9 @@ fun FullscreenPlayerScreen(
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
                             if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_RIGHT, remoteBindings))) {
+                                    return@onPreviewKeyEvent true
+                                }
                                 if (durationMs > 0L) {
                                     seekByDelta(10_000L)
                                 } else {
@@ -1103,7 +1239,7 @@ fun FullscreenPlayerScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .safeDrawingPadding()
-                    .padding(top = 18.dp)
+                    .padding(top = if (showControls) 76.dp else 18.dp)
                     .testTag("player_failover_pill")
             ) {
                 Text(failoverNotice!!, style = VortixMonoStyle, color = colors.accentGlow)
@@ -1716,7 +1852,7 @@ fun FullscreenPlayerScreen(
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 if (guideChannels.isNotEmpty()) {
@@ -1745,6 +1881,20 @@ fun FullscreenPlayerScreen(
                                     },
                                     modifier = Modifier.testTag("player_tracks_button")
                                 )
+                                if (onMinimizeToMiniPlayer != null) {
+                                    VortixTvIconButton(
+                                        icon = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Minimize to Mini-Player",
+                                        tint = Color.White,
+                                        onClick = {
+                                            onMinimizeToMiniPlayer(
+                                                exoPlayer.currentPosition,
+                                                exoPlayer.duration.coerceAtLeast(0L)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("player_miniplayer_button")
+                                    )
+                                }
                                 if (canEnterPip) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.PictureInPictureAlt,
@@ -1926,6 +2076,20 @@ fun FullscreenPlayerScreen(
                                     },
                                     modifier = Modifier.testTag("player_tracks_button")
                                 )
+                                if (onMinimizeToMiniPlayer != null) {
+                                    VortixTvIconButton(
+                                        icon = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Minimize to Mini-Player",
+                                        tint = Color.White,
+                                        onClick = {
+                                            onMinimizeToMiniPlayer(
+                                                exoPlayer.currentPosition,
+                                                exoPlayer.duration.coerceAtLeast(0L)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("player_miniplayer_button")
+                                    )
+                                }
                                 if (canEnterPip) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.PictureInPictureAlt,

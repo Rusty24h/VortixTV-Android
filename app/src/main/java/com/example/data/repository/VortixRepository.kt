@@ -9,9 +9,11 @@ import com.example.data.model.ContentType
 import com.example.data.model.DrmScheme
 import com.example.data.model.DvrStatus
 import com.example.data.model.EpgProgramEntity
+import com.example.data.model.EpgSourceEntity
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProfileStreamStateEntity
+import com.example.data.model.ProgramReminderEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
 import com.example.data.model.ScheduledDvrEntity
@@ -299,6 +301,123 @@ class VortixRepository(
     suspend fun cancelScheduledDvr(scheduled: ScheduledDvrEntity) = withContext(Dispatchers.IO) {
         ScheduledDvrScheduler.cancel(context, scheduled.workRequestId)
         database.scheduledDvrDao().deleteById(scheduled.id)
+    }
+
+    // EPG Program Reminders
+    fun observeUpcomingReminders(): Flow<List<ProgramReminderEntity>> =
+        database.programReminderDao().observeUpcoming(System.currentTimeMillis())
+
+    suspend fun getDueReminders(horizonMs: Long): List<ProgramReminderEntity> = withContext(Dispatchers.IO) {
+        database.programReminderDao().getDueReminders(horizonMs, System.currentTimeMillis())
+    }
+
+    suspend fun scheduleProgramReminder(
+        channel: StreamItemEntity,
+        program: EpgProgramEntity
+    ): ProgramReminderEntity = withContext(Dispatchers.IO) {
+        val existing = database.programReminderDao().getAll().firstOrNull {
+            !it.isTriggered && it.channelId == channel.id && it.startTimeMs == program.startTimeMs
+        }
+        val reminder = ProgramReminderEntity(
+            id = existing?.id ?: 0L,
+            channelId = channel.id,
+            channelTitle = channel.title,
+            programTitle = program.title,
+            startTimeMs = program.startTimeMs,
+            endTimeMs = program.endTimeMs
+        )
+        val id = database.programReminderDao().insert(reminder)
+        reminder.copy(id = id)
+    }
+
+    suspend fun markReminderTriggered(id: Long) = withContext(Dispatchers.IO) {
+        database.programReminderDao().markTriggered(id)
+    }
+
+    suspend fun cancelProgramReminder(id: Long) = withContext(Dispatchers.IO) {
+        database.programReminderDao().deleteById(id)
+    }
+
+    // Multi-Source XMLTV EPG Manager
+    fun observeEpgSources(): Flow<List<EpgSourceEntity>> =
+        database.epgSourceDao().observeAll()
+
+    suspend fun addEpgSource(name: String, url: String): EpgSourceEntity = withContext(Dispatchers.IO) {
+        val cleanUrl = url.trim()
+        val cleanName = name.trim().ifBlank {
+            runCatching { Uri.parse(cleanUrl).host.orEmpty() }.getOrDefault("").ifBlank { "XMLTV Guide" }
+        }
+        val nextPriority = (database.epgSourceDao().getAll().maxOfOrNull { it.priority } ?: -1) + 1
+        val entity = EpgSourceEntity(
+            name = cleanName,
+            url = cleanUrl,
+            priority = nextPriority,
+            isEnabled = true
+        )
+        val id = database.epgSourceDao().insert(entity)
+        entity.copy(id = id)
+    }
+
+    suspend fun updateEpgSource(source: EpgSourceEntity) = withContext(Dispatchers.IO) {
+        database.epgSourceDao().update(source)
+    }
+
+    suspend fun deleteEpgSource(source: EpgSourceEntity) = withContext(Dispatchers.IO) {
+        val syntheticProviderId = -1000L - source.id
+        database.epgDao().deleteForProvider(syntheticProviderId)
+        database.epgAliasDao().deleteForProvider(syntheticProviderId)
+        database.epgSourceDao().deleteById(source.id)
+    }
+
+    suspend fun syncEpgSource(source: EpgSourceEntity): Int = withContext(Dispatchers.IO) {
+        val cleanUrl = source.url.trim()
+        if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
+            database.epgSourceDao().updateSyncResult(
+                id = source.id,
+                count = source.programCount,
+                syncedAt = System.currentTimeMillis(),
+                status = "Failed: Invalid URL"
+            )
+            return@withContext 0
+        }
+        val syntheticProviderId = -1000L - source.id
+        runCatching {
+            val req = Request.Builder()
+                .url(cleanUrl)
+                .header("User-Agent", "VortixTV-Android/2.1")
+                .build()
+            syncOkHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val stream = resp.body?.byteStream() ?: error("Empty XMLTV response")
+                val parsedEpg = XmltvEpgParser.parseWithAliases(stream, syntheticProviderId, maxPrograms = 30_000)
+                database.epgDao().deleteForProvider(syntheticProviderId)
+                database.epgAliasDao().deleteForProvider(syntheticProviderId)
+                if (parsedEpg.programs.isNotEmpty()) {
+                    database.epgDao().insertChunked(parsedEpg.programs)
+                }
+                if (parsedEpg.aliases.isNotEmpty()) {
+                    database.epgAliasDao().insertChunked(parsedEpg.aliases)
+                }
+                val count = parsedEpg.programs.size
+                val status = if (count > 0) "Synced $count programs" else "Synced (0 programs)"
+                database.epgSourceDao().updateSyncResult(
+                    id = source.id,
+                    count = count,
+                    syncedAt = System.currentTimeMillis(),
+                    status = status
+                )
+                count
+            }
+        }.getOrElse { err ->
+            val msg = err.message?.take(120).orEmpty().ifBlank { "Network error" }
+            database.epgSourceDao().updateSyncResult(
+                id = source.id,
+                count = source.programCount,
+                syncedAt = System.currentTimeMillis(),
+                status = "Failed: $msg"
+            )
+            0
+        }
     }
 
     suspend fun enrichStreamMetadata(item: StreamItemEntity, meta: EnrichedMediaMetadata): StreamItemEntity =
@@ -693,6 +812,10 @@ class VortixRepository(
                     }
                 }
             }
+        }
+        val extraEpgSources = database.epgSourceDao().getEnabled()
+        for (src in extraEpgSources) {
+            totalLoaded += syncEpgSource(src)
         }
         totalLoaded
     }

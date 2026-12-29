@@ -75,6 +75,13 @@ class PreferencesRepository(private val context: Context) {
         val TRAKT_REFRESH_TOKEN = stringPreferencesKey("trakt_refresh_token")
         val TRAKT_USERNAME = stringPreferencesKey("trakt_username")
         val TRAKT_AUTO_SCROBBLE = booleanPreferencesKey("trakt_auto_scrobble")
+        val MINIMIZE_MINI_PLAYER = booleanPreferencesKey("minimize_mini_player")
+        val REMOTE_KEY_BINDINGS = stringPreferencesKey("remote_key_bindings")
+        val WEBDAV_URL = stringPreferencesKey("webdav_url")
+        val WEBDAV_USERNAME = stringPreferencesKey("webdav_username")
+        val WEBDAV_PASSWORD = stringPreferencesKey("webdav_password")
+        val WEBDAV_AUTO_SYNC = booleanPreferencesKey("webdav_auto_sync")
+        val WEBDAV_LAST_SYNC_MS = longPreferencesKey("webdav_last_sync_ms")
     }
 
     val settingsFlow: Flow<VortixSettings> = context.vortixDataStore.data.map { prefs ->
@@ -133,7 +140,14 @@ class PreferencesRepository(private val context: Context) {
             traktAccessToken = prefs[Keys.TRAKT_ACCESS_TOKEN] ?: "",
             traktRefreshToken = prefs[Keys.TRAKT_REFRESH_TOKEN] ?: "",
             traktUsername = prefs[Keys.TRAKT_USERNAME] ?: "",
-            traktAutoScrobble = prefs[Keys.TRAKT_AUTO_SCROBBLE] ?: true
+            traktAutoScrobble = prefs[Keys.TRAKT_AUTO_SCROBBLE] ?: true,
+            minimizeToMiniPlayerOnBack = prefs[Keys.MINIMIZE_MINI_PLAYER] ?: false,
+            remoteKeyBindingsJson = prefs[Keys.REMOTE_KEY_BINDINGS] ?: "",
+            webdavUrl = prefs[Keys.WEBDAV_URL] ?: "",
+            webdavUsername = prefs[Keys.WEBDAV_USERNAME] ?: "",
+            webdavPassword = prefs[Keys.WEBDAV_PASSWORD] ?: "",
+            webdavAutoSyncEnabled = prefs[Keys.WEBDAV_AUTO_SYNC] ?: false,
+            webdavLastSyncMs = prefs[Keys.WEBDAV_LAST_SYNC_MS] ?: 0L
         )
     }
 
@@ -194,6 +208,13 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.TRAKT_REFRESH_TOKEN] = settings.traktRefreshToken
             prefs[Keys.TRAKT_USERNAME] = settings.traktUsername
             prefs[Keys.TRAKT_AUTO_SCROBBLE] = settings.traktAutoScrobble
+            prefs[Keys.MINIMIZE_MINI_PLAYER] = settings.minimizeToMiniPlayerOnBack
+            prefs[Keys.REMOTE_KEY_BINDINGS] = settings.remoteKeyBindingsJson
+            prefs[Keys.WEBDAV_URL] = settings.webdavUrl
+            prefs[Keys.WEBDAV_USERNAME] = settings.webdavUsername
+            prefs[Keys.WEBDAV_PASSWORD] = settings.webdavPassword
+            prefs[Keys.WEBDAV_AUTO_SYNC] = settings.webdavAutoSyncEnabled
+            prefs[Keys.WEBDAV_LAST_SYNC_MS] = settings.webdavLastSyncMs
         }
     }
 }

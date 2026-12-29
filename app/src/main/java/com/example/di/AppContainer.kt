@@ -5,6 +5,7 @@ import com.example.data.backup.BackupManager
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.VortixDatabase
 import com.example.data.remote.AppUpdateManager
+import com.example.data.remote.CloudSyncClient
 import com.example.data.remote.OnlineSubtitleClient
 import com.example.data.remote.TmdbMetadataClient
 import com.example.data.remote.TraktSyncClient
@@ -44,4 +45,5 @@ class AppContainer(context: Context) {
     val onlineSubtitleClient: OnlineSubtitleClient = OnlineSubtitleClient(appContext, okHttpClient)
     val tmdbMetadataClient: TmdbMetadataClient = TmdbMetadataClient(okHttpClient)
     val traktSyncClient: TraktSyncClient = TraktSyncClient(okHttpClient)
+    val cloudSyncClient: CloudSyncClient = CloudSyncClient(syncOkHttpClient)
 }

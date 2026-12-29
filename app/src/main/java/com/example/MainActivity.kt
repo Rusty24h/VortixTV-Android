@@ -3,6 +3,7 @@ package com.example
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
+import android.app.SearchManager
 import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -99,6 +100,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -127,7 +129,9 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveEpgScreen
 import com.example.ui.screens.MultiViewScreen
 import com.example.ui.screens.OledAmbientScreensaver
+import com.example.ui.screens.PersistentMiniPlayerOverlay
 import com.example.ui.screens.ProfileSwitcherDialog
+import com.example.ui.screens.ProgramReminderAlertBanner
 import com.example.ui.screens.QrRemoteSetupDialog
 import com.example.ui.screens.RadioVisualizerScreen
 import com.example.ui.screens.SettingsScreen
@@ -222,9 +226,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        val streamId = TvHomeChannelPublisher.parseStreamIdFromDeepLink(intent?.data) ?: return
-        if (::viewModel.isInitialized) {
+        if (!::viewModel.isInitialized || intent == null) return
+        val streamId = TvHomeChannelPublisher.parseStreamIdFromDeepLink(intent.data)
+        if (streamId != null) {
             viewModel.playStreamById(streamId)
+            return
+        }
+        if (intent.action == Intent.ACTION_SEARCH) {
+            val query = intent.getStringExtra(SearchManager.QUERY)?.trim().orEmpty()
+            if (query.isNotEmpty()) {
+                viewModel.openGlobalSearchWithQuery(query)
+            }
         }
     }
 
@@ -354,6 +366,12 @@ fun VortixTVRoot(
     val selectedCinemaItem by viewModel.selectedCinemaItem.collectAsStateWithLifecycle()
     val selectedSeriesEpisodes by viewModel.selectedSeriesEpisodes.collectAsStateWithLifecycle()
     val playbackSession by viewModel.playbackSession.collectAsStateWithLifecycle()
+    val miniPlayerSession by viewModel.miniPlayerSession.collectAsStateWithLifecycle()
+    val upcomingReminders by viewModel.upcomingReminders.collectAsStateWithLifecycle()
+    val activeReminderAlert by viewModel.activeReminderAlert.collectAsStateWithLifecycle()
+    val epgSources by viewModel.epgSources.collectAsStateWithLifecycle()
+    val isCloudSyncing by viewModel.isCloudSyncing.collectAsStateWithLifecycle()
+    val cloudSyncStatusText by viewModel.cloudSyncStatusText.collectAsStateWithLifecycle()
     val showAddSource by viewModel.showAddSourceSheet.collectAsStateWithLifecycle()
     val showProfileSwitcher by viewModel.showProfileSwitcher.collectAsStateWithLifecycle()
     val showQrRemoteSetup by viewModel.showQrRemoteSetup.collectAsStateWithLifecycle()
@@ -385,6 +403,7 @@ fun VortixTVRoot(
         val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
         uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
     }
+    val useSideRailLayout = LocalConfiguration.current.screenWidthDp >= 720 || isTelevision
 
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     val activity = remember(context) { context as? ComponentActivity }
@@ -403,10 +422,10 @@ fun VortixTVRoot(
     val lastInteractionMs = remember { java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis()) }
 
     // Trigger OLED Ambient Screensaver automatically after configured idle minutes on menus
-    LaunchedEffect(settings.oledIdleMinutes, playbackSession, showOledScreensaver, destination, multiViewSlots) {
+    LaunchedEffect(settings.oledIdleMinutes, playbackSession, miniPlayerSession, showOledScreensaver, destination, multiViewSlots) {
         val idleMins = settings.oledIdleMinutes
         val isMultiViewPlaying = destination == VortixDestination.MULTIVIEW && multiViewSlots.any { it != null }
-        if (idleMins > 0 && playbackSession == null && !showOledScreensaver && !isMultiViewPlaying) {
+        if (idleMins > 0 && playbackSession == null && miniPlayerSession == null && !showOledScreensaver && !isMultiViewPlaying) {
             val waitMs = idleMins * 60_000L
             while (true) {
                 val elapsed = System.currentTimeMillis() - lastInteractionMs.get()
@@ -490,7 +509,8 @@ fun VortixTVRoot(
                     onUpdateSubtitleSize = viewModel::setSubtitleFontSize,
                     onUpdateSubtitleOffset = viewModel::setSubtitleOffsetMs,
                     onUpdateAudioSyncOffset = viewModel::setAudioSyncOffsetMs,
-                    onAttachLocalSubtitle = viewModel::attachLocalSubtitle
+                    onAttachLocalSubtitle = viewModel::attachLocalSubtitle,
+                    onMinimizeToMiniPlayer = { pos, dur -> viewModel.minimizeToMiniPlayer(pos, dur) }
                 )
             } else if (selectedCinemaItem != null) {
                 val cinemaItem = selectedCinemaItem!!
@@ -652,6 +672,7 @@ fun VortixTVRoot(
                                             epgAliases = epgAliases,
                                             activeRecordings = activeRecordings,
                                             settings = settings,
+                                            isMiniPlayerActive = miniPlayerSession != null,
                                             searchQuery = searchQuery,
                                             okHttpClient = viewModel.okHttpClient,
                                             resolvePlayableUrl = viewModel::resolvePlayableUrl,
@@ -675,6 +696,7 @@ fun VortixTVRoot(
                                             onSetCustomLogoUrl = viewModel::setChannelCustomLogoUrl,
                                             onMoveFavorite = viewModel::moveFavoriteChannel,
                                             onScheduleDvr = viewModel::scheduleDvrRecording,
+                                            onScheduleReminder = viewModel::scheduleProgramReminder,
                                             onAddSource = { viewModel.openAddSourceSheet(true) }
                                         )
 
@@ -735,6 +757,7 @@ fun VortixTVRoot(
                                             activeRecordings = activeRecordings,
                                             recordings = dvrRecordings,
                                             scheduledRecordings = scheduledDvrRecordings,
+                                            reminders = upcomingReminders,
                                             offlineDownloads = offlineDownloads,
                                             catchUpPrograms = catchUpPrograms,
                                             liveChannels = liveChannels,
@@ -742,6 +765,7 @@ fun VortixTVRoot(
                                             onPlayRecording = viewModel::playDvrRecording,
                                             onDeleteRecording = viewModel.dvrRecorderManager::deleteRecording,
                                             onCancelScheduledDvr = viewModel::cancelScheduledDvr,
+                                            onCancelReminder = viewModel::cancelProgramReminder,
                                             onPauseDownload = viewModel::pauseDownload,
                                             onResumeDownload = viewModel::resumeDownload,
                                             onPlayOfflineDownload = viewModel::playOfflineDownload,
@@ -851,7 +875,22 @@ fun VortixTVRoot(
                                                 if (!opened) {
                                                     viewModel.showStatus("Scan the QR code on your phone to open: $url")
                                                 }
-                                            }
+                                            },
+                                            epgSources = epgSources,
+                                            isCloudSyncing = isCloudSyncing,
+                                            cloudSyncStatusText = cloudSyncStatusText,
+                                            onSetMinimizeToMiniPlayerOnBack = viewModel::setMinimizeToMiniPlayerOnBack,
+                                            onSetRemoteKeyBinding = viewModel::setRemoteKeyBinding,
+                                            onResetRemoteKeyBindings = viewModel::resetRemoteKeyBindings,
+                                            onAddEpgSource = viewModel::addEpgSource,
+                                            onToggleEpgSourceEnabled = viewModel::toggleEpgSourceEnabled,
+                                            onMoveEpgSourcePriority = viewModel::moveEpgSourcePriority,
+                                            onRefreshEpgSource = viewModel::refreshEpgSource,
+                                            onDeleteEpgSource = viewModel::deleteEpgSource,
+                                            onSetWebDavAutoSync = viewModel::setWebDavAutoSyncEnabled,
+                                            onTestWebDavConnection = viewModel::testWebDavConnection,
+                                            onPushCloudSync = viewModel::pushCloudSyncNow,
+                                            onPullCloudSync = viewModel::pullCloudSyncNow
                                         )
                                     }
                                 }
@@ -904,6 +943,37 @@ fun VortixTVRoot(
                         }
                     }
                 }
+            }
+
+            val activeMiniPlayer = miniPlayerSession
+            if (activeSession == null && activeMiniPlayer != null && !showOledScreensaver) {
+                PersistentMiniPlayerOverlay(
+                    session = activeMiniPlayer,
+                    settings = settings,
+                    okHttpClient = viewModel.okHttpClient,
+                    effectiveUserAgentFor = viewModel::effectiveUserAgentFor,
+                    onExpandFullscreen = { pos -> viewModel.expandMiniPlayer(pos) },
+                    onClose = { pos, dur -> viewModel.closeMiniPlayer(pos, dur) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp, bottom = if (useSideRailLayout) 20.dp else 94.dp)
+                        .zIndex(15f)
+                )
+            }
+
+            val reminderAlert = activeReminderAlert
+            if (reminderAlert != null) {
+                ProgramReminderAlertBanner(
+                    reminder = reminderAlert,
+                    onSwitchNow = viewModel::tuneActiveReminderAlert,
+                    onDismiss = viewModel::dismissActiveReminderAlert,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 18.dp, end = 20.dp)
+                        .zIndex(25f)
+                )
             }
 
             if (showOledScreensaver) {

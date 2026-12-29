@@ -369,10 +369,22 @@ class VortixLiveCujTest {
                     timeshiftBufferMinutes = 15,
                     traktClientId = "trakt_cid_99",
                     traktAutoScrobble = false,
+                    minimizeToMiniPlayerOnBack = true,
+                    remoteKeyBindingsJson = """{"RED_KEY":"RECORD_DVR"}""",
+                    webdavUrl = "https://cloud.example/dav/",
+                    webdavUsername = "rusty",
+                    webdavAutoSyncEnabled = true,
                     tmdbApiKey = "tmdb_demo_key_123",
                     tmdbEnrichmentEnabled = false
                 )
             }
+            db.epgSourceDao().insert(
+                com.example.data.model.EpgSourceEntity(
+                    name = "EPGShare Global",
+                    url = "https://epg.example/global.xml.gz",
+                    priority = 0
+                )
+            )
             db.userProfileDao().insert(UserProfileEntity(name = "Main", isDefault = true))
             val kidsId = db.userProfileDao().insert(
                 UserProfileEntity(name = "Junior", avatarColorHex = 0xFF10B981L, pin = "", isKidsMode = true)
@@ -387,14 +399,18 @@ class VortixLiveCujTest {
             )
 
             val json = backup.exportToJson()
-            assertTrue("Schema v5 must serialize autoFrameRateEnabled", json.contains("\"autoFrameRateEnabled\""))
-            assertTrue("Schema v5 must serialize startupBehavior", json.contains("\"LAST_CHANNEL\""))
-            assertTrue("Schema v5 must serialize audioSyncOffsetMs", json.contains("\"audioSyncOffsetMs\""))
-            assertTrue("Schema v5 must serialize timeshiftBufferMinutes", json.contains("\"timeshiftBufferMinutes\""))
-            assertTrue("Schema v5 must serialize traktClientId", json.contains("\"trakt_cid_99\""))
-            assertTrue("Schema v5 must serialize tmdbApiKey", json.contains("\"tmdb_demo_key_123\""))
-            assertTrue("Schema v5 must serialize customUserAgent", json.contains("\"customUserAgent\"") && json.contains("CustomAgent"))
-            assertTrue("Schema v5 must serialize custom profiles", json.contains("\"Junior\""))
+            assertTrue("Schema v6 must serialize autoFrameRateEnabled", json.contains("\"autoFrameRateEnabled\""))
+            assertTrue("Schema v6 must serialize startupBehavior", json.contains("\"LAST_CHANNEL\""))
+            assertTrue("Schema v6 must serialize audioSyncOffsetMs", json.contains("\"audioSyncOffsetMs\""))
+            assertTrue("Schema v6 must serialize timeshiftBufferMinutes", json.contains("\"timeshiftBufferMinutes\""))
+            assertTrue("Schema v6 must serialize traktClientId", json.contains("\"trakt_cid_99\""))
+            assertTrue("Schema v6 must serialize minimizeToMiniPlayerOnBack", json.contains("\"minimizeToMiniPlayerOnBack\""))
+            assertTrue("Schema v6 must serialize remoteKeyBindingsJson", json.contains("RECORD_DVR"))
+            assertTrue("Schema v6 must serialize webdavUrl", json.contains("cloud.example"))
+            assertTrue("Schema v6 must serialize epgSources", json.contains("EPGShare Global"))
+            assertTrue("Schema v6 must serialize tmdbApiKey", json.contains("\"tmdb_demo_key_123\""))
+            assertTrue("Schema v6 must serialize customUserAgent", json.contains("\"customUserAgent\"") && json.contains("CustomAgent"))
+            assertTrue("Schema v6 must serialize custom profiles", json.contains("\"Junior\""))
 
             // Wipe state to simulate fresh device restore
             prefs.update {
@@ -412,11 +428,17 @@ class VortixLiveCujTest {
                     timeshiftBufferMinutes = 0,
                     traktClientId = "",
                     traktAutoScrobble = true,
+                    minimizeToMiniPlayerOnBack = false,
+                    remoteKeyBindingsJson = "",
+                    webdavUrl = "",
+                    webdavUsername = "",
+                    webdavAutoSyncEnabled = false,
                     tmdbApiKey = "",
                     tmdbEnrichmentEnabled = true
                 )
             }
             db.userProfileDao().deleteById(kidsId)
+            db.epgSourceDao().getAll().forEach { db.epgSourceDao().deleteById(it.id) }
             assertEquals(1, db.userProfileDao().getAll().size)
 
             val summary = backup.importFromJson(json)
@@ -435,6 +457,11 @@ class VortixLiveCujTest {
             assertEquals(15, restoredSettings.timeshiftBufferMinutes)
             assertEquals("trakt_cid_99", restoredSettings.traktClientId)
             assertFalse(restoredSettings.traktAutoScrobble)
+            assertTrue(restoredSettings.minimizeToMiniPlayerOnBack)
+            assertTrue(restoredSettings.remoteKeyBindingsJson.contains("RECORD_DVR"))
+            assertEquals("https://cloud.example/dav/", restoredSettings.webdavUrl)
+            assertEquals("rusty", restoredSettings.webdavUsername)
+            assertTrue(restoredSettings.webdavAutoSyncEnabled)
             assertEquals("tmdb_demo_key_123", restoredSettings.tmdbApiKey)
             assertFalse(restoredSettings.tmdbEnrichmentEnabled)
 
@@ -442,6 +469,8 @@ class VortixLiveCujTest {
             assertTrue(restoredProfiles.any { it.name == "Junior" && it.isKidsMode })
             val restoredProviders = db.providerDao().getAll()
             assertTrue(restoredProviders.any { it.customUserAgent == "CustomAgent/3.0" })
+            val restoredEpgSources = db.epgSourceDao().getAll()
+            assertTrue(restoredEpgSources.any { it.name == "EPGShare Global" })
         } finally {
             db.close()
         }

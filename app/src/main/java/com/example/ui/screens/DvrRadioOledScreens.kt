@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
@@ -64,6 +65,7 @@ import com.example.data.model.DvrRecordingEntity
 import com.example.data.model.DvrStatus
 import com.example.data.model.EpgProgramEntity
 import com.example.data.model.OfflineDownloadEntity
+import com.example.data.model.ProgramReminderEntity
 import com.example.data.model.ScheduledDvrEntity
 import com.example.data.model.StreamItemEntity
 import com.example.player.ActiveRecordingState
@@ -76,6 +78,7 @@ import com.example.ui.components.VortixTvIconButton
 import com.example.ui.theme.CatchUpSky
 import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
+import com.example.ui.theme.RatingGold
 import com.example.ui.theme.RecordingRose
 import com.example.ui.theme.VortixMonoStyle
 import kotlinx.coroutines.delay
@@ -90,6 +93,7 @@ fun DvrAndCatchUpScreen(
     activeRecordings: Map<Long, ActiveRecordingState>,
     recordings: List<DvrRecordingEntity>,
     scheduledRecordings: List<ScheduledDvrEntity> = emptyList(),
+    reminders: List<ProgramReminderEntity> = emptyList(),
     offlineDownloads: List<OfflineDownloadEntity>,
     catchUpPrograms: List<EpgProgramEntity>,
     liveChannels: List<StreamItemEntity>,
@@ -97,6 +101,7 @@ fun DvrAndCatchUpScreen(
     onPlayRecording: (DvrRecordingEntity) -> Unit,
     onDeleteRecording: (DvrRecordingEntity) -> Unit,
     onCancelScheduledDvr: (ScheduledDvrEntity) -> Unit = {},
+    onCancelReminder: (ProgramReminderEntity) -> Unit = {},
     onPauseDownload: (Long) -> Unit,
     onResumeDownload: (Long) -> Unit,
     onPlayOfflineDownload: (OfflineDownloadEntity) -> Unit,
@@ -300,6 +305,65 @@ fun DvrAndCatchUpScreen(
                             onClick = { onCancelScheduledDvr(sched) },
                             size = 38.dp
                         )
+                    }
+                }
+            }
+        }
+
+        if (reminders.isNotEmpty()) {
+            item(key = "dvr_reminders_section") {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dvr_reminders_section")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = RatingGold, modifier = Modifier.size(20.dp))
+                        Text("Upcoming Reminders (${reminders.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    }
+                    reminders.forEach { reminder ->
+                        val timeRangeText = if (reminder.endTimeMs > reminder.startTimeMs) {
+                            "${dateFmt.format(Date(reminder.startTimeMs))} → ${endTimeFmt.format(Date(reminder.endTimeMs))}"
+                        } else {
+                            dateFmt.format(Date(reminder.startTimeMs))
+                        }
+                        VortixGlassPanel(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("program_reminder_${reminder.id}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        VortixStatusBadge(text = "REMINDER", tint = RatingGold)
+                                        Text(
+                                            text = reminder.programTitle,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = "${reminder.channelTitle} • $timeRangeText",
+                                        style = VortixMonoStyle,
+                                        color = colors.textMuted
+                                    )
+                                }
+                                VortixTvIconButton(
+                                    icon = Icons.Default.Delete,
+                                    contentDescription = "Cancel reminder",
+                                    tint = colors.textMuted,
+                                    onClick = { onCancelReminder(reminder) },
+                                    size = 38.dp
+                                )
+                            }
+                        }
                     }
                 }
             }

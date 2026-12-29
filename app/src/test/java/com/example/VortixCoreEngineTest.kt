@@ -1392,4 +1392,124 @@ class VortixCoreEngineTest {
             dbFile.delete()
         }
     }
+
+    @Test
+    fun roomMigration10To11RemoteBindingsTvVoiceSearchAndWebDavCloudSyncWorkEndToEnd() = kotlinx.coroutines.runBlocking {
+        // 1. RemoteKeyBindings encode/parse/resolve round-trip
+        val encoded = com.example.data.model.RemoteKeyBindings.encode(
+            mapOf(
+                com.example.data.model.RemoteButtonKey.RED_KEY to com.example.data.model.RemoteActionTarget.RECORD_DVR,
+                com.example.data.model.RemoteButtonKey.BLUE_KEY to com.example.data.model.RemoteActionTarget.MINIMIZE_MINI_PLAYER,
+                com.example.data.model.RemoteButtonKey.MENU_KEY to com.example.data.model.RemoteActionTarget.DEFAULT
+            )
+        )
+        val parsed = com.example.data.model.RemoteKeyBindings.parse(encoded)
+        assertEquals(com.example.data.model.RemoteActionTarget.RECORD_DVR, com.example.data.model.RemoteKeyBindings.resolve(com.example.data.model.RemoteButtonKey.RED_KEY, parsed))
+        assertEquals(com.example.data.model.RemoteActionTarget.MINIMIZE_MINI_PLAYER, com.example.data.model.RemoteKeyBindings.resolve(com.example.data.model.RemoteButtonKey.BLUE_KEY, parsed))
+        assertEquals(com.example.data.model.RemoteActionTarget.DEFAULT, com.example.data.model.RemoteKeyBindings.resolve(com.example.data.model.RemoteButtonKey.MENU_KEY, parsed))
+
+        // 2. VortixTvSearchProvider suggestion row formatting
+        val sampleCh = com.example.data.model.StreamItemEntity(
+            id = 42L, providerId = 1L, externalId = "42", categoryExternalId = "sports",
+            categoryName = "Sports UHD", contentType = com.example.data.model.ContentType.LIVE,
+            title = "ESPN 4K", channelNumber = 101, streamUrl = "https://example.com/espn.m3u8"
+        )
+        val row = com.example.data.tv.VortixTvSearchProvider.buildSuggestionRow(sampleCh)
+        assertEquals(42L, row[0])
+        assertEquals("ESPN 4K", row[1])
+        assertTrue(row[2].toString().contains("Live TV") && row[2].toString().contains("#101"))
+        assertEquals("42", row[5])
+
+        // 3. Room MIGRATION_10_11 creates program_reminders and epg_sources tables & indexes
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbFile = ctx.getDatabasePath("migration_test_v10_v11.db")
+        if (dbFile.exists()) dbFile.delete()
+        try {
+            val helper = object : android.database.sqlite.SQLiteOpenHelper(ctx, dbFile.name, null, 10) {
+                override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+                    db.execSQL("CREATE TABLE dummy (id INTEGER PRIMARY KEY)")
+                }
+                override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }
+            helper.writableDatabase.close()
+            helper.close()
+
+            val supportDb = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+            val cfg = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbFile.name)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(11) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        com.example.data.local.VortixDatabase.MIGRATION_10_11.migrate(db)
+                    }
+                })
+                .build()
+            val migrated = supportDb.create(cfg).writableDatabase
+            migrated.execSQL(
+                "INSERT INTO program_reminders (channelId, channelTitle, programTitle, startTimeMs, endTimeMs, isTriggered, createdAtMs) " +
+                    "VALUES (10, 'ESPN', 'Finals Live', 5000, 9000, 0, 1000)"
+            )
+            migrated.execSQL(
+                "INSERT INTO epg_sources (name, url, priority, isEnabled, programCount, lastSyncedAt, lastStatus) " +
+                    "VALUES ('EPGShare US', 'https://epg.example/us.xml.gz', 0, 1, 2500, 1000, 'OK')"
+            )
+            migrated.query("SELECT programTitle FROM program_reminders").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Finals Live", c.getString(0))
+            }
+            migrated.query("SELECT name, programCount FROM epg_sources").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("EPGShare US", c.getString(0))
+                assertEquals(2500, c.getInt(1))
+            }
+            migrated.close()
+        } finally {
+            dbFile.delete()
+        }
+
+        // 4. WebDAV CloudSyncClient PROPFIND + PUT + GET with Basic Auth over loopback HTTP
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        var storedJson = ""
+        var sawAuth = ""
+        server.createContext("/dav/") { ex ->
+            sawAuth = ex.requestHeaders.getFirst("Authorization").orEmpty()
+            when (ex.requestMethod) {
+                "PROPFIND" -> {
+                    val xml = "<multistatus/>".toByteArray()
+                    ex.sendResponseHeaders(207, xml.size.toLong())
+                    ex.responseBody.use { it.write(xml) }
+                }
+                "PUT" -> {
+                    storedJson = ex.requestBody.bufferedReader().readText()
+                    ex.sendResponseHeaders(201, -1)
+                    ex.close()
+                }
+                "GET" -> {
+                    val bytes = storedJson.toByteArray(Charsets.UTF_8)
+                    ex.sendResponseHeaders(200, bytes.size.toLong())
+                    ex.responseBody.use { it.write(bytes) }
+                }
+                else -> {
+                    ex.sendResponseHeaders(405, -1)
+                    ex.close()
+                }
+            }
+        }
+        server.start()
+        try {
+            val port = server.address.port
+            val cloud = com.example.data.remote.CloudSyncClient(okhttp3.OkHttpClient())
+            val url = "http://127.0.0.1:$port/dav"
+            val testMsg = cloud.testConnection(url, "alice", "secret123").getOrThrow()
+            assertTrue(testMsg.contains("207"))
+            assertTrue(sawAuth.startsWith("Basic "))
+
+            val sampleBackup = """{"schemaVersion":6,"app":"VortixTV-Android"}"""
+            cloud.pushBackupJson(url, "alice", "secret123", sampleBackup).getOrThrow()
+            val pulled = cloud.pullBackupJson(url, "alice", "secret123").getOrThrow()
+            assertEquals(sampleBackup, pulled)
+        } finally {
+            server.stop(0)
+        }
+    }
 }

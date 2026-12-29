@@ -367,6 +367,95 @@ data class ScheduledDvrEntity(
     val status: DvrStatus = DvrStatus.SCHEDULED
 )
 
+@Entity(
+    tableName = "program_reminders",
+    indices = [Index(name = "idx_program_reminders_startTimeMs", value = ["startTimeMs"])]
+)
+data class ProgramReminderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val channelId: Long,
+    val channelTitle: String,
+    val programTitle: String,
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+    val isTriggered: Boolean = false,
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "epg_sources",
+    indices = [Index(name = "idx_epg_sources_priority", value = ["priority"])]
+)
+data class EpgSourceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val url: String,
+    val priority: Int = 0,
+    val isEnabled: Boolean = true,
+    val programCount: Int = 0,
+    val lastSyncedAt: Long = 0L,
+    val lastStatus: String = ""
+)
+
+enum class RemoteButtonKey(val label: String) {
+    DPAD_UP("D-Pad Up"),
+    DPAD_DOWN("D-Pad Down"),
+    DPAD_LEFT("D-Pad Left"),
+    DPAD_RIGHT("D-Pad Right"),
+    LONG_OK("Long-Press OK"),
+    MENU_KEY("Menu Button"),
+    RED_KEY("Red Key"),
+    GREEN_KEY("Green Key"),
+    YELLOW_KEY("Yellow Key"),
+    BLUE_KEY("Blue Key")
+}
+
+enum class RemoteActionTarget(val label: String) {
+    DEFAULT("Default"),
+    SHOW_OSD("Show / Hide OSD"),
+    CHANNEL_UP("Next Channel (CH +)"),
+    CHANNEL_DOWN("Prev Channel (CH −)"),
+    MINI_ZAP("Groups & Channels Overlay"),
+    TRACKS_PANEL("Audio / Subtitles / Sleep"),
+    TELEMETRY("Toggle Telemetry HUD"),
+    TOGGLE_FAVORITE("Toggle Favorite"),
+    ASPECT_MODE("Cycle Aspect Ratio"),
+    TIMESHIFT_REWIND("Timeshift Rewind −10s"),
+    MULTI_VIEW("Add to Multi-View"),
+    MINIMIZE_MINI_PLAYER("Minimize to Mini-Player"),
+    RECORD_DVR("Start / Stop DVR")
+}
+
+object RemoteKeyBindings {
+    fun parse(json: String): Map<RemoteButtonKey, RemoteActionTarget> {
+        if (json.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = org.json.JSONObject(json)
+            val map = LinkedHashMap<RemoteButtonKey, RemoteActionTarget>()
+            RemoteButtonKey.entries.forEach { key ->
+                val raw = obj.optString(key.name, "")
+                val target = runCatching { RemoteActionTarget.valueOf(raw) }.getOrNull()
+                if (target != null && target != RemoteActionTarget.DEFAULT) {
+                    map[key] = target
+                }
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    fun encode(bindings: Map<RemoteButtonKey, RemoteActionTarget>): String {
+        val obj = org.json.JSONObject()
+        bindings.forEach { (k, v) ->
+            if (v != RemoteActionTarget.DEFAULT) obj.put(k.name, v.name)
+        }
+        return if (obj.length() == 0) "" else obj.toString()
+    }
+
+    fun resolve(key: RemoteButtonKey, bindings: Map<RemoteButtonKey, RemoteActionTarget>): RemoteActionTarget {
+        return bindings[key] ?: RemoteActionTarget.DEFAULT
+    }
+}
+
 data class VortixSettings(
     val accentTheme: AccentTheme = AccentTheme.CLASSIC_BLUE,
     val surfaceStyle: SurfaceStyle = SurfaceStyle.LIQUID_GLASS,
@@ -419,7 +508,15 @@ data class VortixSettings(
     val traktAccessToken: String = "",
     val traktRefreshToken: String = "",
     val traktUsername: String = "",
-    val traktAutoScrobble: Boolean = true
+    val traktAutoScrobble: Boolean = true,
+    // Persistent Mini-Player, Remote Remapping & Cross-Device WebDAV Cloud Sync
+    val minimizeToMiniPlayerOnBack: Boolean = false,
+    val remoteKeyBindingsJson: String = "",
+    val webdavUrl: String = "",
+    val webdavUsername: String = "",
+    val webdavPassword: String = "",
+    val webdavAutoSyncEnabled: Boolean = false,
+    val webdavLastSyncMs: Long = 0L
 )
 
 data class StreamTelemetry(

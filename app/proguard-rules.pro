@@ -32,6 +32,7 @@
 -keep class com.example.data.sync.** { *; }
 -keep class com.example.data.tv.** { *; }
 -keep class com.example.data.remote.Trakt** { *; }
+-keep class com.example.data.remote.CloudSyncClient { *; }
 -keep class com.example.data.remote.ChannelLogoResolver { *; }
 -keep class com.example.player.ChapterSkipDetector { *; }
 -keep class com.example.VortixBootReceiver { *; }

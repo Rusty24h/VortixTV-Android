@@ -1,47 +1,180 @@
-# VortixTV for Android
+# 📺 VortixTV — Native Android TV, Tablet & Phone IPTV Player
 
-A native, living-room-first IPTV and Hardware-DRM media player for **Android TV, Google TV, Fire TV, Tablets, and Phones**, built with **Kotlin**, **Jetpack Compose**, **AndroidX Media3 (ExoPlayer)**, **FFmpeg Software Audio**, and **Room**.
+![Version](https://img.shields.io/badge/Version-1.1.1-00e676?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Android_TV_%7C_Phone_%7C_Tablet-7.0%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20This%20Project-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/rusty24h)
+![Protocols](https://img.shields.io/badge/Protocols-Stalker_MAG_%7C_Xtream_%7C_M3U8_%7C_DASH_%7C_DRM-a855f7?style=for-the-badge)
+[![License: MIT](https://img.shields.io/badge/License-MIT-3b82f6?style=for-the-badge)](LICENSE)
 
----
+**VortixTV** is a fast, native **Android TV, Google TV, Tablet, and Phone** IPTV & cinema player engineered with **Jetpack Compose**, **AndroidX Media3 (ExoPlayer + FFmpeg Software Audio)**, **OkHttp**, and **Room SQLite (WAL + indexed queries)** for instant browsing across **100,000+ live channels, movies, and series**.
 
-## Features
-
-### Native Media3 Playback, FFmpeg Audio & DRM Engine
-- **Hardware & Software DRM**: Widevine (`serviceCertificate` + `X-Custom-Data` + custom license headers), PlayReady, ClearKey (inline hex, multi-key, UUID, Base64URL, W3C JWK, nested wrapper JSON, Kodi 21 `drm_legacy` / `license_headers`, remote ClearKey POST→GET fallback), and HLS AES-128.
-- **Built-in FFmpeg Audio Decoder**: Native Media3 FFmpeg extension decoding **AC3, E-AC3 (Dolby Digital+), DTS, Dolby TrueHD, FLAC, and ALAC** in software on TV boxes without licensed Dolby passthrough.
-- **Smart Stream Header & Redirect Engine**: Native OkHttp interceptor handling pipe headers (`|User-Agent=...&Referer=...&Cookie=...`), `%7C` URL safety, redirect auth-query propagation, and `Set-Cookie` session carry-over with zero local proxy overhead.
-- **Automatic Multi-Link Failover & Recovery**: Auto-failover across backup stream links, one-tap `Refresh Link`, `HLS ↔ TS` toggle, and automatic reconnect on transient network drops.
-
-### Full IPTV Protocol Support & Fuzzy XMLTV EPG
-- **M3U / M3U8**: Remote URLs, local file import, direct HLS master/media manifests, `#KODIPROP`, `#EXTVLCOPT`, `#EXTHTTP`, and multi-URL EPG discovery.
-- **Xtream Codes API**: Constant-memory streaming sync, instant on-demand VOD/Series category hydration, short-EPG hydration, Catch-Up timeshift, and account expiry/connection metadata.
-- **Stalker MAG Portals**: `MAG250` / `MAG254` / `MAG322` emulation, token refresh, live genres, VOD/Series hydration, and EPG ingestion.
-- **Fuzzy XMLTV Channel Matching**: Parses `<channel><display-name>` and matches country prefixes (`[IN]`, `UK |`), quality suffixes (`FHD`, `4K`, `HEVC`), TLD-stripped IDs, and numeric prefix IDs automatically.
-
-### Living-Room UX & Productivity
-- **Unified Global Search**: Instant ranked search across Live TV, On-Now/Upcoming EPG shows, Movies, Series, Groups, and remote Xtream/Stalker catalogs.
-- **Customizable Startup & Background Sync**: Choose your startup screen (**Home**, **Live TV Guide**, **Last Played Channel**, **Movies**, **Series**, **Multi-View**, or **Global Search**), optional **Auto-Start on TV Boot**, and periodic **WorkManager** background EPG auto-sync.
-- **Phone Companion Portal (QR Code)**: PIN-protected LAN web app for adding/uploading playlists, controlling your TV with a D-Pad/keyboard remote, and downloading/restoring JSON backups from your phone.
-- **Tracks, Audio/Subtitle Defaults & Online Subtitles**: Set preferred Audio & Subtitle languages, load local `.srt`/`.vtt`/`.ass` files, or search and attach online subtitles directly inside the player.
-- **Multi-View, DVR, Profiles & PiP**: 2–4 tile Multi-View, live DVR recording, offline VOD downloads, Kids Mode & PIN-protected user profiles, Android System Picture-in-Picture, and an in-app GitHub Releases APK self-updater.
+Built as the Android companion to [VortixTV for Samsung Tizen TV](https://github.com/Rusty24h/VortixTV), it delivers a sleek Liquid Glass interface, full **Widevine / PlayReady / ClearKey / HLS AES-128 DRM** support, **Persistent Mini-Player**, **Multi-View**, **Live TV Timeshift**, **DVR & Program Reminders**, **Multi-Source EPG**, **Trakt.tv Sync**, **WebDAV Cross-Device Cloud Sync**, **Hardware Remote Button Remapping**, **Android TV Global Voice Search**, and **Phone QR Companion Remote**.
 
 ---
 
-## Building from Source
+## 📑 Table of Contents
+
+- [📸 Screenshots](#-screenshots)
+- [✨ Key Features](#-key-features)
+  - [1. Multi-Protocol IPTV, Multi-Profile & Phone QR Companion](#1-multi-protocol-iptv-multi-profile--phone-qr-companion)
+  - [2. Media3 Playback Engine, DRM, Timeshift & Persistent Mini-Player](#2-media3-playback-engine-drm-timeshift--persistent-mini-player)
+  - [3. 2D Timeline EPG, Multi-Source XMLTV, Reminders & DVR](#3-2d-timeline-epg-multi-source-xmltv-reminders--dvr)
+  - [4. Cinema Hub: Movies, Series, My List, Chapters & Trakt.tv](#4-cinema-hub-movies-series-my-list-chapters--trakttv)
+  - [5. Android TV Launcher, Voice Search, Remote Remapping & Cloud Sync](#5-android-tv-launcher-voice-search-remote-remapping--cloud-sync)
+- [🎮 Android TV Remote Control Map](#-android-tv-remote-control-map)
+- [🛠️ Installation & Building](#️-installation--building)
+- [📂 Project Architecture](#-project-architecture)
+- [📜 License](#-license)
+- [⚠️ Disclaimer](#️-disclaimer)
+
+---
+
+## 📸 Screenshots
+
+> All screenshots captured live at **1080p** on **Android TV**.
+
+### 🏠 Unified Home Hub (Liquid Glass UI, Spotlight & Continue Watching)
+![VortixTV Home Hub](.github/screenshots/tv-home.png)
+
+| 📡 Live TV 2D EPG Guide & Live Preview | 🖼️ Persistent Floating Mini-Player (Picture-in-Menu) |
+| :---: | :---: |
+| ![VortixTV Live TV 2D EPG](.github/screenshots/tv-live-epg.png) | ![VortixTV Persistent Mini-Player](.github/screenshots/tv-mini-player.png) |
+
+| 🎬 Movies Catalog (Playlist Filter, Sorting & Ratings) | 🍿 VOD Cinema Details & "More Like This" Posters |
+| :---: | :---: |
+| ![VortixTV Movies Grid](.github/screenshots/tv-movies-grid.png) | ![VortixTV Cinema Details & More Like This](.github/screenshots/tv-cinema-details.png) |
+
+| 📺 Series Hub (Seasons, Episodes & Watched Tracking) | 🔍 Global Search & Android TV Voice Search |
+| :---: | :---: |
+| ![VortixTV Series Details](.github/screenshots/tv-series-details.png) | ![VortixTV Global Search](.github/screenshots/tv-global-search.png) |
+
+| 🎨 Settings — Liquid Glass & Appearance | 🎮 Hardware Remote Button Remapping |
+| :---: | :---: |
+| ![VortixTV Appearance Settings](.github/screenshots/tv-settings-appearance.png) | ![VortixTV Remote Button Remapping](.github/screenshots/tv-settings-remote.png) |
+
+| ☁️ Cross-Device Cloud Sync (WebDAV) | ℹ️ About, QR Codes & In-App Self-Updater |
+| :---: | :---: |
+| ![VortixTV WebDAV Cloud Sync](.github/screenshots/tv-settings-cloud-sync.png) | ![VortixTV About & QR Codes](.github/screenshots/tv-settings-about.png) |
+
+---
+
+## ✨ Key Features
+
+### 1. Multi-Protocol IPTV, Multi-Profile & Phone QR Companion
+- 🔌 **Full Protocol Support**: **M3U / M3U8 / MPEG-DASH**, **Xtream Codes API** (Live, VOD, Series, Catch-Up, Short EPG), and **Stalker / Ministra MAG Portals** (`MAG250` / `MAG254` / `MAG322` header emulation & automatic `create_link` token refresh).
+- 📱 **Phone QR Companion (`/setup`)**: Built-in LAN HTTP server with 4-digit PIN security — scan the QR code on your phone to add playlists, type into TV search, control playback as a remote pad, or export/restore backups.
+- 👨‍👩‍👧 **Multi-Profile & Kids Mode**: Isolated favorites & continue watching per profile, 4-digit parental PIN gates for locked categories and profiles, and Kids Mode safety guards.
+- 🗂️ **Channel Organization**: Create custom groups, reorder favorites, hide dead channels (including directly from the player error card), assign custom EPG IDs via searchable suggestions, and override logos with automatic community `tv-logos` CDN fallback.
+
+### 2. Media3 Playback Engine, DRM, Timeshift & Persistent Mini-Player
+- 🔐 **Native Multi-DRM Engine**: Full **Widevine**, **PlayReady**, **ClearKey** (hex pairs, multi-key, W3C JWK, `drm_legacy`, remote license servers with GET fallback), and **HLS AES-128** — with native `#KODIPROP`, `#EXTVLCOPT`, `#EXTHTTP`, pipe headers, redirect cookie/auth-query propagation, and multi-link automatic failover.
+- 🎞️ **Hardware + Software Fallback & FFmpeg Audio**: Media3 ExoPlayer with automatic software HEVC fallback on hardware decoder errors, Auto Frame-Rate Matching (AFR), FFmpeg audio decoding (AC3 / E-AC3 / DTS / TrueHD / FLAC), and real-time **Audio Sync Offset (`±500 ms`)**.
+- ⏪ **Live TV Timeshift**: Configurable memory-capped pause/rewind buffer (`Off / 5m / 15m / 30m`) with `-10s` rewind and one-click `Jump to Live`.
+- 🖼️ **Persistent Mini-Player (Picture-in-Menu)**: Minimize fullscreen playback to a docked 16:9 floating corner player while browsing Home, TV Guide, or Search — plus full **Android Picture-in-Picture (PiP)** with `RemoteAction` controls, **Multi-View** (`2-Up`, `1+2`, `2×2` with seamless layout switching), and **External Player / Cast handoff**.
+- 💬 **Subtitles Engine**: Embedded tracks, local `.srt`/`.vtt`/`.ass`/`.ttml` picker, built-in online subtitle search, live character encoding transcoding (UTF-8, UTF-16LE, Arabic Windows-1256, Latin-1), and live timestamp **Sync Offset (`±5.00 s`)**.
+
+### 3. 2D Timeline EPG, Multi-Source XMLTV, Reminders & DVR
+- 📅 **2D Multi-Channel EPG Grid**: Live video preview deck, smart groups (`All`, `Favorites`, `Recent`, Custom Groups), fuzzy XMLTV alias matching, and configurable EPG time-shift offset.
+- 🌐 **Multi-Source EPG Manager**: Attach multiple external XMLTV / `.xml.gz` feeds in `Settings → TV Guide (EPG)` with priority ordering, enable/disable toggles, per-source show counts, and scheduled background WorkManager sync.
+- 🔔 **Program Reminders ("Remind Me") & Scheduled DVR**: Click any upcoming EPG show to set a reminder (pops an in-app `"Starting Now • Switch Now"` overlay over any screen) or schedule a background DVR recording — plus one-click Live DVR recording and Catch-Up archive playback.
+
+### 4. Cinema Hub: Movies, Series, My List, Chapters & Trakt.tv
+- 🍿 **Premium VOD & Series Experience**: Per-tab playlist filtering, sorting (`Default`, `Top Rated`, `Newest`, `A–Z`), full-bleed 2:3 **`More Like This`** poster carousels, automatic TMDB / Cinemeta artwork enrichment, offline downloads with HTTP Range pause/resume, **`My List`** shelf, and **`Mark Watched`** badges.
+- ⏭️ **Smart Chapter Skip Intro & Play Next**: Detects embedded MP4/MKV/ID3 `ChapterFrame` (`Intro`, `Recap`, `End Credits`, `Outro`) markers for exact skips and end-credits Up Next countdowns, falling back cleanly to configurable `skipIntroSeconds`.
+- 🔄 **Trakt.tv Integration**: TV-friendly Device OAuth QR/code login (`trakt.tv/activate`), bidirectional Watched History & Watchlist sync, and automatic playback scrobbling.
+
+### 5. Android TV Launcher, Voice Search, Remote Remapping & Cloud Sync
+- 🎙️ **Android TV Global Voice Search & Home Channels**: Exposes Live TV, Movies, and Series to the Android TV Launcher search bar & Google Assistant via `VortixTvSearchProvider`, and publishes Favorites & Watch Next rows directly to the Android TV Home screen.
+- 🎮 **Hardware Remote Button Remapping**: Rebind `D-Pad Up/Down/Left/Right`, `Long-Press OK`, `Menu`, and color keys (`Red`, `Green`, `Yellow`, `Blue`) to any player action in `Settings → Remote & OSD`.
+- ☁️ **Cross-Device Cloud Sync (WebDAV)**: Push & pull Schema v6 backups across TVs and phones via any standard WebDAV server — with optional auto-sync on app launch.
+- 🚀 **Startup Destination & In-App Self-Updater**: Boot straight into Home, Live TV Guide, Last Played Channel, Movies, Series, Multi-View, or Search — plus automatic boot start (`BOOT_COMPLETED`), OLED Burn-In Protection Clock, and one-click GitHub Releases APK self-updating.
+
+---
+
+## 🎮 Android TV Remote Control Map
+
+| Remote Button | Default Action in Fullscreen Player | Remappable? |
+| :--- | :--- | :---: |
+| **D-Pad Up / Down** • **CH+ / CH−** | Surf Next / Previous Channel (with configurable zap debounce) | ✅ |
+| **D-Pad Left** (Live TV) | Open 2-Column Groups & Channels Mini-Zap Overlay | ✅ |
+| **D-Pad Left / Right** (VOD) | Seek `−10s` / `+10s` | ✅ |
+| **OK / Center** | Show / Hide Player OSD & Recent Channels Strip | — |
+| **Long-Press OK** | Open Groups & Channels Overlay | ✅ |
+| **Digits `0–9`** | Direct Channel Number Jump | — |
+| **INFO / `I`** | Toggle Live Video Telemetry HUD | ✅ |
+| **Menu / Red / Green / Yellow / Blue** | Assignable to DVR, Mini-Player, Tracks, Aspect, Favorites, Multi-View, etc. | ✅ |
+| **Back** | Close Overlay / Minimize to Mini-Player (optional) / Exit Player | ✅ |
+
+---
+
+## 🛠️ Installation & Building
+
+### Option 1: Install Pre-Built APK (Recommended)
+1. Download **`VortixTV-release.apk`** from the [GitHub Releases](https://github.com/Rusty24h/VortixTV-Android/releases) page.
+2. **On Android TV / Google TV**:
+   - Transfer via USB drive, local network transfer, or `adb install -r VortixTV-release.apk`.
+   - Allow **Install unknown apps** when prompted (also enables built-in one-click updates via `Settings → Updates`).
+3. **On Android Phone / Tablet**:
+   - Tap the downloaded `.apk` to install.
+
+### Option 2: Build from Source
+Requirements: **JDK 21** and **Android SDK (API 37 / compileSdk 37)**.
 
 ```bash
-# Run unit, migration, and Compose UI tests
+# Clone the repository
+git clone https://github.com/Rusty24h/VortixTV-Android.git
+cd VortixTV-Android
+
+# Run unit & Compose UI tests
 ./gradlew :app:testDebugUnitTest
 
 # Build Debug APK
 ./gradlew :app:assembleDebug
 
-# Build R8-minified Release APK (requires KEYSTORE_PATH, STORE_PASSWORD, KEY_PASSWORD, KEY_ALIAS)
+# Build Signed Release APK (configure KEYSTORE_PATH / STORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD)
 ./gradlew :app:assembleRelease
 ```
 
 ---
 
-## Support
+## 📂 Project Architecture
 
-If you find VortixTV useful, consider supporting development on [Ko-fi](https://ko-fi.com/rusty24h).
+```text
+app/src/main/java/com/example/
+├── VortixApplication.kt                # Singleton AppContainer + shared Coil ImageLoader
+├── MainActivity.kt                     # Adaptive TV/Phone shell, PiP, Voice Search & overlays
+├── VortixBootReceiver.kt               # Auto-start on TV boot receiver
+├── data/
+│   ├── model/VortixModels.kt           # Room entities, settings, remote key bindings
+│   ├── local/                          # Room DB (v11, WAL + indexes), DataStore prefs
+│   ├── parser/                         # M3U/KODIPROP/DRM parser & XMLTV EPG + alias engine
+│   ├── remote/                         # Xtream, Stalker MAG, Trakt, WebDAV Cloud Sync,
+│   │                                   # TMDB/Cinemeta, OpenSubtitles, LAN QR Server, Updater
+│   ├── repository/                     # Streaming sync engine, GlobalSearchEngine
+│   ├── sync/                           # WorkManager periodic EPG & scheduled DVR workers
+│   └── tv/                             # Android TV Home Channels & Global Voice Search Provider
+├── player/
+│   ├── VortixPlayerFactory.kt          # Media3 ExoPlayer, FFmpeg audio, Timeshift buffer
+│   ├── VortixDrmEngine.kt              # Widevine / PlayReady / ClearKey / Header & Cookie engine
+│   ├── ChapterSkipDetector.kt          # Media chapter Intro / Recap / Credits detector
+│   ├── AudioSyncOffsetProcessor.kt     # Thread-safe PCM frame-aligned audio delay/trim
+│   ├── DvrRecorderManager.kt           # Live MPEG-TS / HLS background DVR recorder
+│   └── OfflineDownloadManager.kt       # Pause/resume HTTP Range VOD/Series downloader
+└── ui/
+    ├── components/GlassComponents.kt   # Liquid Glass cards, TV focus buttons, PIN dialog
+    ├── theme/Theme.kt                  # Accent themes & surface styles
+    ├── viewmodel/VortixViewModel.kt    # Reactive Flows, playback, Trakt, WebDAV, reminders
+    └── screens/                        # Home, Live EPG, Movies/Series, Player, Mini-Player,
+                                        # Multi-View, Search, DVR/Radio/OLED, Settings, Modals
+```
+
+---
+
+## 📜 License
+
+This project is licensed under the [MIT License](LICENSE) — free for personal and community use.
+Android and Android TV are trademarks of Google LLC. This application is an independent client implementation.
+
+## ⚠️ Disclaimer
+
+This application is provided for personal use with legally obtained content. **VortixTV does not provide, host, or bundle any IPTV channels, playlists, or media streams.** The developer is not responsible for third-party playlists, external content, or compatibility issues on unsupported devices.

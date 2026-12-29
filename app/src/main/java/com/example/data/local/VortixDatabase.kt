@@ -22,9 +22,11 @@ import com.example.data.model.DvrRecordingEntity
 import com.example.data.model.DvrStatus
 import com.example.data.model.EpgChannelAliasEntity
 import com.example.data.model.EpgProgramEntity
+import com.example.data.model.EpgSourceEntity
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProfileStreamStateEntity
+import com.example.data.model.ProgramReminderEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
 import com.example.data.model.ScheduledDvrEntity
@@ -258,6 +260,13 @@ interface StreamDao {
     @Query("SELECT * FROM stream_items WHERE isHidden = 1 ORDER BY title ASC LIMIT 200")
     fun observeHiddenChannels(): Flow<List<StreamItemEntity>>
 
+    @Query(
+        "SELECT * FROM stream_items WHERE isHidden = 0 " +
+            "AND (title LIKE '%' || :query || '%' OR categoryName LIKE '%' || :query || '%' OR genres LIKE '%' || :query || '%') " +
+            "ORDER BY CASE WHEN title LIKE :query || '%' THEN 0 ELSE 1 END, isFavorite DESC, id ASC LIMIT :limit"
+    )
+    fun searchForTvGlobalSync(query: String, limit: Int = 20): List<StreamItemEntity>
+
     @Query("SELECT DISTINCT customGroupName FROM stream_items WHERE isHidden = 0 AND customGroupName != '' ORDER BY customGroupName ASC")
     fun observeCustomGroupNames(): Flow<List<String>>
 
@@ -466,6 +475,51 @@ interface ScheduledDvrDao {
     suspend fun deleteById(id: Long)
 }
 
+@Dao
+interface ProgramReminderDao {
+    @Query("SELECT * FROM program_reminders WHERE isTriggered = 0 AND endTimeMs >= :nowMs ORDER BY startTimeMs ASC")
+    fun observeUpcoming(nowMs: Long = System.currentTimeMillis()): Flow<List<ProgramReminderEntity>>
+
+    @Query("SELECT * FROM program_reminders WHERE isTriggered = 0 AND startTimeMs <= :horizonMs AND endTimeMs >= :nowMs ORDER BY startTimeMs ASC")
+    suspend fun getDueReminders(horizonMs: Long, nowMs: Long = System.currentTimeMillis()): List<ProgramReminderEntity>
+
+    @Query("SELECT * FROM program_reminders ORDER BY startTimeMs ASC")
+    suspend fun getAll(): List<ProgramReminderEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: ProgramReminderEntity): Long
+
+    @Query("UPDATE program_reminders SET isTriggered = 1 WHERE id = :id")
+    suspend fun markTriggered(id: Long)
+
+    @Query("DELETE FROM program_reminders WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface EpgSourceDao {
+    @Query("SELECT * FROM epg_sources ORDER BY priority ASC, id ASC")
+    fun observeAll(): Flow<List<EpgSourceEntity>>
+
+    @Query("SELECT * FROM epg_sources ORDER BY priority ASC, id ASC")
+    suspend fun getAll(): List<EpgSourceEntity>
+
+    @Query("SELECT * FROM epg_sources WHERE isEnabled = 1 ORDER BY priority ASC, id ASC")
+    suspend fun getEnabled(): List<EpgSourceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(source: EpgSourceEntity): Long
+
+    @Update
+    suspend fun update(source: EpgSourceEntity)
+
+    @Query("UPDATE epg_sources SET programCount = :count, lastSyncedAt = :syncedAt, lastStatus = :status WHERE id = :id")
+    suspend fun updateSyncResult(id: Long, count: Int, syncedAt: Long, status: String)
+
+    @Query("DELETE FROM epg_sources WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
 @Database(
     entities = [
         UserProfileEntity::class,
@@ -478,9 +532,11 @@ interface ScheduledDvrDao {
         EpgProgramEntity::class,
         EpgChannelAliasEntity::class,
         DvrRecordingEntity::class,
-        ScheduledDvrEntity::class
+        ScheduledDvrEntity::class,
+        ProgramReminderEntity::class,
+        EpgSourceEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(VortixTypeConverters::class)
@@ -496,6 +552,8 @@ abstract class VortixDatabase : RoomDatabase() {
     abstract fun epgAliasDao(): EpgAliasDao
     abstract fun dvrDao(): DvrDao
     abstract fun scheduledDvrDao(): ScheduledDvrDao
+    abstract fun programReminderDao(): ProgramReminderDao
+    abstract fun epgSourceDao(): EpgSourceDao
 
     companion object {
         @Volatile
@@ -602,6 +660,41 @@ abstract class VortixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `program_reminders` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`channelId` INTEGER NOT NULL, " +
+                        "`channelTitle` TEXT NOT NULL, " +
+                        "`programTitle` TEXT NOT NULL, " +
+                        "`startTimeMs` INTEGER NOT NULL, " +
+                        "`endTimeMs` INTEGER NOT NULL, " +
+                        "`isTriggered` INTEGER NOT NULL, " +
+                        "`createdAtMs` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_program_reminders_startTimeMs` " +
+                        "ON `program_reminders` (`startTimeMs`)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `epg_sources` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`url` TEXT NOT NULL, " +
+                        "`priority` INTEGER NOT NULL, " +
+                        "`isEnabled` INTEGER NOT NULL, " +
+                        "`programCount` INTEGER NOT NULL, " +
+                        "`lastSyncedAt` INTEGER NOT NULL, " +
+                        "`lastStatus` TEXT NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_epg_sources_priority` " +
+                        "ON `epg_sources` (`priority`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): VortixDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -609,7 +702,7 @@ abstract class VortixDatabase : RoomDatabase() {
                     VortixDatabase::class.java,
                     "vortix_tv.db"
                 ).setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2, 3, 4, 5)
                     .build()
                     .also { INSTANCE = it }

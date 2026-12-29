@@ -7,6 +7,7 @@ import com.example.data.local.VortixDatabase
 import com.example.data.model.AccentTheme
 import com.example.data.model.BufferProfile
 import com.example.data.model.ContentType
+import com.example.data.model.EpgSourceEntity
 import com.example.data.model.ProfileStreamStateEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
@@ -38,7 +39,7 @@ class BackupManager(
 ) {
     suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
-        root.put("schemaVersion", 5)
+        root.put("schemaVersion", 6)
         root.put("app", "VortixTV-Android")
         root.put("exportedAt", System.currentTimeMillis())
 
@@ -87,6 +88,11 @@ class BackupManager(
             put("traktClientId", settings.traktClientId)
             put("traktUsername", settings.traktUsername)
             put("traktAutoScrobble", settings.traktAutoScrobble)
+            put("minimizeToMiniPlayerOnBack", settings.minimizeToMiniPlayerOnBack)
+            put("remoteKeyBindingsJson", settings.remoteKeyBindingsJson)
+            put("webdavUrl", settings.webdavUrl)
+            put("webdavUsername", settings.webdavUsername)
+            put("webdavAutoSyncEnabled", settings.webdavAutoSyncEnabled)
         }
         root.put("settings", settingsObj)
 
@@ -144,6 +150,17 @@ class BackupManager(
                 })
             }
         root.put("categoryRules", categoryRulesArray)
+
+        val epgSourcesArray = JSONArray()
+        database.epgSourceDao().getAll().forEach { src ->
+            epgSourcesArray.put(JSONObject().apply {
+                put("name", src.name)
+                put("url", src.url)
+                put("priority", src.priority)
+                put("isEnabled", src.isEnabled)
+            })
+        }
+        root.put("epgSources", epgSourcesArray)
 
         root.toString(2)
     }
@@ -225,7 +242,14 @@ class BackupManager(
                 traktAccessToken = current.traktAccessToken,
                 traktRefreshToken = current.traktRefreshToken,
                 traktUsername = s.optString("traktUsername", current.traktUsername),
-                traktAutoScrobble = s.optBoolean("traktAutoScrobble", current.traktAutoScrobble)
+                traktAutoScrobble = s.optBoolean("traktAutoScrobble", current.traktAutoScrobble),
+                minimizeToMiniPlayerOnBack = s.optBoolean("minimizeToMiniPlayerOnBack", current.minimizeToMiniPlayerOnBack),
+                remoteKeyBindingsJson = s.optString("remoteKeyBindingsJson", current.remoteKeyBindingsJson),
+                webdavUrl = s.optString("webdavUrl", current.webdavUrl),
+                webdavUsername = s.optString("webdavUsername", current.webdavUsername),
+                webdavPassword = current.webdavPassword,
+                webdavAutoSyncEnabled = s.optBoolean("webdavAutoSyncEnabled", current.webdavAutoSyncEnabled),
+                webdavLastSyncMs = current.webdavLastSyncMs
             )
             preferencesRepository.saveAll(restored)
             settingsRestored = true
@@ -342,6 +366,26 @@ class BackupManager(
                         categoryDao.setHidden(cat.id, isHidden)
                         categoryDao.setLocked(cat.id, isLocked)
                     }
+                }
+            }
+        }
+
+        val epgSourcesArray = root.optJSONArray("epgSources")
+        if (epgSourcesArray != null && epgSourcesArray.length() > 0) {
+            val existingUrls = database.epgSourceDao().getAll()
+                .mapTo(HashSet()) { it.url.trim().lowercase(Locale.US) }
+            for (i in 0 until epgSourcesArray.length()) {
+                val src = epgSourcesArray.optJSONObject(i) ?: continue
+                val url = src.optString("url", "").trim()
+                if (url.isNotBlank() && existingUrls.add(url.lowercase(Locale.US))) {
+                    database.epgSourceDao().insert(
+                        EpgSourceEntity(
+                            name = src.optString("name", "EPG Source ${i + 1}").trim().ifBlank { "EPG Source ${i + 1}" },
+                            url = url,
+                            priority = src.optInt("priority", i),
+                            isEnabled = src.optBoolean("isEnabled", true)
+                        )
+                    )
                 }
             }
         }
