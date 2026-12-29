@@ -5,19 +5,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +29,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +68,8 @@ import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.VortixMonoStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val PROFILE_SWATCHES = listOf(
     0xFF3B82F6L,
@@ -77,6 +80,7 @@ private val PROFILE_SWATCHES = listOf(
     0xFF06B6D4L
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileSwitcherDialog(
     profiles: List<UserProfileEntity>,
@@ -88,6 +92,7 @@ fun ProfileSwitcherDialog(
 ) {
     BackHandler(onBack = onDismiss)
     val colors = LocalVortixColors.current
+    val isKidsActive = profiles.firstOrNull { it.id == activeProfileId }?.isKidsMode == true
     var showCreateForm by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
@@ -106,13 +111,15 @@ fun ProfileSwitcherDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Profiles", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                VortixTvButton(
-                    label = if (showCreateForm) "Back" else "New",
-                    leadingIcon = if (showCreateForm) null else Icons.Default.Add,
-                    compact = true,
-                    onClick = { showCreateForm = !showCreateForm },
-                    modifier = Modifier.testTag("profile_toggle_create_button")
-                )
+                if (!isKidsActive) {
+                    VortixTvButton(
+                        label = if (showCreateForm) "Back" else "New",
+                        leadingIcon = if (showCreateForm) null else Icons.Default.Add,
+                        compact = true,
+                        onClick = { showCreateForm = !showCreateForm },
+                        modifier = Modifier.testTag("profile_toggle_create_button")
+                    )
+                }
             }
         },
         text = {
@@ -121,8 +128,9 @@ fun ProfileSwitcherDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .padding(PaddingValues(horizontal = 4.dp, vertical = 4.dp))
             ) {
-                if (showCreateForm) {
+                if (showCreateForm && !isKidsActive) {
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
@@ -131,9 +139,10 @@ fun ProfileSwitcherDialog(
                         modifier = Modifier.fillMaxWidth().testTag("profile_name_input")
                     )
 
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         PROFILE_SWATCHES.forEach { hex ->
                             val picked = newColor == hex
@@ -173,13 +182,32 @@ fun ProfileSwitcherDialog(
                         onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(4) },
                         label = { Text("4-Digit PIN (Optional)") },
                         singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = newPin.isNotEmpty() && newPin.length != 4,
+                        supportingText = if (newPin.isNotEmpty() && newPin.length != 4) {
+                            { Text("Enter 4 digits or leave blank") }
+                        } else null,
                         modifier = Modifier.fillMaxWidth().testTag("profile_pin_input")
                     )
 
+                    var isKidsRowFocused by remember { mutableStateOf(false) }
+                    val kidsRowShape = RoundedCornerShape(10.dp)
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(kidsRowShape)
+                            .background(if (isKidsRowFocused) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+                            .border(
+                                width = if (isKidsRowFocused) 2.dp else 1.dp,
+                                color = if (isKidsRowFocused) Color.White else colors.glassBorder,
+                                shape = kidsRowShape
+                            )
+                            .onFocusChanged { isKidsRowFocused = it.isFocused }
+                            .clickable { newKidsMode = !newKidsMode }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .testTag("profile_kids_switch")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Default.ChildCare, contentDescription = null, tint = CatchUpSky, modifier = Modifier.size(20.dp))
@@ -187,15 +215,14 @@ fun ProfileSwitcherDialog(
                         }
                         Switch(
                             checked = newKidsMode,
-                            onCheckedChange = { newKidsMode = it },
-                            modifier = Modifier.testTag("profile_kids_switch")
+                            onCheckedChange = null
                         )
                     }
 
                     VortixTvButton(
                         label = "Create Profile",
                         primary = true,
-                        enabled = newName.isNotBlank(),
+                        enabled = newName.isNotBlank() && (newPin.isEmpty() || newPin.length == 4),
                         onClick = {
                             onCreateProfile(newName, newColor, newPin, newKidsMode)
                             newName = ""
@@ -259,7 +286,7 @@ fun ProfileSwitcherDialog(
                                     }
                                 }
 
-                                if (profile.id != 1L && !isActive) {
+                                if (!isKidsActive && profile.id != 1L && !isActive) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.Delete,
                                         contentDescription = "Delete profile",
@@ -284,13 +311,19 @@ fun ProfileSwitcherDialog(
 @Composable
 fun QrRemoteSetupDialog(
     portalState: LanPortalState,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onStopServer: () -> Unit = {}
 ) {
     BackHandler(onBack = onDismiss)
     val colors = LocalVortixColors.current
-    val qrMatrix = remember(portalState.portalUrl) {
-        if (portalState.portalUrl.isNotBlank()) {
-            runCatching { LanRemoteSetupServer.encodeQrMatrix(portalState.portalUrl, 37) }.getOrNull()
+    val qrMatrix by produceState<Array<BooleanArray>?>(
+        initialValue = null,
+        key1 = portalState.portalUrl
+    ) {
+        value = if (portalState.portalUrl.isNotBlank()) {
+            withContext(Dispatchers.Default) {
+                runCatching { LanRemoteSetupServer.encodeQrMatrix(portalState.portalUrl, 37) }.getOrNull()
+            }
         } else {
             null
         }
@@ -300,8 +333,8 @@ fun QrRemoteSetupDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
-            .fillMaxWidth(0.90f)
-            .widthIn(max = 580.dp),
+            .widthIn(max = 580.dp)
+            .fillMaxWidth(0.90f),
         containerColor = colors.glassSurfaceElevated,
         titleContentColor = Color.White,
         textContentColor = Color.White,
@@ -378,6 +411,11 @@ fun QrRemoteSetupDialog(
                             .verticalScroll(rememberScrollState())
                     ) {
                         QrCodeBox(qrMatrix = qrMatrix, sizeDp = 190)
+                        Text(
+                            text = "Scan on the same Wi-Fi for remote control, playlists & backups.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted
+                        )
                         if (portalState.portalUrl.isNotBlank()) {
                             Text(
                                 text = portalState.portalUrl,
@@ -417,11 +455,19 @@ fun QrRemoteSetupDialog(
         },
         confirmButton = {
             VortixTvButton(
-                label = "Done",
+                label = "Keep Running & Close",
                 primary = true,
                 compact = true,
                 onClick = onDismiss,
                 modifier = Modifier.testTag("qr_setup_done_button")
+            )
+        },
+        dismissButton = {
+            VortixTvButton(
+                label = "Stop Server",
+                compact = true,
+                onClick = onStopServer,
+                modifier = Modifier.testTag("qr_setup_stop_button")
             )
         }
     )
@@ -429,7 +475,24 @@ fun QrRemoteSetupDialog(
 
 @Composable
 internal fun QrCodeBox(qrMatrix: Array<BooleanArray>?, sizeDp: Int) {
-    if (qrMatrix == null) return
+    val colors = LocalVortixColors.current
+    if (qrMatrix == null) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.canvasBackground.copy(alpha = 0.72f))
+                .border(1.dp, colors.glassBorder, RoundedCornerShape(14.dp))
+        ) {
+            CircularProgressIndicator(
+                color = colors.accentGlow,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        return
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier

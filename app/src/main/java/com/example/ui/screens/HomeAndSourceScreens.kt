@@ -6,10 +6,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
@@ -49,7 +52,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,6 +83,7 @@ import com.example.data.model.StbModel
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.SyncProgress
 import com.example.data.model.UserProfileEntity
+import com.example.data.remote.ChannelLogoResolver
 import com.example.ui.components.VortixChannelLogoBox
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
@@ -90,6 +94,7 @@ import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
 import com.example.ui.components.formatRatingBadge
 import com.example.ui.theme.CatchUpSky
+import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.VortixMonoStyle
@@ -100,6 +105,7 @@ fun HomeScreen(
     providers: List<ProviderEntity>,
     activeProfile: UserProfileEntity,
     continueWatching: List<StreamItemEntity>,
+    watchlist: List<StreamItemEntity> = emptyList(),
     favorites: List<StreamItemEntity>,
     drmChannels: List<StreamItemEntity>,
     liveChannels: List<StreamItemEntity>,
@@ -120,8 +126,8 @@ fun HomeScreen(
     val colors = LocalVortixColors.current
     val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.img_cinema_hero_1798483784778) else null
     val shelfPad = if (isWideLayout) 24.dp else 16.dp
-    // Sized so the entire first content shelf (cards + titles) sits visible above the fold on 1080p TV (540dp)
-    val heroHeight = if (isWideLayout) 272.dp else 264.dp
+    // Sized cleanly with non-overlapping SpaceBetween Column so Hero Spotlight never collides with the top VORTIX header
+    val heroHeight = if (isWideLayout) 300.dp else 310.dp
 
     val featured = remember(continueWatching, vodItems, seriesItems, liveChannels) {
         continueWatching.firstOrNull()
@@ -136,11 +142,11 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         // Full-Bleed Netflix-Style Cinema Hero
-        item {
+        item(key = "home_hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(heroHeight)
+                    .heightIn(min = heroHeight)
             ) {
                 // Never stretch a low-res Live TV channel logo across the 1920px hero backdrop
                 val heroArtwork: Any = when {
@@ -156,13 +162,13 @@ fun HomeScreen(
                     placeholder = previewPainter,
                     error = painterResource(R.drawable.img_cinema_hero_1798483784778),
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.matchParentSize()
                 )
 
                 // Top + Left + Bottom Obsidian Vignettes
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .background(
                             Brush.horizontalGradient(
                                 colorStops = arrayOf(
@@ -175,7 +181,7 @@ fun HomeScreen(
                 )
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
@@ -188,206 +194,216 @@ fun HomeScreen(
                         )
                 )
 
-                // Compact Top Header overlaid on Hero (no duplicate nav links on TV since sidebar handles navigation)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Column(
+                    verticalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = shelfPad, vertical = 12.dp)
+                        .heightIn(min = heroHeight)
                 ) {
+                    // Compact Top Header overlaid on Hero (no duplicate nav links on TV since sidebar handles navigation)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = shelfPad, vertical = 12.dp)
                     ) {
-                        Text(
-                            text = "VORTIX",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 2.6.sp
-                            ),
-                            color = Color.White.copy(alpha = 0.92f)
-                        )
-                        if (isWideLayout && providers.isNotEmpty()) {
-                            val totalLive = maxOf(totalLiveCount, liveChannels.size)
-                            val totalVod = maxOf(totalVodCount, vodItems.size) + maxOf(totalSeriesCount, seriesItems.size)
-                            val summary = buildString {
-                                if (totalLive > 0) append("$totalLive Live")
-                                if (totalVod > 0) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append("$totalVod Cinema")
-                                }
-                            }
-                            if (summary.isNotEmpty()) {
-                                VortixStatusBadge(summary, colors.accentGlow)
-                            }
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (activeProfile.isKidsMode) {
-                            VortixStatusBadge("KIDS", CatchUpSky)
-                        }
-                        var isProfileFocused by remember { mutableStateOf(false) }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = if (isProfileFocused) 2.5.dp else 1.dp,
-                                    color = if (isProfileFocused) Color.White else Color.White.copy(alpha = 0.2f),
-                                    shape = CircleShape
-                                )
-                                .onFocusChanged { isProfileFocused = it.isFocused }
-                                .clickable(onClick = onOpenProfileSwitcher)
-                                .testTag("home_profile_button")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(activeProfile.avatarColorHex))
-                            ) {
-                                Text(
-                                    text = activeProfile.name.take(1).uppercase(),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
-                                )
-                            }
-                        }
-                        VortixTvButton(
-                            label = if (isWideLayout) "Add Source" else "Add",
-                            leadingIcon = Icons.Default.Add,
-                            compact = true,
-                            onClick = onAddSource,
-                            modifier = Modifier.testTag("home_add_source_button")
-                        )
-                    }
-                }
-
-                // Hero Foreground Spotlight
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth(if (isWideLayout) 0.64f else 0.94f)
-                        .padding(horizontal = shelfPad, vertical = 14.dp)
-                ) {
-                    if (featured != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (featured.contentType == ContentType.LIVE) {
-                                VortixLiveDotBadge()
-                            }
-                            VortixDrmBadge(featured.drmScheme)
-                            if (featured.year.isNotBlank()) {
-                                Text(featured.year, style = VortixMonoStyle, color = Color.White.copy(alpha = 0.85f))
-                            }
-                            val formattedHeroRating = formatRatingBadge(featured.rating)
-                            if (formattedHeroRating.isNotEmpty()) {
-                                Text("★ $formattedHeroRating", style = VortixMonoStyle, color = RatingGold)
-                            }
-                            if (featured.categoryName.isNotBlank()) {
-                                Text(
-                                    text = featured.categoryName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            if (featured.contentType == ContentType.LIVE && featured.logoUrl.isNotBlank()) {
-                                VortixChannelLogoBox(
-                                    logoUrl = featured.logoUrl,
-                                    title = featured.title,
-                                    fallbackIcon = Icons.Default.LiveTv,
+                            Text(
+                                text = "VORTIX",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 2.6.sp
+                                ),
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
+                            if (isWideLayout && providers.isNotEmpty()) {
+                                val totalLive = maxOf(totalLiveCount, liveChannels.size)
+                                val totalVod = maxOf(totalVodCount, vodItems.size) + maxOf(totalSeriesCount, seriesItems.size)
+                                val summary = buildString {
+                                    if (totalLive > 0) append("$totalLive Live")
+                                    if (totalVod > 0) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("$totalVod Cinema")
+                                    }
+                                }
+                                if (summary.isNotEmpty()) {
+                                    VortixStatusBadge(summary, colors.accentGlow)
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (activeProfile.isKidsMode) {
+                                VortixStatusBadge("KIDS", CatchUpSky)
+                            }
+                            var isProfileFocused by remember { mutableStateOf(false) }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        width = if (isProfileFocused) 2.5.dp else 1.dp,
+                                        color = if (isProfileFocused) Color.White else Color.White.copy(alpha = 0.2f),
+                                        shape = CircleShape
+                                    )
+                                    .onFocusChanged { isProfileFocused = it.isFocused }
+                                    .clickable(onClick = onOpenProfileSwitcher)
+                                    .testTag("home_profile_button")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(width = 62.dp, height = 40.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(activeProfile.avatarColorHex))
+                                ) {
+                                    Text(
+                                        text = activeProfile.name.take(1).uppercase(),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                            VortixTvButton(
+                                label = if (isWideLayout) "Add Source" else "Add",
+                                leadingIcon = Icons.Default.Add,
+                                compact = true,
+                                onClick = onAddSource,
+                                modifier = Modifier.testTag("home_add_source_button")
+                            )
+                        }
+                    }
+
+                    // Hero Foreground Spotlight
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth(if (isWideLayout) 0.64f else 0.94f)
+                            .padding(start = shelfPad, end = shelfPad, top = 8.dp, bottom = 14.dp)
+                    ) {
+                        if (featured != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (featured.contentType == ContentType.LIVE) {
+                                    VortixLiveDotBadge()
+                                }
+                                VortixDrmBadge(featured.drmScheme)
+                                if (featured.year.isNotBlank()) {
+                                    Text(featured.year, style = VortixMonoStyle, color = Color.White.copy(alpha = 0.85f))
+                                }
+                                val formattedHeroRating = formatRatingBadge(featured.rating)
+                                if (formattedHeroRating.isNotEmpty()) {
+                                    Text("★ $formattedHeroRating", style = VortixMonoStyle, color = RatingGold)
+                                }
+                                if (featured.categoryName.isNotBlank()) {
+                                    Text(
+                                        text = featured.categoryName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                val resolvedFeaturedLogo = remember(featured.id, featured.customLogoUrl, featured.logoUrl) {
+                                    ChannelLogoResolver.resolveLogoUrl(featured)
+                                }
+                                if (featured.contentType == ContentType.LIVE && resolvedFeaturedLogo.isNotBlank()) {
+                                    VortixChannelLogoBox(
+                                        logoUrl = resolvedFeaturedLogo,
+                                        title = featured.title,
+                                        fallbackIcon = Icons.Default.LiveTv,
+                                        compact = true,
+                                        modifier = Modifier
+                                            .size(width = 62.dp, height = 40.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                }
+                                Text(
+                                    text = featured.title,
+                                    style = MaterialTheme.typography.headlineLarge.copy(
+                                        fontSize = if (isWideLayout) 30.sp else 26.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+
+                            if (featured.plot.isNotBlank()) {
+                                Text(
+                                    text = featured.plot,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                VortixTvButton(
+                                    label = "Play",
+                                    leadingIcon = Icons.Default.PlayArrow,
+                                    primary = true,
+                                    onClick = {
+                                        if (featured.contentType == ContentType.SERIES) onOpenCinema(featured)
+                                        else onPlayStream(featured)
+                                    },
+                                    modifier = Modifier.testTag("hero_play_button")
+                                )
+
+                                VortixTvButton(
+                                    label = if (featured.contentType == ContentType.LIVE) "TV Guide" else "Details",
+                                    leadingIcon = if (featured.contentType == ContentType.LIVE) Icons.Default.LiveTv else Icons.Default.Info,
+                                    onClick = {
+                                        if (featured.contentType == ContentType.VOD || featured.contentType == ContentType.SERIES) {
+                                            onOpenCinema(featured)
+                                        } else {
+                                            onNavigate(VortixDestination.LIVE_EPG)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("hero_secondary_button")
+                                )
+                            }
+                        } else if (hasLoadedLibrary) {
+                            // Clean First-Launch Hero (only shown once Room finishes loading with 0 sources)
                             Text(
-                                text = featured.title,
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontSize = if (isWideLayout) 30.sp else 26.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                text = "VortixTV",
+                                style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
                             )
-                        }
-
-                        if (featured.plot.isNotBlank()) {
-                            Text(
-                                text = featured.plot,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.78f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
-                            VortixTvButton(
-                                label = "Play",
-                                leadingIcon = Icons.Default.PlayArrow,
-                                primary = true,
-                                onClick = {
-                                    if (featured.contentType == ContentType.SERIES) onOpenCinema(featured)
-                                    else onPlayStream(featured)
-                                },
-                                modifier = Modifier.testTag("hero_play_button")
-                            )
-
-                            VortixTvButton(
-                                label = if (featured.contentType == ContentType.LIVE) "TV Guide" else "Details",
-                                leadingIcon = if (featured.contentType == ContentType.LIVE) Icons.Default.LiveTv else Icons.Default.Info,
-                                onClick = {
-                                    if (featured.contentType == ContentType.VOD || featured.contentType == ContentType.SERIES) {
-                                        onOpenCinema(featured)
-                                    } else {
-                                        onNavigate(VortixDestination.LIVE_EPG)
-                                    }
-                                },
-                                modifier = Modifier.testTag("hero_secondary_button")
-                            )
-                        }
-                    } else if (hasLoadedLibrary) {
-                        // Clean First-Launch Hero (only shown once Room finishes loading with 0 sources)
-                        Text(
-                            text = "VortixTV",
-                            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(top = 4.dp)
-                        ) {
-                            VortixTvButton(
-                                label = "Add Source",
-                                leadingIcon = Icons.Default.Add,
-                                primary = true,
-                                onClick = onAddSource,
-                                modifier = Modifier.testTag("empty_add_source_button")
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                VortixTvButton(
+                                    label = "Add Source",
+                                    leadingIcon = Icons.Default.Add,
+                                    primary = true,
+                                    onClick = onAddSource,
+                                    modifier = Modifier.testTag("empty_add_source_button")
+                                )
+                            }
                         }
                     }
                 }
@@ -396,12 +412,12 @@ fun HomeScreen(
 
         // Compact Phone Quick-Access Strip for destinations outside the 5 bottom tabs
         if (!isWideLayout) {
-            item {
+            item(key = "home_phone_quick") {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = shelfPad),
+                    contentPadding = PaddingValues(horizontal = shelfPad, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    item {
+                    item(key = "quick_series") {
                         VortixPillChip(
                             label = "Series",
                             selected = false,
@@ -411,7 +427,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("phone_quick_series")
                         )
                     }
-                    item {
+                    item(key = "quick_multiview") {
                         VortixPillChip(
                             label = "Multi-View",
                             selected = false,
@@ -421,7 +437,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("phone_quick_multiview")
                         )
                     }
-                    item {
+                    item(key = "quick_dvr") {
                         VortixPillChip(
                             label = "DVR",
                             selected = false,
@@ -431,7 +447,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("phone_quick_dvr")
                         )
                     }
-                    item {
+                    item(key = "quick_radio") {
                         VortixPillChip(
                             label = "Radio",
                             selected = false,
@@ -447,7 +463,7 @@ fun HomeScreen(
 
         // Sync Progress Indicator (only shown while syncing)
         if (syncProgress.isSyncing) {
-            item {
+            item(key = "home_sync_progress") {
                 VortixGlassPanel(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -472,7 +488,7 @@ fun HomeScreen(
 
         // Continue Watching Row
         if (continueWatching.isNotEmpty()) {
-            item {
+            item(key = "home_continue_watching") {
                 LandscapeShelfSection(
                     title = "Continue Watching",
                     items = continueWatching,
@@ -488,9 +504,28 @@ fun HomeScreen(
             }
         }
 
+        // My List / Watchlist Poster Shelf
+        if (watchlist.isNotEmpty()) {
+            item(key = "home_watchlist") {
+                PosterShelfSection(
+                    title = "My List",
+                    items = watchlist.take(24),
+                    horizontalPad = shelfPad,
+                    onSeeAll = null,
+                    onClickItem = { item ->
+                        if (item.contentType == ContentType.VOD || item.contentType == ContentType.SERIES) {
+                            onOpenCinema(item)
+                        } else {
+                            onPlayStream(item)
+                        }
+                    }
+                )
+            }
+        }
+
         // Live Channels Row
         if (liveChannels.isNotEmpty()) {
-            item {
+            item(key = "home_live") {
                 LandscapeShelfSection(
                     title = "Live TV",
                     items = liveChannels.take(24),
@@ -503,7 +538,7 @@ fun HomeScreen(
 
         // Movies Poster Shelf
         if (vodItems.isNotEmpty()) {
-            item {
+            item(key = "home_movies") {
                 PosterShelfSection(
                     title = "Movies",
                     items = vodItems.take(24),
@@ -516,7 +551,7 @@ fun HomeScreen(
 
         // Series Poster Shelf
         if (seriesItems.isNotEmpty()) {
-            item {
+            item(key = "home_series") {
                 PosterShelfSection(
                     title = "Series",
                     items = seriesItems.take(24),
@@ -529,7 +564,7 @@ fun HomeScreen(
 
         // DRM Channels Shelf (if present)
         if (drmChannels.isNotEmpty()) {
-            item {
+            item(key = "home_drm") {
                 LandscapeShelfSection(
                     title = "Protected Channels",
                     items = drmChannels.take(20),
@@ -541,7 +576,7 @@ fun HomeScreen(
 
         // Favorites Shelf
         if (favorites.isNotEmpty()) {
-            item {
+            item(key = "home_favorites") {
                 LandscapeShelfSection(
                     title = "Favorites",
                     items = favorites,
@@ -574,9 +609,11 @@ private fun ShelfHeaderRow(
     ) {
         Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
         if (onSeeAll != null) {
-            TextButton(onClick = onSeeAll) {
-                Text("See All", style = MaterialTheme.typography.labelLarge, color = LocalVortixColors.current.textMuted)
-            }
+            VortixTvButton(
+                label = "See All",
+                compact = true,
+                onClick = onSeeAll
+            )
         }
     }
 }
@@ -612,8 +649,11 @@ private fun LandscapeShelfSection(
                                 .background(colors.canvasBackground)
                         ) {
                             if (item.contentType == ContentType.LIVE || item.contentType == ContentType.RADIO) {
+                                val resolvedLogo = remember(item.id, item.customLogoUrl, item.logoUrl, item.backdropUrl) {
+                                    ChannelLogoResolver.resolveLogoUrl(item).ifBlank { item.backdropUrl }
+                                }
                                 VortixChannelLogoBox(
-                                    logoUrl = item.logoUrl.ifBlank { item.backdropUrl },
+                                    logoUrl = resolvedLogo,
                                     title = item.title,
                                     fallbackIcon = Icons.Default.LiveTv,
                                     modifier = Modifier.fillMaxSize()
@@ -622,6 +662,7 @@ private fun LandscapeShelfSection(
                                 AsyncImage(
                                     model = item.backdropUrl.ifBlank { item.logoUrl },
                                     contentDescription = item.title,
+                                    error = painterResource(R.drawable.img_cinema_hero_1798483784778),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -711,7 +752,7 @@ private fun PosterShelfSection(
     title: String,
     items: List<StreamItemEntity>,
     horizontalPad: androidx.compose.ui.unit.Dp,
-    onSeeAll: () -> Unit,
+    onSeeAll: (() -> Unit)?,
     onClickItem: (StreamItemEntity) -> Unit
 ) {
     val colors = LocalVortixColors.current
@@ -740,6 +781,7 @@ private fun PosterShelfSection(
                                 AsyncImage(
                                     model = item.logoUrl,
                                     contentDescription = item.title,
+                                    error = painterResource(R.drawable.img_cinema_hero_1798483784778),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -763,6 +805,23 @@ private fun PosterShelfSection(
                                     modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
                                 )
                             }
+                            if (item.isWatched) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color.Black.copy(alpha = 0.74f))
+                                        .padding(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Watched",
+                                        tint = DrmEmerald,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                         }
                         Text(
                             text = item.title,
@@ -779,6 +838,7 @@ private fun PosterShelfSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddSourceDialog(
     onDismiss: () -> Unit,
@@ -805,45 +865,60 @@ fun AddSourceDialog(
     var stbModel by remember { mutableStateOf(StbModel.MAG254) }
     var epgUrl by remember { mutableStateOf("") }
     var localUri by remember { mutableStateOf<Uri?>(null) }
+    var filePickerError by remember { mutableStateOf<String?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             localUri = uri
+            filePickerError = null
             if (url.isBlank()) url = uri.toString()
             if (name.isBlank()) name = "Local Playlist"
         }
+    }
+
+    val canSubmit = when (selectedType) {
+        ProviderType.M3U -> url.isNotBlank() || localUri != null
+        ProviderType.XTREAM -> url.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+        ProviderType.STALKER -> url.isNotBlank() && mac.isNotBlank()
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .widthIn(max = 620.dp),
+            .widthIn(max = 620.dp)
+            .fillMaxWidth(0.92f),
         containerColor = LocalVortixColors.current.glassSurfaceElevated,
         titleContentColor = Color.White,
         textContentColor = Color.White,
         title = {
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Add Source", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProviderType.entries.forEach { type ->
-                        VortixPillChip(
-                            label = when (type) {
-                                ProviderType.M3U -> "M3U"
-                                ProviderType.XTREAM -> "Xtream"
-                                ProviderType.STALKER -> "Stalker"
-                            },
-                            selected = selectedType == type,
-                            compact = true,
-                            onClick = { selectedType = type },
-                            modifier = Modifier.testTag("source_type_${type.name}")
-                        )
-                    }
+                Text(
+                    text = "Add Source",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .padding(end = 8.dp)
+                )
+                ProviderType.entries.forEach { type ->
+                    VortixPillChip(
+                        label = when (type) {
+                            ProviderType.M3U -> "M3U"
+                            ProviderType.XTREAM -> "Xtream"
+                            ProviderType.STALKER -> "Stalker"
+                        },
+                        selected = selectedType == type,
+                        compact = true,
+                        onClick = { selectedType = type },
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .testTag("source_type_${type.name}")
+                    )
                 }
             }
         },
@@ -910,25 +985,43 @@ fun AddSourceDialog(
 
                 when (selectedType) {
                     ProviderType.M3U -> {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            OutlinedTextField(
-                                value = epgUrl,
-                                onValueChange = { epgUrl = it },
-                                label = { Text("EPG URL (Optional)") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            VortixTvButton(
-                                label = if (localUri != null) "File Picked" else "Local File",
-                                leadingIcon = Icons.Default.FolderOpen,
-                                compact = true,
-                                onClick = { filePicker.launch(arrayOf("*/*")) },
-                                modifier = Modifier.testTag("pick_local_m3u_button")
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedTextField(
+                                    value = epgUrl,
+                                    onValueChange = { epgUrl = it },
+                                    label = { Text("EPG URL (Optional)") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                VortixTvButton(
+                                    label = if (localUri != null) "File Picked" else "Local File",
+                                    leadingIcon = Icons.Default.FolderOpen,
+                                    compact = true,
+                                    onClick = {
+                                        filePickerError = null
+                                        runCatching { filePicker.launch(arrayOf("*/*")) }
+                                            .onFailure {
+                                                filePickerError = "No file picker available on this device. Use Phone QR Setup or enter a URL."
+                                            }
+                                    },
+                                    modifier = Modifier.testTag("pick_local_m3u_button")
+                                )
+                            }
+                            if (filePickerError != null) {
+                                Text(
+                                    text = filePickerError!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFFF5252)
+                                )
+                            }
                         }
                     }
 
@@ -949,15 +1042,15 @@ fun AddSourceDialog(
                                 onValueChange = { password = it },
                                 label = { Text("Password") },
                                 singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.weight(1f).testTag("xtream_pass_input")
                             )
                         }
                     }
 
                     ProviderType.STALKER -> {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             OutlinedTextField(
@@ -965,9 +1058,12 @@ fun AddSourceDialog(
                                 onValueChange = { mac = it },
                                 label = { Text("MAC Address") },
                                 singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("stalker_mac_input")
+                                modifier = Modifier.fillMaxWidth().testTag("stalker_mac_input")
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 StbModel.entries.forEach { model ->
                                     VortixPillChip(
                                         label = model.label,
@@ -987,7 +1083,7 @@ fun AddSourceDialog(
                 label = "Connect",
                 primary = true,
                 compact = true,
-                enabled = url.isNotBlank() || localUri != null,
+                enabled = canSubmit,
                 onClick = {
                     onSubmit(name, selectedType, url, username, password, mac, stbModel, epgUrl, localUri)
                 },

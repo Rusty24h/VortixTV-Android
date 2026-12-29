@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,20 +27,23 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +84,8 @@ fun MultiViewScreen(
     availableChannels: List<StreamItemEntity>,
     okHttpClient: OkHttpClient,
     resolvePlayableUrl: suspend (StreamItemEntity) -> String,
+    effectiveUserAgentFor: (StreamItemEntity) -> String = { com.example.data.model.UserAgentPreset.VORTIX.headerValue },
+    preferHardwareDecoding: Boolean = true,
     onSetLayoutCount: (Int) -> Unit,
     onAssignSlot: (Int, StreamItemEntity?) -> Unit,
     onFocusSlot: (Int) -> Unit,
@@ -89,6 +93,39 @@ fun MultiViewScreen(
 ) {
     val colors = LocalVortixColors.current
     var pickerSlotIndex by remember { mutableIntStateOf(-1) }
+
+    val currentSlots by rememberUpdatedState(slots)
+    val currentActiveSlot by rememberUpdatedState(activeSlotIndex)
+    val currentOkHttp by rememberUpdatedState(okHttpClient)
+    val currentResolveUrl by rememberUpdatedState(resolvePlayableUrl)
+    val currentEffectiveUa by rememberUpdatedState(effectiveUserAgentFor)
+    val currentPreferHw by rememberUpdatedState(preferHardwareDecoding)
+    val currentOnFocusSlot by rememberUpdatedState(onFocusSlot)
+    val currentOnAssignSlot by rememberUpdatedState(onAssignSlot)
+    val currentOnExpandFullscreen by rememberUpdatedState(onExpandFullscreen)
+
+    // Keep each slot's ExoPlayer alive across 2 / 3 / 4 tile layout switches
+    val slotTiles = remember {
+        List(4) { idx ->
+            movableContentOf { tileModifier: Modifier ->
+                val ch = currentSlots.getOrNull(idx)
+                MultiViewTile(
+                    slotIndex = idx,
+                    channel = ch,
+                    isAudioActive = currentActiveSlot == idx,
+                    okHttpClient = currentOkHttp,
+                    resolvePlayableUrl = { currentResolveUrl(it) },
+                    effectiveUserAgentFor = { currentEffectiveUa(it) },
+                    preferHardwareDecoding = currentPreferHw,
+                    onFocus = { currentOnFocusSlot(idx) },
+                    onPickChannel = { pickerSlotIndex = idx },
+                    onClear = { currentOnAssignSlot(idx, null) },
+                    onExpand = { ch?.let(currentOnExpandFullscreen) },
+                    modifier = tileModifier
+                )
+            }
+        }
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -121,81 +158,26 @@ fun MultiViewScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (layoutCount) {
                 2 -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                    MultiViewTile(
-                        slotIndex = 0,
-                        channel = slots.getOrNull(0),
-                        isAudioActive = activeSlotIndex == 0,
-                        okHttpClient = okHttpClient,
-                        resolvePlayableUrl = resolvePlayableUrl,
-                        onFocus = { onFocusSlot(0) },
-                        onPickChannel = { pickerSlotIndex = 0 },
-                        onClear = { onAssignSlot(0, null) },
-                        onExpand = { slots.getOrNull(0)?.let(onExpandFullscreen) },
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
-                    MultiViewTile(
-                        slotIndex = 1,
-                        channel = slots.getOrNull(1),
-                        isAudioActive = activeSlotIndex == 1,
-                        okHttpClient = okHttpClient,
-                        resolvePlayableUrl = resolvePlayableUrl,
-                        onFocus = { onFocusSlot(1) },
-                        onPickChannel = { pickerSlotIndex = 1 },
-                        onClear = { onAssignSlot(1, null) },
-                        onExpand = { slots.getOrNull(1)?.let(onExpandFullscreen) },
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
+                    slotTiles[0](Modifier.weight(1f).fillMaxHeight())
+                    slotTiles[1](Modifier.weight(1f).fillMaxHeight())
                 }
 
                 3 -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                    MultiViewTile(
-                        slotIndex = 0,
-                        channel = slots.getOrNull(0),
-                        isAudioActive = activeSlotIndex == 0,
-                        okHttpClient = okHttpClient,
-                        resolvePlayableUrl = resolvePlayableUrl,
-                        onFocus = { onFocusSlot(0) },
-                        onPickChannel = { pickerSlotIndex = 0 },
-                        onClear = { onAssignSlot(0, null) },
-                        onExpand = { slots.getOrNull(0)?.let(onExpandFullscreen) },
-                        modifier = Modifier.weight(1.45f).fillMaxHeight()
-                    )
+                    slotTiles[0](Modifier.weight(1.45f).fillMaxHeight())
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        MultiViewTile(
-                            slotIndex = 1,
-                            channel = slots.getOrNull(1),
-                            isAudioActive = activeSlotIndex == 1,
-                            okHttpClient = okHttpClient,
-                            resolvePlayableUrl = resolvePlayableUrl,
-                            onFocus = { onFocusSlot(1) },
-                            onPickChannel = { pickerSlotIndex = 1 },
-                            onClear = { onAssignSlot(1, null) },
-                            onExpand = { slots.getOrNull(1)?.let(onExpandFullscreen) },
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        )
-                        MultiViewTile(
-                            slotIndex = 2,
-                            channel = slots.getOrNull(2),
-                            isAudioActive = activeSlotIndex == 2,
-                            okHttpClient = okHttpClient,
-                            resolvePlayableUrl = resolvePlayableUrl,
-                            onFocus = { onFocusSlot(2) },
-                            onPickChannel = { pickerSlotIndex = 2 },
-                            onClear = { onAssignSlot(2, null) },
-                            onExpand = { slots.getOrNull(2)?.let(onExpandFullscreen) },
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        )
+                        slotTiles[1](Modifier.weight(1f).fillMaxWidth())
+                        slotTiles[2](Modifier.weight(1f).fillMaxWidth())
                     }
                 }
 
                 else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        MultiViewTile(0, slots.getOrNull(0), activeSlotIndex == 0, okHttpClient, resolvePlayableUrl, { onFocusSlot(0) }, { pickerSlotIndex = 0 }, { onAssignSlot(0, null) }, { slots.getOrNull(0)?.let(onExpandFullscreen) }, Modifier.weight(1f).fillMaxHeight())
-                        MultiViewTile(1, slots.getOrNull(1), activeSlotIndex == 1, okHttpClient, resolvePlayableUrl, { onFocusSlot(1) }, { pickerSlotIndex = 1 }, { onAssignSlot(1, null) }, { slots.getOrNull(1)?.let(onExpandFullscreen) }, Modifier.weight(1f).fillMaxHeight())
+                        slotTiles[0](Modifier.weight(1f).fillMaxHeight())
+                        slotTiles[1](Modifier.weight(1f).fillMaxHeight())
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        MultiViewTile(2, slots.getOrNull(2), activeSlotIndex == 2, okHttpClient, resolvePlayableUrl, { onFocusSlot(2) }, { pickerSlotIndex = 2 }, { onAssignSlot(2, null) }, { slots.getOrNull(2)?.let(onExpandFullscreen) }, Modifier.weight(1f).fillMaxHeight())
-                        MultiViewTile(3, slots.getOrNull(3), activeSlotIndex == 3, okHttpClient, resolvePlayableUrl, { onFocusSlot(3) }, { pickerSlotIndex = 3 }, { onAssignSlot(3, null) }, { slots.getOrNull(3)?.let(onExpandFullscreen) }, Modifier.weight(1f).fillMaxHeight())
+                        slotTiles[2](Modifier.weight(1f).fillMaxHeight())
+                        slotTiles[3](Modifier.weight(1f).fillMaxHeight())
                     }
                 }
             }
@@ -203,6 +185,15 @@ fun MultiViewScreen(
     }
 
     if (pickerSlotIndex >= 0) {
+        var pickerSearch by remember(pickerSlotIndex) { mutableStateOf("") }
+        val filteredChannels = remember(availableChannels, pickerSearch) {
+            val q = pickerSearch.trim().lowercase()
+            if (q.isEmpty()) availableChannels
+            else availableChannels.filter {
+                it.title.lowercase().contains(q) || it.categoryName.lowercase().contains(q)
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { pickerSlotIndex = -1 },
             containerColor = colors.glassSurfaceElevated,
@@ -213,32 +204,68 @@ fun MultiViewScreen(
                 if (availableChannels.isEmpty()) {
                     Text("No live channels", color = colors.textMuted)
                 } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.height(340.dp).fillMaxWidth()
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(availableChannels, key = { it.id }) { ch ->
-                            VortixGlassCard(
-                                onClick = {
-                                    onAssignSlot(pickerSlotIndex, ch)
-                                    onFocusSlot(pickerSlotIndex)
-                                    pickerSlotIndex = -1
-                                },
-                                contentPadding = PaddingValues(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                        OutlinedTextField(
+                            value = pickerSearch,
+                            onValueChange = { pickerSearch = it },
+                            placeholder = { Text("Search channels…") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (pickerSearch.isNotEmpty()) {
+                                    VortixTvIconButton(
+                                        icon = Icons.Default.Close,
+                                        contentDescription = "Clear search",
+                                        onClick = { pickerSearch = "" },
+                                        size = 30.dp,
+                                        iconSize = 15.dp
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("multiview_picker_search")
+                        )
+                        if (filteredChannels.isEmpty()) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.height(260.dp).fillMaxWidth()
                             ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(ch.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (ch.categoryName.isNotBlank()) {
-                                            Text(ch.categoryName, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                                Text("No matching channels", color = colors.textMuted)
+                            }
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                modifier = Modifier.height(300.dp).fillMaxWidth()
+                            ) {
+                                items(filteredChannels, key = { it.id }) { ch ->
+                                    VortixGlassCard(
+                                        onClick = {
+                                            onAssignSlot(pickerSlotIndex, ch)
+                                            onFocusSlot(pickerSlotIndex)
+                                            pickerSlotIndex = -1
+                                        },
+                                        contentPadding = PaddingValues(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(ch.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                if (ch.categoryName.isNotBlank()) {
+                                                    Text(ch.categoryName, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            VortixDrmBadge(ch.drmScheme)
                                         }
                                     }
-                                    VortixDrmBadge(ch.drmScheme)
                                 }
                             }
                         }
@@ -260,6 +287,8 @@ private fun MultiViewTile(
     isAudioActive: Boolean,
     okHttpClient: OkHttpClient,
     resolvePlayableUrl: suspend (StreamItemEntity) -> String,
+    effectiveUserAgentFor: (StreamItemEntity) -> String,
+    preferHardwareDecoding: Boolean,
     onFocus: () -> Unit,
     onPickChannel: () -> Unit,
     onClear: () -> Unit,
@@ -283,8 +312,8 @@ private fun MultiViewTile(
             .background(Color(0xFF06080D))
             .border(BorderStroke(if (isAudioActive || isDpadFocused) 2.dp else 1.dp, borderColor), shape)
             .onFocusChanged {
-                isDpadFocused = it.isFocused
-                if (it.isFocused) onFocus()
+                isDpadFocused = it.hasFocus
+                if (it.hasFocus) onFocus()
             }
             .clickable {
                 if (channel == null) onPickChannel() else onFocus()
@@ -303,13 +332,20 @@ private fun MultiViewTile(
             }
         } else {
             var candidateIndex by remember(channel.id) { mutableIntStateOf(0) }
+            var retryNonce by remember(channel.id) { mutableIntStateOf(0) }
+            var playbackError by remember(channel.id) { mutableStateOf<String?>(null) }
             val candidates = remember(channel.id, channel.backupLinksJson) {
                 VortixDrmEngine.extractFailoverCandidates(channel)
             }
 
             // Reuse one ExoPlayer per tile slot instead of tearing down hardware codecs on every channel swap
-            val player = remember(slotIndex) {
-                VortixPlayerFactory.createPlayer(context, BufferProfile.LOW_LATENCY, preferHardwareDecoding = true)
+            val player = remember(slotIndex, preferHardwareDecoding) {
+                VortixPlayerFactory.createPlayer(
+                    context = context,
+                    bufferProfile = BufferProfile.LOW_LATENCY,
+                    preferHardwareDecoding = preferHardwareDecoding,
+                    handleAudioFocus = false
+                )
             }
             val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -331,9 +367,17 @@ private fun MultiViewTile(
 
             DisposableEffect(player, channel.id, candidates.size) {
                 val listener = object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) {
+                            playbackError = null
+                        }
+                    }
+
                     override fun onPlayerError(error: PlaybackException) {
                         if (candidateIndex + 1 < candidates.size) {
                             candidateIndex += 1
+                        } else {
+                            playbackError = error.errorCodeName.ifBlank { "Stream failed" }
                         }
                     }
                 }
@@ -343,17 +387,25 @@ private fun MultiViewTile(
                 }
             }
 
-            LaunchedEffect(channel.id, candidateIndex) {
+            LaunchedEffect(player, channel.id, candidateIndex, retryNonce) {
+                playbackError = null
                 val activeCandidate = candidates.getOrNull(candidateIndex) ?: channel
                 val resolved = if (candidateIndex == 0) {
                     runCatching { resolvePlayableUrl(activeCandidate) }.getOrDefault(activeCandidate.streamUrl)
                 } else {
                     activeCandidate.streamUrl
                 }
-                VortixPlayerFactory.prepareStream(player, context, okHttpClient, activeCandidate, resolved)
+                VortixPlayerFactory.prepareStream(
+                    player = player,
+                    context = context,
+                    okHttpClient = okHttpClient,
+                    stream = activeCandidate,
+                    resolvedUrl = resolved,
+                    defaultUserAgent = effectiveUserAgentFor(activeCandidate)
+                )
             }
 
-            LaunchedEffect(isAudioActive) {
+            LaunchedEffect(player, isAudioActive) {
                 player.volume = if (isAudioActive) 1f else 0f
             }
 
@@ -366,8 +418,39 @@ private fun MultiViewTile(
                     }
                 },
                 update = { it.player = player },
+                onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize()
             )
+
+            if (playbackError != null) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.80f))
+                        .border(1.dp, Color(0xFFFF5252).copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = "Playback error",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFFF5252)
+                    )
+                    VortixTvButton(
+                        label = "Retry",
+                        leadingIcon = Icons.Default.Refresh,
+                        compact = true,
+                        primary = true,
+                        onClick = {
+                            playbackError = null
+                            candidateIndex = 0
+                            retryNonce += 1
+                        }
+                    )
+                }
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

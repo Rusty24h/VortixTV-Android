@@ -136,7 +136,7 @@ class OnlineSubtitleClient(
                 }
             }
             val safeName = result.title
-                .replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+                .replace(SAFE_FILENAME_RE, "_")
                 .take(48)
                 .ifBlank { "subtitle_${System.currentTimeMillis()}" }
             val destFile = File(subDir, "${safeName}_${result.languageCode}.$ext")
@@ -163,15 +163,95 @@ class OnlineSubtitleClient(
     }
 
     companion object {
+        private val YEAR_BRACKET_RE = Regex("""[\[(]\s*(?:19|20)\d{2}\s*[\])]""")
+        private val BRACKETED_TAG_RE = Regex(
+            """[\[(]\s*(?:4K|UHD|FHD|HD|SD|1080p|720p|2160p|HEVC|H\.?265|H\.?264|WEB-?DL|BluRay|HDR|Multi|Sub)\s*[\])]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val RELEASE_TOKEN_RE = Regex(
+            """\b(?:S\d{1,2}E\d{1,2}|4K|UHD|FHD|1080p|720p|2160p|HEVC|WEB-?DL|BluRay|HDR10)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val LANG_PREFIX_RE = Regex("""^\s*(?:[A-Z]{2,3}\s*[:|\-]\s*)""")
+        private val MULTI_SPACE_RE = Regex("""\s+""")
+        private val SAFE_FILENAME_RE = Regex("""[^A-Za-z0-9._-]""")
+        private val CUE_TIMING_RE = Regex(
+            """^([\uFEFF \t]*)((?:\d{1,3}:)?\d{2}:\d{2}[.,]\d{3})(\s*-->\s*)((?:\d{1,3}:)?\d{2}:\d{2}[.,]\d{3})""",
+            RegexOption.MULTILINE
+        )
+
         fun cleanMediaTitleForSearch(raw: String): String {
             return raw
                 .substringBefore(" • ")
-                .replace(Regex("""[\[(]\s*(?:19|20)\d{2}\s*[\])]"""), " ")
-                .replace(Regex("""[\[(]\s*(?:4K|UHD|FHD|HD|SD|1080p|720p|2160p|HEVC|H\.?265|H\.?264|WEB-?DL|BluRay|HDR|Multi|Sub)\s*[\])]""", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("""\b(?:S\d{1,2}E\d{1,2}|4K|UHD|FHD|1080p|720p|2160p|HEVC|WEB-?DL|BluRay|HDR10)\b""", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("""^\s*(?:[A-Z]{2,3}\s*[:|\-]\s*)"""), "")
-                .replace(Regex("""\s+"""), " ")
+                .replace(YEAR_BRACKET_RE, " ")
+                .replace(BRACKETED_TAG_RE, " ")
+                .replace(RELEASE_TOKEN_RE, " ")
+                .replace(LANG_PREFIX_RE, "")
+                .replace(MULTI_SPACE_RE, " ")
                 .trim()
+        }
+
+        fun shiftSubtitleTimestamps(content: String, offsetMs: Long): String {
+            if (offsetMs == 0L || content.isEmpty()) return content
+            return CUE_TIMING_RE.replace(content) { match ->
+                val indent = match.groupValues[1]
+                val start = shiftSingleTimestamp(match.groupValues[2], offsetMs)
+                val arrow = match.groupValues[3]
+                val end = shiftSingleTimestamp(match.groupValues[4], offsetMs)
+                "$indent$start$arrow$end"
+            }
+        }
+
+        private fun shiftSingleTimestamp(raw: String, offsetMs: Long): String {
+            val sepIdx = raw.lastIndexOf(',').let { if (it >= 0) it else raw.lastIndexOf('.') }
+            if (sepIdx < 0 || sepIdx + 4 > raw.length) return raw
+            val sepChar = raw[sepIdx]
+            val ms = raw.substring(sepIdx + 1).toLongOrNull() ?: return raw
+            val timePart = raw.substring(0, sepIdx)
+            val firstColon = timePart.indexOf(':')
+            if (firstColon < 0) return raw
+            val secondColon = timePart.indexOf(':', firstColon + 1)
+
+            val hasHours: Boolean
+            val hours: Long
+            val minutes: Long
+            val seconds: Long
+            if (secondColon >= 0) {
+                hasHours = true
+                hours = timePart.substring(0, firstColon).toLongOrNull() ?: return raw
+                minutes = timePart.substring(firstColon + 1, secondColon).toLongOrNull() ?: return raw
+                seconds = timePart.substring(secondColon + 1).toLongOrNull() ?: return raw
+            } else {
+                hasHours = false
+                hours = 0L
+                minutes = timePart.substring(0, firstColon).toLongOrNull() ?: return raw
+                seconds = timePart.substring(firstColon + 1).toLongOrNull() ?: return raw
+            }
+
+            val totalMs = ((hours * 3600L + minutes * 60L + seconds) * 1000L + ms + offsetMs).coerceAtLeast(0L)
+            val outHours = totalMs / 3_600_000L
+            val remAfterHours = totalMs % 3_600_000L
+            val outMinutes = remAfterHours / 60_000L
+            val remAfterMinutes = remAfterHours % 60_000L
+            val outSeconds = remAfterMinutes / 1000L
+            val outMillis = remAfterMinutes % 1000L
+
+            return buildString(12) {
+                if (hasHours || outHours > 0L) {
+                    if (outHours < 10L) append('0')
+                    append(outHours)
+                    append(':')
+                }
+                if (outMinutes < 10L) append('0')
+                append(outMinutes)
+                append(':')
+                if (outSeconds < 10L) append('0')
+                append(outSeconds)
+                append(sepChar)
+                if (outMillis < 100L) append('0')
+                if (outMillis < 10L) append('0')
+                append(outMillis)
+            }
         }
 
         fun decodeSubtitleBytes(rawBytes: ByteArray, fallbackCharset: Charset = Charsets.UTF_8): String {

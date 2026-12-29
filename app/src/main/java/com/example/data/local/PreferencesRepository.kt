@@ -68,6 +68,13 @@ class PreferencesRepository(private val context: Context) {
         val AUDIO_SYNC_OFFSET_MS = longPreferencesKey("audio_sync_offset_ms")
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
         val TMDB_ENRICHMENT_ENABLED = booleanPreferencesKey("tmdb_enrichment_enabled")
+        val TIMESHIFT_BUFFER_MINUTES = intPreferencesKey("timeshift_buffer_minutes")
+        val TRAKT_CLIENT_ID = stringPreferencesKey("trakt_client_id")
+        val TRAKT_CLIENT_SECRET = stringPreferencesKey("trakt_client_secret")
+        val TRAKT_ACCESS_TOKEN = stringPreferencesKey("trakt_access_token")
+        val TRAKT_REFRESH_TOKEN = stringPreferencesKey("trakt_refresh_token")
+        val TRAKT_USERNAME = stringPreferencesKey("trakt_username")
+        val TRAKT_AUTO_SCROBBLE = booleanPreferencesKey("trakt_auto_scrobble")
     }
 
     val settingsFlow: Flow<VortixSettings> = context.vortixDataStore.data.map { prefs ->
@@ -119,7 +126,14 @@ class PreferencesRepository(private val context: Context) {
             autoRotatePlayerLandscape = prefs[Keys.AUTO_ROTATE_LANDSCAPE] ?: true,
             audioSyncOffsetMs = prefs[Keys.AUDIO_SYNC_OFFSET_MS] ?: 0L,
             tmdbApiKey = prefs[Keys.TMDB_API_KEY] ?: "",
-            tmdbEnrichmentEnabled = prefs[Keys.TMDB_ENRICHMENT_ENABLED] ?: true
+            tmdbEnrichmentEnabled = prefs[Keys.TMDB_ENRICHMENT_ENABLED] ?: true,
+            timeshiftBufferMinutes = prefs[Keys.TIMESHIFT_BUFFER_MINUTES] ?: 15,
+            traktClientId = prefs[Keys.TRAKT_CLIENT_ID] ?: "",
+            traktClientSecret = prefs[Keys.TRAKT_CLIENT_SECRET] ?: "",
+            traktAccessToken = prefs[Keys.TRAKT_ACCESS_TOKEN] ?: "",
+            traktRefreshToken = prefs[Keys.TRAKT_REFRESH_TOKEN] ?: "",
+            traktUsername = prefs[Keys.TRAKT_USERNAME] ?: "",
+            traktAutoScrobble = prefs[Keys.TRAKT_AUTO_SCROBBLE] ?: true
         )
     }
 
@@ -173,6 +187,13 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.AUDIO_SYNC_OFFSET_MS] = settings.audioSyncOffsetMs
             prefs[Keys.TMDB_API_KEY] = settings.tmdbApiKey
             prefs[Keys.TMDB_ENRICHMENT_ENABLED] = settings.tmdbEnrichmentEnabled
+            prefs[Keys.TIMESHIFT_BUFFER_MINUTES] = settings.timeshiftBufferMinutes
+            prefs[Keys.TRAKT_CLIENT_ID] = settings.traktClientId
+            prefs[Keys.TRAKT_CLIENT_SECRET] = settings.traktClientSecret
+            prefs[Keys.TRAKT_ACCESS_TOKEN] = settings.traktAccessToken
+            prefs[Keys.TRAKT_REFRESH_TOKEN] = settings.traktRefreshToken
+            prefs[Keys.TRAKT_USERNAME] = settings.traktUsername
+            prefs[Keys.TRAKT_AUTO_SCROBBLE] = settings.traktAutoScrobble
         }
     }
 }

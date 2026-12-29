@@ -240,8 +240,17 @@ interface StreamDao {
     @Query("SELECT * FROM stream_items WHERE isFavorite = 1 AND isHidden = 0 ORDER BY favoriteSortOrder ASC, contentType ASC, title ASC LIMIT 200")
     fun observeFavorites(): Flow<List<StreamItemEntity>>
 
-    @Query("SELECT * FROM stream_items WHERE lastWatchedAt > 0 AND isHidden = 0 ORDER BY lastWatchedAt DESC LIMIT 30")
+    @Query("SELECT * FROM stream_items WHERE lastWatchedAt > 0 AND isHidden = 0 AND isWatched = 0 ORDER BY lastWatchedAt DESC LIMIT 30")
     fun observeContinueWatching(): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT * FROM stream_items WHERE isInWatchlist = 1 AND isHidden = 0 ORDER BY id DESC LIMIT 200")
+    fun observeWatchlist(): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT * FROM stream_items WHERE isInWatchlist = 1")
+    suspend fun getWatchlistItems(): List<StreamItemEntity>
+
+    @Query("SELECT * FROM stream_items WHERE isWatched = 1 AND contentType IN ('VOD', 'SERIES')")
+    suspend fun getWatchedCinemaItems(): List<StreamItemEntity>
 
     @Query("SELECT * FROM stream_items WHERE contentType = 'LIVE' AND isHidden = 0 AND drmScheme != 'NONE' ORDER BY sortOrder ASC LIMIT 100")
     fun observeDrmChannels(): Flow<List<StreamItemEntity>>
@@ -266,6 +275,12 @@ interface StreamDao {
 
     @Query("SELECT * FROM stream_items WHERE isFavorite = 1")
     suspend fun getFavorites(): List<StreamItemEntity>
+
+    @Query("SELECT * FROM stream_items WHERE title = :title AND streamUrl = :streamUrl")
+    suspend fun findByTitleAndUrl(title: String, streamUrl: String): List<StreamItemEntity>
+
+    @Query("SELECT * FROM stream_items WHERE externalId = :externalId AND contentType = :contentType")
+    suspend fun findByExternalIdAndType(externalId: String, contentType: ContentType): List<StreamItemEntity>
 
     @Query(
         "SELECT * FROM stream_items WHERE isHidden = 0 AND " +
@@ -292,6 +307,15 @@ interface StreamDao {
 
     @Query("UPDATE stream_items SET isHidden = 0")
     suspend fun unhideAll()
+
+    @Query("UPDATE stream_items SET isInWatchlist = :inWatchlist WHERE id = :id")
+    suspend fun setInWatchlist(id: Long, inWatchlist: Boolean)
+
+    @Query("UPDATE stream_items SET isWatched = :watched, resumePositionMs = CASE WHEN :watched = 1 THEN 0 ELSE resumePositionMs END WHERE id = :id")
+    suspend fun setWatched(id: Long, watched: Boolean)
+
+    @Query("UPDATE stream_items SET customLogoUrl = :logoUrl WHERE id = :id")
+    suspend fun setCustomLogoUrl(id: Long, logoUrl: String)
 
     @Query("UPDATE stream_items SET customEpgChannelId = :epgId WHERE id = :id")
     suspend fun setCustomEpgChannelId(id: Long, epgId: String)
@@ -342,6 +366,9 @@ interface EpisodeDao {
 
     @Query("UPDATE episodes SET resumePositionMs = :positionMs, isCompleted = :completed WHERE id = :id")
     suspend fun updateProgress(id: Long, positionMs: Long, completed: Boolean)
+
+    @Query("UPDATE episodes SET isCompleted = :completed WHERE id = :id")
+    suspend fun setCompleted(id: Long, completed: Boolean)
 
     @Query("DELETE FROM episodes WHERE providerId = :providerId AND seriesExternalId = :seriesExternalId")
     suspend fun deleteForSeries(providerId: Long, seriesExternalId: String)
@@ -453,7 +480,7 @@ interface ScheduledDvrDao {
         DvrRecordingEntity::class,
         ScheduledDvrEntity::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(VortixTypeConverters::class)
@@ -509,6 +536,72 @@ abstract class VortixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN isInWatchlist INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN isWatched INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN customLogoUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN traktId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_categories_contentType_isHidden_isPinned_sortOrder` " +
+                        "ON `categories` (`contentType`, `isHidden`, `isPinned`, `sortOrder`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_isInWatchlist` " +
+                        "ON `stream_items` (`isInWatchlist`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_isWatched` " +
+                        "ON `stream_items` (`isWatched`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_isHidden` " +
+                        "ON `stream_items` (`isHidden`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_customGroupName` " +
+                        "ON `stream_items` (`customGroupName`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_isFavorite_isHidden` " +
+                        "ON `stream_items` (`isFavorite`, `isHidden`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_isHidden_isWatched_lastWatchedAt` " +
+                        "ON `stream_items` (`isHidden`, `isWatched`, `lastWatchedAt`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_contentType_channelNumber` " +
+                        "ON `stream_items` (`contentType`, `channelNumber`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_contentType_isHidden_providerId_sortOrder` " +
+                        "ON `stream_items` (`contentType`, `isHidden`, `providerId`, `sortOrder`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_stream_items_contentType_isHidden_categoryExternalId_sortOrder` " +
+                        "ON `stream_items` (`contentType`, `isHidden`, `categoryExternalId`, `sortOrder`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_epg_programs_providerId` " +
+                        "ON `epg_programs` (`providerId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_epg_programs_startTimeMs_endTimeMs` " +
+                        "ON `epg_programs` (`startTimeMs`, `endTimeMs`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_epg_programs_hasArchive_endTimeMs` " +
+                        "ON `epg_programs` (`hasArchive`, `endTimeMs`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): VortixDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -516,7 +609,7 @@ abstract class VortixDatabase : RoomDatabase() {
                     VortixDatabase::class.java,
                     "vortix_tv.db"
                 ).setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2, 3, 4, 5)
                     .build()
                     .also { INSTANCE = it }

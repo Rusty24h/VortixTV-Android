@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +64,7 @@ class LanRemoteSetupServer(
     private val onRestoreBackupJson: (String) -> Pair<Boolean, String> = { false to "Restore unavailable" }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
 
@@ -75,37 +77,51 @@ class LanRemoteSetupServer(
         acceptJob = scope.launch {
             runCatching {
                 val socket = runCatching { ServerSocket(preferredPort) }.getOrElse { ServerSocket(0) }
+                if (!isActive) {
+                    runCatching { socket.close() }
+                    return@runCatching
+                }
                 serverSocket = socket
-                val ip = detectLocalIpv4Address() ?: "127.0.0.1"
-                val url = "http://$ip:${socket.localPort}/"
-                _state.value = LanPortalState(
-                    isRunning = true,
-                    portalUrl = url,
-                    sessionPin = pin,
-                    statusText = "Ready — scan QR for Setup, Remote & Backup"
-                )
+                socket.use { activeSocket ->
+                    val ip = detectLocalIpv4Address() ?: "127.0.0.1"
+                    val url = "http://$ip:${activeSocket.localPort}/"
+                    _state.value = LanPortalState(
+                        isRunning = true,
+                        portalUrl = url,
+                        sessionPin = pin,
+                        statusText = "Ready — scan QR for Setup, Remote & Backup"
+                    )
 
-                while (isActive && !socket.isClosed) {
-                    val client = runCatching { socket.accept() }.getOrNull() ?: break
-                    launch {
-                        handleClient(client, pin)
+                    while (isActive && !activeSocket.isClosed) {
+                        val client = runCatching { activeSocket.accept() }.getOrNull() ?: break
+                        launch {
+                            handleClient(client, pin)
+                        }
                     }
                 }
             }.onFailure { err ->
-                _state.value = LanPortalState(
-                    isRunning = false,
-                    statusText = "Portal error: ${err.message}"
-                )
+                if (isActive) {
+                    _state.value = LanPortalState(
+                        isRunning = false,
+                        statusText = "Portal error: ${err.message}"
+                    )
+                }
             }
         }
     }
 
     fun stop() {
+        val socketToClose = serverSocket
+        serverSocket = null
+        runCatching { socketToClose?.close() }
         acceptJob?.cancel()
         acceptJob = null
-        runCatching { serverSocket?.close() }
-        serverSocket = null
         _state.value = LanPortalState(isRunning = false)
+    }
+
+    fun destroy() {
+        stop()
+        scope.cancel()
     }
 
     private fun handleClient(socket: Socket, expectedPin: String) {

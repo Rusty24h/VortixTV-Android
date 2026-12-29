@@ -7,12 +7,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,22 +21,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -48,8 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -84,22 +83,24 @@ fun VortixAtmosphericCanvas(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvasBackground)
-            .drawBehind {
-                if (colors.isLiquidGlass) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(colors.accent.copy(alpha = 0.11f), Color.Transparent),
-                            center = Offset(size.width * 0.12f, size.height * 0.06f),
-                            radius = size.maxDimension * 0.48f
-                        )
+            .drawWithCache {
+                val primaryGlow = if (colors.isLiquidGlass && size.maxDimension > 0f) {
+                    Brush.radialGradient(
+                        colors = listOf(colors.accent.copy(alpha = 0.11f), Color.Transparent),
+                        center = Offset(size.width * 0.12f, size.height * 0.06f),
+                        radius = size.maxDimension * 0.48f
                     )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(colors.accentGlow.copy(alpha = 0.06f), Color.Transparent),
-                            center = Offset(size.width * 0.92f, size.height * 0.88f),
-                            radius = size.maxDimension * 0.42f
-                        )
+                } else null
+                val secondaryGlow = if (colors.isLiquidGlass && size.maxDimension > 0f) {
+                    Brush.radialGradient(
+                        colors = listOf(colors.accentGlow.copy(alpha = 0.06f), Color.Transparent),
+                        center = Offset(size.width * 0.92f, size.height * 0.88f),
+                        radius = size.maxDimension * 0.42f
                     )
+                } else null
+                onDrawBehind {
+                    if (primaryGlow != null) drawCircle(brush = primaryGlow)
+                    if (secondaryGlow != null) drawCircle(brush = secondaryGlow)
                 }
             },
         content = content
@@ -130,12 +131,12 @@ fun VortixGlassCard(
         else -> colors.glassBorder
     }
     val borderWidth: Dp = if (isFocused) 2.dp else if (selected) 1.5.dp else 1.dp
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(
-            if (isFocused || selected) colors.glassSurfaceElevated else colors.glassSurface,
-            colors.glassSurface
+    val topSurface = if (isFocused || selected) colors.glassSurfaceElevated else colors.glassSurface
+    val bgBrush = remember(topSurface, colors.glassSurface) {
+        Brush.verticalGradient(
+            colors = listOf(topSurface, colors.glassSurface)
         )
-    )
+    }
 
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Box(
@@ -244,7 +245,11 @@ fun VortixPillChip(
             Text(
                 text = badgeText,
                 style = VortixMonoStyle,
-                color = if (isFocused) Color.Black.copy(alpha = 0.75f) else colors.textMuted
+                color = when {
+                    isFocused -> Color.Black.copy(alpha = 0.75f)
+                    selected -> Color.White.copy(alpha = 0.90f)
+                    else -> colors.textMuted
+                }
             )
         }
     }
@@ -387,25 +392,27 @@ fun formatRatingBadge(raw: String): String {
     }
 }
 
+private val ChannelLogoBackgroundBrush = Brush.radialGradient(
+    colors = listOf(Color(0xFF232D40), Color(0xFF0E1420))
+)
+
 @Composable
 fun VortixChannelLogoBox(
     logoUrl: String,
     title: String,
     fallbackIcon: ImageVector,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val colors = LocalVortixColors.current
-    BoxWithConstraints(
+    var loadFailed by remember(logoUrl) { mutableStateOf(false) }
+
+    Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.background(
-            Brush.radialGradient(
-                colors = listOf(Color(0xFF232D40), Color(0xFF0E1420))
-            )
-        )
+        modifier = modifier.background(ChannelLogoBackgroundBrush)
     ) {
-        val isCompactTile = maxWidth < 80.dp || maxHeight < 56.dp
-        if (logoUrl.isNotBlank()) {
-            if (isCompactTile) {
+        if (logoUrl.isNotBlank() && !loadFailed) {
+            if (compact) {
                 // Compact tile (Guide row / Search row): generous image area on subtle frosted matte
                 Box(
                     contentAlignment = Alignment.Center,
@@ -420,6 +427,8 @@ fun VortixChannelLogoBox(
                         model = logoUrl,
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
+                        onError = { loadFailed = true },
+                        onSuccess = { loadFailed = false },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -438,6 +447,8 @@ fun VortixChannelLogoBox(
                         model = logoUrl,
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
+                        onError = { loadFailed = true },
+                        onSuccess = { loadFailed = false },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -447,7 +458,7 @@ fun VortixChannelLogoBox(
                 imageVector = fallbackIcon,
                 contentDescription = null,
                 tint = colors.textMuted.copy(alpha = 0.55f),
-                modifier = Modifier.size(if (isCompactTile) 18.dp else 32.dp)
+                modifier = Modifier.size(if (compact) 18.dp else 32.dp)
             )
         }
     }
@@ -502,7 +513,9 @@ fun VortixTvStepperRow(
             value = sliderValue.coerceIn(sliderRange.start, sliderRange.endInclusive),
             onValueChange = onSliderChange,
             valueRange = sliderRange,
-            modifier = if (sliderTestTag.isNotBlank()) Modifier.testTag(sliderTestTag) else Modifier
+            modifier = Modifier
+                .focusProperties { canFocus = false }
+                .let { if (sliderTestTag.isNotBlank()) it.testTag(sliderTestTag) else it }
         )
     }
 }
@@ -593,7 +606,12 @@ fun ParentalPinDialog(
             }
         },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 if (subtitle.isNotBlank()) {
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = LocalVortixColors.current.textMuted)
                     Spacer(Modifier.height(16.dp))
@@ -614,7 +632,7 @@ fun ParentalPinDialog(
                 }
                 if (errorText != null) {
                     Spacer(Modifier.height(8.dp))
-                    Text(errorText!!, color = LiveRed, style = MaterialTheme.typography.labelMedium)
+                    Text(errorText!!, color = Color(0xFFFF5252), style = MaterialTheme.typography.labelMedium)
                 }
                 Spacer(Modifier.height(16.dp))
                 val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("C", "0", "<"))
@@ -629,8 +647,8 @@ fun ParentalPinDialog(
                                         "<" -> if (entered.isNotEmpty()) entered = entered.dropLast(1)
                                         else -> if (entered.length < 4) {
                                             entered += key
-                                            if (entered.length == 4) {
-                                                if (expectedPin == null || entered == expectedPin) {
+                                            if (entered.length == 4 && expectedPin != null) {
+                                                if (entered == expectedPin) {
                                                     onPinConfirmed(entered)
                                                 } else {
                                                     errorText = "Incorrect PIN"
@@ -661,17 +679,22 @@ fun ParentalPinDialog(
         },
         confirmButton = {
             if (expectedPin == null) {
-                Button(
+                VortixTvButton(
+                    label = "Save",
+                    primary = true,
+                    compact = true,
                     enabled = entered.length == 4,
                     onClick = { onPinConfirmed(entered) },
                     modifier = Modifier.testTag("pin_confirm_button")
-                ) {
-                    Text("Save")
-                }
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            VortixTvButton(
+                label = "Cancel",
+                compact = true,
+                onClick = onDismiss
+            )
         }
     )
 }

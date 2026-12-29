@@ -6,10 +6,13 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.local.VortixDatabase
 import com.example.data.model.AccentTheme
 import com.example.data.model.BufferProfile
+import com.example.data.model.ContentType
+import com.example.data.model.ProfileStreamStateEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
 import com.example.data.model.StartupBehavior
 import com.example.data.model.StbModel
+import com.example.data.model.StreamItemEntity
 import com.example.data.model.StreamOutputFormat
 import com.example.data.model.SubtitleEncoding
 import com.example.data.model.SurfaceStyle
@@ -20,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 data class BackupSummary(
     val providersCount: Int,
@@ -34,7 +38,7 @@ class BackupManager(
 ) {
     suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
-        root.put("schemaVersion", 4)
+        root.put("schemaVersion", 5)
         root.put("app", "VortixTV-Android")
         root.put("exportedAt", System.currentTimeMillis())
 
@@ -79,6 +83,10 @@ class BackupManager(
             put("audioSyncOffsetMs", settings.audioSyncOffsetMs)
             put("tmdbApiKey", settings.tmdbApiKey)
             put("tmdbEnrichmentEnabled", settings.tmdbEnrichmentEnabled)
+            put("timeshiftBufferMinutes", settings.timeshiftBufferMinutes)
+            put("traktClientId", settings.traktClientId)
+            put("traktUsername", settings.traktUsername)
+            put("traktAutoScrobble", settings.traktAutoScrobble)
         }
         root.put("settings", settingsObj)
 
@@ -114,6 +122,7 @@ class BackupManager(
         val favoritesArray = JSONArray()
         database.streamDao().getFavorites().forEach { item ->
             favoritesArray.put(JSONObject().apply {
+                put("externalId", item.externalId)
                 put("title", item.title)
                 put("streamUrl", item.streamUrl)
                 put("contentType", item.contentType.name)
@@ -126,6 +135,7 @@ class BackupManager(
             .filter { it.isPinned || it.isHidden || it.isLocked }
             .forEach { cat ->
                 categoryRulesArray.put(JSONObject().apply {
+                    put("externalId", cat.externalId)
                     put("name", cat.name)
                     put("contentType", cat.contentType.name)
                     put("isPinned", cat.isPinned)
@@ -208,7 +218,14 @@ class BackupManager(
                 autoRotatePlayerLandscape = s.optBoolean("autoRotatePlayerLandscape", current.autoRotatePlayerLandscape),
                 audioSyncOffsetMs = s.optLong("audioSyncOffsetMs", current.audioSyncOffsetMs),
                 tmdbApiKey = s.optString("tmdbApiKey", current.tmdbApiKey),
-                tmdbEnrichmentEnabled = s.optBoolean("tmdbEnrichmentEnabled", current.tmdbEnrichmentEnabled)
+                tmdbEnrichmentEnabled = s.optBoolean("tmdbEnrichmentEnabled", current.tmdbEnrichmentEnabled),
+                timeshiftBufferMinutes = s.optInt("timeshiftBufferMinutes", current.timeshiftBufferMinutes),
+                traktClientId = s.optString("traktClientId", current.traktClientId),
+                traktClientSecret = current.traktClientSecret,
+                traktAccessToken = current.traktAccessToken,
+                traktRefreshToken = current.traktRefreshToken,
+                traktUsername = s.optString("traktUsername", current.traktUsername),
+                traktAutoScrobble = s.optBoolean("traktAutoScrobble", current.traktAutoScrobble)
             )
             preferencesRepository.saveAll(restored)
             settingsRestored = true
@@ -235,32 +252,118 @@ class BackupManager(
         }
 
         val providersArray = root.optJSONArray("providers") ?: JSONArray()
+        val existingProviderKeys = database.providerDao().getAll()
+            .mapTo(HashSet()) { it.dedupKey() }
         var importedProviders = 0
         for (i in 0 until providersArray.length()) {
             val p = providersArray.getJSONObject(i)
             val entity = ProviderEntity(
                 name = p.optString("name", "Imported Source ${i + 1}"),
                 type = runCatching { ProviderType.valueOf(p.optString("type")) }.getOrDefault(ProviderType.M3U),
-                url = p.optString("url", ""),
-                username = p.optString("username", ""),
+                url = p.optString("url", "").trim(),
+                username = p.optString("username", "").trim(),
                 password = p.optString("password", ""),
-                macAddress = p.optString("macAddress", ""),
+                macAddress = p.optString("macAddress", "").trim(),
                 stbModel = runCatching { StbModel.valueOf(p.optString("stbModel")) }.getOrDefault(StbModel.MAG254),
-                epgUrl = p.optString("epgUrl", ""),
-                customUserAgent = p.optString("customUserAgent", ""),
+                epgUrl = p.optString("epgUrl", "").trim(),
+                customUserAgent = p.optString("customUserAgent", "").trim(),
                 isActive = p.optBoolean("isActive", true)
             )
-            if (entity.url.isNotBlank()) {
+            if (entity.url.isNotBlank() && existingProviderKeys.add(entity.dedupKey())) {
                 database.providerDao().insert(entity)
                 importedProviders++
             }
         }
 
-        val favCount = root.optJSONArray("favorites")?.length() ?: 0
+        val activeProfileId = preferencesRepository.getCurrent().activeProfileId.coerceAtLeast(1L)
+        val restoredFavoriteIds = HashSet<Long>()
+        val favoritesArray = root.optJSONArray("favorites")
+        if (favoritesArray != null && favoritesArray.length() > 0) {
+            val streamDao = database.streamDao()
+            val profileStateDao = database.profileStreamStateDao()
+            for (i in 0 until favoritesArray.length()) {
+                val f = favoritesArray.optJSONObject(i) ?: continue
+                val title = f.optString("title", "").trim()
+                val streamUrl = f.optString("streamUrl", "").trim()
+                val externalId = f.optString("externalId", "").trim()
+                val contentType = runCatching { ContentType.valueOf(f.optString("contentType", "")) }.getOrNull()
+
+                val matchedStreams = LinkedHashMap<Long, StreamItemEntity>()
+                if (title.isNotBlank() && streamUrl.isNotBlank()) {
+                    streamDao.findByTitleAndUrl(title, streamUrl).forEach { matchedStreams[it.id] = it }
+                }
+                if (matchedStreams.isEmpty() && externalId.isNotBlank() && contentType != null) {
+                    streamDao.findByExternalIdAndType(externalId, contentType).forEach { matchedStreams[it.id] = it }
+                }
+                if (matchedStreams.isEmpty() && title.isNotBlank() && streamUrl.isEmpty() && contentType != null) {
+                    streamDao.findByTitleAndUrl(title, "")
+                        .filter { it.contentType == contentType }
+                        .forEach { matchedStreams[it.id] = it }
+                }
+
+                for (stream in matchedStreams.values) {
+                    streamDao.setFavorite(stream.id, true)
+                    val existingState = profileStateDao.getState(activeProfileId, stream.id)
+                    profileStateDao.upsert(
+                        (existingState ?: ProfileStreamStateEntity(profileId = activeProfileId, streamId = stream.id))
+                            .copy(isFavorite = true)
+                    )
+                    restoredFavoriteIds.add(stream.id)
+                }
+            }
+        }
+
+        val categoryRulesArray = root.optJSONArray("categoryRules")
+        if (categoryRulesArray != null && categoryRulesArray.length() > 0) {
+            val allCategories = database.categoryDao().getAll()
+            if (allCategories.isNotEmpty()) {
+                val categoryDao = database.categoryDao()
+                for (i in 0 until categoryRulesArray.length()) {
+                    val rule = categoryRulesArray.optJSONObject(i) ?: continue
+                    val name = rule.optString("name", "").trim()
+                    val externalId = rule.optString("externalId", "").trim()
+                    val contentType = runCatching { ContentType.valueOf(rule.optString("contentType", "")) }.getOrNull()
+                    val isPinned = rule.optBoolean("isPinned", false)
+                    val isHidden = rule.optBoolean("isHidden", false)
+                    val isLocked = rule.optBoolean("isLocked", false)
+
+                    val matchedCategories = allCategories.filter { cat ->
+                        val matchesByTypeAndName = contentType != null &&
+                            name.isNotBlank() &&
+                            cat.contentType == contentType &&
+                            cat.name.trim().equals(name, ignoreCase = true)
+                        val matchesByExternalId = externalId.isNotBlank() &&
+                            cat.externalId == externalId &&
+                            (contentType == null || cat.contentType == contentType)
+                        matchesByTypeAndName || matchesByExternalId
+                    }
+                    for (cat in matchedCategories) {
+                        categoryDao.setPinned(cat.id, isPinned)
+                        categoryDao.setHidden(cat.id, isHidden)
+                        categoryDao.setLocked(cat.id, isLocked)
+                    }
+                }
+            }
+        }
+
         BackupSummary(
             providersCount = importedProviders,
-            favoritesCount = favCount,
+            favoritesCount = restoredFavoriteIds.size,
             settingsRestored = settingsRestored
         )
     }
+
+    private data class ProviderDedupKey(
+        val type: ProviderType,
+        val normalizedUrl: String,
+        val username: String,
+        val macAddress: String
+    )
+
+    private fun ProviderEntity.dedupKey(): ProviderDedupKey = ProviderDedupKey(
+        type = type,
+        normalizedUrl = url.trim().lowercase(Locale.US),
+        username = username.trim(),
+        macAddress = macAddress.trim().uppercase(Locale.US)
+    )
 }

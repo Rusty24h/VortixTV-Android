@@ -29,6 +29,7 @@ import com.example.data.model.StreamItemEntity
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -214,8 +215,9 @@ object VortixDrmEngine {
         var trimmed = rawText?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
 
-        if ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-            (trimmed.startsWith('\'') && trimmed.endsWith('\''))
+        if (trimmed.length >= 2 &&
+            ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+                (trimmed.startsWith('\'') && trimmed.endsWith('\'')))
         ) {
             val unquoted = trimmed.substring(1, trimmed.length - 1).trim()
             if (unquoted.startsWith("{")) {
@@ -504,11 +506,7 @@ object VortixDrmEngine {
             val eq = pair.indexOf('=')
             val key = (if (eq != -1) pair.substring(0, eq) else pair).trim()
             if (key.isEmpty()) continue
-            val presentRe = Regex(
-                "[?&](?:cookie=)?${Regex.escape(key)}(?:=|%3d|&|$)",
-                RegexOption.IGNORE_CASE
-            )
-            if (!presentRe.containsMatchIn(base)) {
+            if (!isAuthQueryKeyPresent(base, key)) {
                 val sep = when {
                     !base.contains('?') -> "?"
                     base.endsWith("?") || base.endsWith("&") -> ""
@@ -518,6 +516,38 @@ object VortixDrmEngine {
             }
         }
         return base + hash
+    }
+
+    private fun isAuthQueryKeyPresent(urlWithoutHash: String, key: String): Boolean {
+        val qIdx = urlWithoutHash.indexOf('?')
+        if (qIdx == -1) return false
+        val len = urlWithoutHash.length
+        val keyLen = key.length
+
+        fun matchesAt(start: Int): Boolean {
+            if (!urlWithoutHash.regionMatches(start, key, 0, keyLen, ignoreCase = true)) return false
+            val after = start + keyLen
+            return after == len ||
+                urlWithoutHash[after] == '=' ||
+                urlWithoutHash[after] == '&' ||
+                urlWithoutHash.regionMatches(after, "%3d", 0, 3, ignoreCase = true)
+        }
+
+        var i = qIdx
+        while (i < len) {
+            val c = urlWithoutHash[i]
+            if (c == '?' || c == '&') {
+                val pos = i + 1
+                if (pos < len) {
+                    if (matchesAt(pos)) return true
+                    if (urlWithoutHash.regionMatches(pos, "cookie=", 0, 7, ignoreCase = true) && matchesAt(pos + 7)) {
+                        return true
+                    }
+                }
+            }
+            i++
+        }
+        return false
     }
 
     fun mergeCookieStrings(baseCookie: String?, extraCookie: String?): String {
@@ -685,11 +715,22 @@ object VortixDrmEngine {
             ct.contains("mpegurl") || ct.contains("x-mpegurl")
         if (!isHls) return resp
         val body = resp.body ?: return resp
+        val maxBytes = 2L * 1024L * 1024L
         val cl = body.contentLength()
-        if (cl > 2 * 1024 * 1024L) return resp
-        val rawText = runCatching { body.string() }.getOrNull() ?: return resp
+        if (cl >= maxBytes) return resp
+        val peeked = runCatching { resp.peekBody(maxBytes) }.getOrNull() ?: return resp
+        val peekedLen = peeked.contentLength()
+        if (peekedLen < 0L || peekedLen >= maxBytes) {
+            runCatching { peeked.close() }
+            return resp
+        }
+        val rawText = runCatching { peeked.use { it.string() } }.getOrNull() ?: return resp
         val sanitized = sanitizeHlsManifestText(rawText)
-        val mediaType = body.contentType() ?: "application/vnd.apple.mpegurl".toMediaType()
+        if (sanitized == rawText) return resp
+        val mediaType = body.contentType()
+            ?: "application/vnd.apple.mpegurl".toMediaTypeOrNull()
+            ?: "application/octet-stream".toMediaType()
+        runCatching { body.close() }
         return resp.newBuilder()
             .body(okhttp3.ResponseBody.Companion.run { sanitized.toResponseBody(mediaType) })
             .removeHeader("Content-Length")
@@ -800,6 +841,7 @@ object VortixDrmEngine {
                 return DefaultDrmSessionManager.Builder()
                     .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
                     .setMultiSession(multiSession)
+                    .setUseDrmSessionsForClearContent(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
                     .build(callback)
             }
         }
@@ -833,6 +875,7 @@ object VortixDrmEngine {
             return DefaultDrmSessionManager.Builder()
                 .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
                 .setMultiSession(multiSession)
+                .setUseDrmSessionsForClearContent(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
                 .build(callback)
         }
 
@@ -841,7 +884,7 @@ object VortixDrmEngine {
         val drmHttpDataSourceFactory = OkHttpDataSource.Factory(drmOkHttpClient).apply {
             setUserAgent(drmUa)
         }
-        val httpCallback = HttpMediaDrmCallback(licenseUri, true, drmHttpDataSourceFactory).apply {
+        val httpCallback = HttpMediaDrmCallback(licenseUri, licenseUri.isNotBlank(), drmHttpDataSourceFactory).apply {
             effectiveDrmHeaders.forEach { (k, v) ->
                 val low = k.lowercase()
                 if (low == "user-agent") return@forEach
@@ -871,6 +914,7 @@ object VortixDrmEngine {
         return DefaultDrmSessionManager.Builder()
             .setUuidAndExoMediaDrmProvider(uuid, mediaDrmProvider)
             .setMultiSession(multiSession)
+            .setUseDrmSessionsForClearContent(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
             .build(httpCallback)
     }
 
@@ -1044,7 +1088,8 @@ class VortixClearKeyDrmCallback(
 ) : MediaDrmCallback {
 
     override fun executeProvisionRequest(uuid: UUID, request: ExoMediaDrm.ProvisionRequest): ByteArray {
-        val url = "${request.defaultUrl}&signedRequest=${String(request.data, Charsets.UTF_8)}"
+        val sep = if (request.defaultUrl.contains("?")) "&" else "?"
+        val url = "${request.defaultUrl}${sep}signedRequest=${String(request.data, Charsets.UTF_8)}"
         val req = Request.Builder()
             .url(url)
             .post(ByteArray(0).toRequestBody(null))
@@ -1090,7 +1135,8 @@ class VortixClearKeyDrmCallback(
                 val explicitCt = headers.entries
                     .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value
                     ?: "application/json"
-                b.post(request.data.toRequestBody(explicitCt.toMediaType()))
+                val mediaType = explicitCt.toMediaTypeOrNull() ?: "application/octet-stream".toMediaType()
+                b.post(request.data.toRequestBody(mediaType))
             } else {
                 b.get()
             }

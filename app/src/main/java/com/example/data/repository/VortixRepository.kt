@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -54,6 +55,7 @@ class VortixRepository(
 
     val providersFlow: Flow<List<ProviderEntity>> = database.providerDao().observeAll()
     val favoritesFlow: Flow<List<StreamItemEntity>> = database.streamDao().observeFavorites()
+    val watchlistFlow: Flow<List<StreamItemEntity>> = database.streamDao().observeWatchlist()
     val continueWatchingFlow: Flow<List<StreamItemEntity>> = database.streamDao().observeContinueWatching()
     val drmChannelsFlow: Flow<List<StreamItemEntity>> = database.streamDao().observeDrmChannels()
     val dvrRecordingsFlow = database.dvrDao().observeAll()
@@ -145,7 +147,7 @@ class VortixRepository(
                 map.putIfAbsent(row.aliasKey, row.epgChannelId)
             }
             map
-        }
+        }.flowOn(Dispatchers.Default)
 
     suspend fun getStreamById(id: Long): StreamItemEntity? = withContext(Dispatchers.IO) {
         database.streamDao().getById(id)
@@ -196,6 +198,55 @@ class VortixRepository(
 
     suspend fun updateEpisodeProgress(episodeId: Long, positionMs: Long, completed: Boolean) {
         database.episodeDao().updateProgress(episodeId, positionMs, completed)
+    }
+
+    suspend fun setEpisodeCompleted(episodeId: Long, completed: Boolean) = withContext(Dispatchers.IO) {
+        database.episodeDao().setCompleted(episodeId, completed)
+    }
+
+    suspend fun setInWatchlist(id: Long, inWatchlist: Boolean) = withContext(Dispatchers.IO) {
+        database.streamDao().setInWatchlist(id, inWatchlist)
+    }
+
+    suspend fun setWatched(id: Long, watched: Boolean) = withContext(Dispatchers.IO) {
+        database.streamDao().setWatched(id, watched)
+    }
+
+    suspend fun setCustomLogoUrl(id: Long, logoUrl: String) = withContext(Dispatchers.IO) {
+        database.streamDao().setCustomLogoUrl(id, logoUrl.trim())
+    }
+
+    suspend fun getWatchlistItems(): List<StreamItemEntity> = withContext(Dispatchers.IO) {
+        database.streamDao().getWatchlistItems()
+    }
+
+    suspend fun getWatchedCinemaItems(): List<StreamItemEntity> = withContext(Dispatchers.IO) {
+        database.streamDao().getWatchedCinemaItems()
+    }
+
+    suspend fun applyTraktRemoteStates(
+        remoteWatchedTitles: Set<String>,
+        remoteWatchlistTitles: Set<String>
+    ): Int = withContext(Dispatchers.IO) {
+        if (remoteWatchedTitles.isEmpty() && remoteWatchlistTitles.isEmpty()) return@withContext 0
+        var updated = 0
+        val cinemaPool = database.streamDao().getByType(ContentType.VOD, limit = 1500) +
+            database.streamDao().getByType(ContentType.SERIES, limit = 1500)
+        for (item in cinemaPool) {
+            val norm = com.example.data.remote.OnlineSubtitleClient.cleanMediaTitleForSearch(item.title)
+                .ifBlank { item.title }
+                .trim()
+                .lowercase(Locale.US)
+            if (norm in remoteWatchedTitles && !item.isWatched) {
+                database.streamDao().setWatched(item.id, true)
+                updated++
+            }
+            if (norm in remoteWatchlistTitles && !item.isInWatchlist) {
+                database.streamDao().setInWatchlist(item.id, true)
+                updated++
+            }
+        }
+        updated
     }
 
     suspend fun setCategoryPinned(id: Long, pinned: Boolean) = database.categoryDao().setPinned(id, pinned)

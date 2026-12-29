@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,9 +38,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -74,6 +71,8 @@ import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixGlassPanel
 import com.example.ui.components.VortixLiveDotBadge
 import com.example.ui.components.VortixStatusBadge
+import com.example.ui.components.VortixTvButton
+import com.example.ui.components.VortixTvIconButton
 import com.example.ui.theme.CatchUpSky
 import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
@@ -102,10 +101,12 @@ fun DvrAndCatchUpScreen(
     onResumeDownload: (Long) -> Unit,
     onPlayOfflineDownload: (OfflineDownloadEntity) -> Unit,
     onDeleteOfflineDownload: (OfflineDownloadEntity) -> Unit,
-    onPlayCatchUp: (StreamItemEntity, EpgProgramEntity) -> Unit
+    onPlayCatchUp: (StreamItemEntity, EpgProgramEntity) -> Unit,
+    onPlayCatchUpProgram: ((EpgProgramEntity) -> Unit)? = null
 ) {
     val colors = LocalVortixColors.current
     val dateFmt = remember { SimpleDateFormat("MMM d • HH:mm", Locale.getDefault()) }
+    val endTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val channelsByEpg = remember(liveChannels) { liveChannels.associateBy { it.epgChannelId } }
     val totalOfflineMb = remember(offlineDownloads) {
         offlineDownloads.sumOf { it.bytesDownloaded } / 1_048_576f
@@ -113,7 +114,7 @@ fun DvrAndCatchUpScreen(
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 28.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
@@ -172,28 +173,44 @@ fun DvrAndCatchUpScreen(
                                     color = colors.textMuted
                                 )
                             }
-                            Row {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 when (dl.status) {
                                     DownloadStatus.DOWNLOADING -> {
-                                        IconButton(onClick = { onPauseDownload(dl.id) }) {
-                                            Icon(Icons.Default.Pause, contentDescription = "Pause download", tint = Color.White)
-                                        }
+                                        VortixTvIconButton(
+                                            icon = Icons.Default.Pause,
+                                            contentDescription = "Pause download",
+                                            tint = Color.White,
+                                            onClick = { onPauseDownload(dl.id) },
+                                            size = 38.dp
+                                        )
                                     }
                                     DownloadStatus.PAUSED, DownloadStatus.FAILED -> {
-                                        IconButton(onClick = { onResumeDownload(dl.id) }) {
-                                            Icon(Icons.Default.Download, contentDescription = "Resume download", tint = colors.accentGlow)
-                                        }
+                                        VortixTvIconButton(
+                                            icon = Icons.Default.Download,
+                                            contentDescription = "Resume download",
+                                            tint = colors.accentGlow,
+                                            onClick = { onResumeDownload(dl.id) },
+                                            size = 38.dp
+                                        )
                                     }
                                     DownloadStatus.COMPLETED -> {
-                                        IconButton(onClick = { onPlayOfflineDownload(dl) }) {
-                                            Icon(Icons.Default.PlayArrow, contentDescription = "Play offline", tint = DrmEmerald)
-                                        }
+                                        VortixTvIconButton(
+                                            icon = Icons.Default.PlayArrow,
+                                            contentDescription = "Play offline",
+                                            tint = DrmEmerald,
+                                            onClick = { onPlayOfflineDownload(dl) },
+                                            size = 38.dp
+                                        )
                                     }
                                     else -> Unit
                                 }
-                                IconButton(onClick = { onDeleteOfflineDownload(dl) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete download", tint = colors.textMuted)
-                                }
+                                VortixTvIconButton(
+                                    icon = Icons.Default.Delete,
+                                    contentDescription = "Delete download",
+                                    tint = colors.textMuted,
+                                    onClick = { onDeleteOfflineDownload(dl) },
+                                    size = 38.dp
+                                )
                             }
                         }
                         if (dl.status == DownloadStatus.DOWNLOADING || dl.status == DownloadStatus.PAUSED) {
@@ -227,14 +244,14 @@ fun DvrAndCatchUpScreen(
                                 color = colors.textMuted
                             )
                         }
-                        Button(
+                        VortixTvButton(
+                            label = "Stop",
+                            leadingIcon = Icons.Default.Stop,
+                            primary = true,
+                            compact = true,
                             onClick = { onStopRecording(rec.recordingId) },
                             modifier = Modifier.testTag("stop_dvr_${rec.recordingId}")
-                        ) {
-                            Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Stop")
-                        }
+                        )
                     }
                 }
             }
@@ -271,14 +288,18 @@ fun DvrAndCatchUpScreen(
                                 Text(sched.programTitle, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Text(
-                                text = "${sched.channelTitle} • ${dateFmt.format(Date(sched.startTimeMs))} → ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(sched.endTimeMs))}",
+                                text = "${sched.channelTitle} • ${dateFmt.format(Date(sched.startTimeMs))} → ${endTimeFmt.format(Date(sched.endTimeMs))}",
                                 style = VortixMonoStyle,
                                 color = colors.textMuted
                             )
                         }
-                        IconButton(onClick = { onCancelScheduledDvr(sched) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Cancel scheduled DVR", tint = colors.textMuted)
-                        }
+                        VortixTvIconButton(
+                            icon = Icons.Default.Delete,
+                            contentDescription = "Cancel scheduled DVR",
+                            tint = colors.textMuted,
+                            onClick = { onCancelScheduledDvr(sched) },
+                            size = 38.dp
+                        )
                     }
                 }
             }
@@ -311,15 +332,23 @@ fun DvrAndCatchUpScreen(
                                 color = colors.textMuted
                             )
                         }
-                        Row {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (rec.status == DvrStatus.COMPLETED) {
-                                IconButton(onClick = { onPlayRecording(rec) }) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Color.White)
-                                }
+                                VortixTvIconButton(
+                                    icon = Icons.Default.PlayArrow,
+                                    contentDescription = "Play",
+                                    tint = Color.White,
+                                    onClick = { onPlayRecording(rec) },
+                                    size = 38.dp
+                                )
                             }
-                            IconButton(onClick = { onDeleteRecording(rec) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = colors.textMuted)
-                            }
+                            VortixTvIconButton(
+                                icon = Icons.Default.Delete,
+                                contentDescription = "Delete",
+                                tint = colors.textMuted,
+                                onClick = { onDeleteRecording(rec) },
+                                size = 38.dp
+                            )
                         }
                     }
                 }
@@ -342,7 +371,13 @@ fun DvrAndCatchUpScreen(
             items(catchUpPrograms.take(30), key = { "cu_${it.id}" }) { prog ->
                 val ch = channelsByEpg[prog.epgChannelId]
                 VortixGlassCard(
-                    onClick = { if (ch != null) onPlayCatchUp(ch, prog) },
+                    onClick = {
+                        if (onPlayCatchUpProgram != null) {
+                            onPlayCatchUpProgram(prog)
+                        } else if (ch != null) {
+                            onPlayCatchUp(ch, prog)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().testTag("catchup_item_${prog.id}")
                 ) {
                     Row(
@@ -419,7 +454,7 @@ fun RadioVisualizerScreen(
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 28.dp),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 28.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(stations, key = { it.id }) { station ->
@@ -432,12 +467,27 @@ fun RadioVisualizerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Icon(Icons.Default.Radio, contentDescription = null, tint = colors.accentGlow)
-                                Column {
-                                    Text(station.title, style = MaterialTheme.typography.titleMedium)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = station.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     if (station.categoryName.isNotBlank()) {
-                                        Text(station.categoryName, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                                        Text(
+                                            text = station.categoryName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -468,9 +518,9 @@ fun OledAmbientScreensaver(
         }
     }
 
-    val tick = (nowMs / 5000L).toInt()
-    val shiftX = ((tick * 37) % 140) - 70
-    val shiftY = ((tick * 23) % 90) - 45
+    val step = ((nowMs / 5000L) % 10_000L).toInt()
+    val shiftX = ((step * 37) % 140) - 70
+    val shiftY = ((step * 23) % 90) - 45
 
     Box(
         contentAlignment = Alignment.Center,
@@ -480,11 +530,13 @@ fun OledAmbientScreensaver(
             .focusRequester(focusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    onExit()
-                    true
-                } else {
-                    false
+                when (keyEvent.nativeKeyEvent.action) {
+                    KeyEvent.ACTION_DOWN -> true
+                    KeyEvent.ACTION_UP -> {
+                        onExit()
+                        true
+                    }
+                    else -> false
                 }
             }
             .clickable(onClick = onExit)

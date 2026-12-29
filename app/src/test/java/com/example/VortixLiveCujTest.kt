@@ -107,9 +107,10 @@ class VortixLiveCujTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_check_updates_button").assertIsDisplayed()
 
-        // 4. Open Add Source dialog via Settings -> Sources
+        // 4. Open Add Source dialog via Settings -> Sources & verify Trakt panel exists
         composeRule.onNodeWithTag("settings_section_SOURCES").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_trakt_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_add_source").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("source_name_input").assertIsDisplayed()
@@ -365,6 +366,9 @@ class VortixLiveCujTest {
                     autoCheckUpdates = false,
                     autoRotatePlayerLandscape = false,
                     audioSyncOffsetMs = 125L,
+                    timeshiftBufferMinutes = 15,
+                    traktClientId = "trakt_cid_99",
+                    traktAutoScrobble = false,
                     tmdbApiKey = "tmdb_demo_key_123",
                     tmdbEnrichmentEnabled = false
                 )
@@ -383,12 +387,14 @@ class VortixLiveCujTest {
             )
 
             val json = backup.exportToJson()
-            assertTrue("Schema v4 must serialize autoFrameRateEnabled", json.contains("\"autoFrameRateEnabled\""))
-            assertTrue("Schema v4 must serialize startupBehavior", json.contains("\"LAST_CHANNEL\""))
-            assertTrue("Schema v4 must serialize audioSyncOffsetMs", json.contains("\"audioSyncOffsetMs\""))
-            assertTrue("Schema v4 must serialize tmdbApiKey", json.contains("\"tmdb_demo_key_123\""))
-            assertTrue("Schema v4 must serialize customUserAgent", json.contains("\"customUserAgent\"") && json.contains("CustomAgent"))
-            assertTrue("Schema v4 must serialize custom profiles", json.contains("\"Junior\""))
+            assertTrue("Schema v5 must serialize autoFrameRateEnabled", json.contains("\"autoFrameRateEnabled\""))
+            assertTrue("Schema v5 must serialize startupBehavior", json.contains("\"LAST_CHANNEL\""))
+            assertTrue("Schema v5 must serialize audioSyncOffsetMs", json.contains("\"audioSyncOffsetMs\""))
+            assertTrue("Schema v5 must serialize timeshiftBufferMinutes", json.contains("\"timeshiftBufferMinutes\""))
+            assertTrue("Schema v5 must serialize traktClientId", json.contains("\"trakt_cid_99\""))
+            assertTrue("Schema v5 must serialize tmdbApiKey", json.contains("\"tmdb_demo_key_123\""))
+            assertTrue("Schema v5 must serialize customUserAgent", json.contains("\"customUserAgent\"") && json.contains("CustomAgent"))
+            assertTrue("Schema v5 must serialize custom profiles", json.contains("\"Junior\""))
 
             // Wipe state to simulate fresh device restore
             prefs.update {
@@ -403,6 +409,9 @@ class VortixLiveCujTest {
                     autoCheckUpdates = true,
                     autoRotatePlayerLandscape = true,
                     audioSyncOffsetMs = 0L,
+                    timeshiftBufferMinutes = 0,
+                    traktClientId = "",
+                    traktAutoScrobble = true,
                     tmdbApiKey = "",
                     tmdbEnrichmentEnabled = true
                 )
@@ -423,6 +432,9 @@ class VortixLiveCujTest {
             assertFalse(restoredSettings.autoCheckUpdates)
             assertFalse(restoredSettings.autoRotatePlayerLandscape)
             assertEquals(125L, restoredSettings.audioSyncOffsetMs)
+            assertEquals(15, restoredSettings.timeshiftBufferMinutes)
+            assertEquals("trakt_cid_99", restoredSettings.traktClientId)
+            assertFalse(restoredSettings.traktAutoScrobble)
             assertEquals("tmdb_demo_key_123", restoredSettings.tmdbApiKey)
             assertFalse(restoredSettings.tmdbEnrichmentEnabled)
 

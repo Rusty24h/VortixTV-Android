@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -77,7 +79,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -116,6 +117,7 @@ import com.example.data.model.VortixSettings
 import com.example.data.remote.AppUpdateManager
 import com.example.data.remote.AppUpdateState
 import com.example.data.remote.LanRemoteSetupServer
+import com.example.data.remote.TraktDeviceCode
 import com.example.data.remote.UpdateStage
 import com.example.player.DeviceDrmCapabilities
 import com.example.player.VideoAspectMode
@@ -130,11 +132,12 @@ import com.example.ui.components.VortixTvIconButton
 import com.example.ui.components.VortixTvStepperRow
 import com.example.ui.theme.CatchUpSky
 import com.example.ui.theme.DrmEmerald
-import com.example.ui.theme.LiveRed
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.VortixMonoStyle
 import java.util.Locale
+
+private val ErrorRedBright = Color(0xFFFF5252)
 
 private enum class SettingsSection(val label: String, val icon: ImageVector) {
     SOURCES("Playlists & Profiles", Icons.Default.Person),
@@ -174,6 +177,9 @@ fun SettingsScreen(
     dvrStorageMb: Float,
     drmCapabilities: DeviceDrmCapabilities,
     appUpdateState: AppUpdateState = AppUpdateState(),
+    traktDeviceCode: TraktDeviceCode? = null,
+    isTraktSyncing: Boolean = false,
+    traktStatusText: String = "",
     onAddSource: () -> Unit,
     onOpenQrSetup: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
@@ -188,6 +194,12 @@ fun SettingsScreen(
     onSetAutoCheckUpdates: (Boolean) -> Unit = {},
     onSetAutoRotatePlayerLandscape: (Boolean) -> Unit = {},
     onSetAudioSyncOffsetMs: (Long) -> Unit = {},
+    onSetTimeshiftBufferMinutes: (Int) -> Unit = {},
+    onSetTraktAutoScrobble: (Boolean) -> Unit = {},
+    onStartTraktLogin: (String, String) -> Unit = { _, _ -> },
+    onCancelTraktLogin: () -> Unit = {},
+    onSyncTraktNow: () -> Unit = {},
+    onDisconnectTrakt: () -> Unit = {},
     onSetTmdbApiKey: (String) -> Unit = {},
     onSetTmdbEnrichmentEnabled: (Boolean) -> Unit = {},
     onSyncTvHomeChannels: () -> Unit = {},
@@ -359,6 +371,9 @@ fun SettingsScreen(
                         dvrStorageMb = dvrStorageMb,
                         drmCapabilities = drmCapabilities,
                         appUpdateState = appUpdateState,
+                        traktDeviceCode = traktDeviceCode,
+                        isTraktSyncing = isTraktSyncing,
+                        traktStatusText = traktStatusText,
                         onAddSource = onAddSource,
                         onOpenQrSetup = onOpenQrSetup,
                         onOpenProfileSwitcher = onOpenProfileSwitcher,
@@ -374,6 +389,12 @@ fun SettingsScreen(
                         onSetAutoCheckUpdates = onSetAutoCheckUpdates,
                         onSetAutoRotatePlayerLandscape = onSetAutoRotatePlayerLandscape,
                         onSetAudioSyncOffsetMs = onSetAudioSyncOffsetMs,
+                        onSetTimeshiftBufferMinutes = onSetTimeshiftBufferMinutes,
+                        onSetTraktAutoScrobble = onSetTraktAutoScrobble,
+                        onStartTraktLogin = onStartTraktLogin,
+                        onCancelTraktLogin = onCancelTraktLogin,
+                        onSyncTraktNow = onSyncTraktNow,
+                        onDisconnectTrakt = onDisconnectTrakt,
                         onSetTmdbApiKey = onSetTmdbApiKey,
                         onSetTmdbEnrichmentEnabled = onSetTmdbEnrichmentEnabled,
                         onSyncTvHomeChannels = onSyncTvHomeChannels,
@@ -434,7 +455,10 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         items(SettingsSection.entries) { section ->
                             VortixPillChip(
                                 label = section.label,
@@ -457,6 +481,9 @@ fun SettingsScreen(
                         dvrStorageMb = dvrStorageMb,
                         drmCapabilities = drmCapabilities,
                         appUpdateState = appUpdateState,
+                        traktDeviceCode = traktDeviceCode,
+                        isTraktSyncing = isTraktSyncing,
+                        traktStatusText = traktStatusText,
                         onAddSource = onAddSource,
                         onOpenQrSetup = onOpenQrSetup,
                         onOpenProfileSwitcher = onOpenProfileSwitcher,
@@ -472,6 +499,12 @@ fun SettingsScreen(
                         onSetAutoCheckUpdates = onSetAutoCheckUpdates,
                         onSetAutoRotatePlayerLandscape = onSetAutoRotatePlayerLandscape,
                         onSetAudioSyncOffsetMs = onSetAudioSyncOffsetMs,
+                        onSetTimeshiftBufferMinutes = onSetTimeshiftBufferMinutes,
+                        onSetTraktAutoScrobble = onSetTraktAutoScrobble,
+                        onStartTraktLogin = onStartTraktLogin,
+                        onCancelTraktLogin = onCancelTraktLogin,
+                        onSyncTraktNow = onSyncTraktNow,
+                        onDisconnectTrakt = onDisconnectTrakt,
                         onSetTmdbApiKey = onSetTmdbApiKey,
                         onSetTmdbEnrichmentEnabled = onSetTmdbEnrichmentEnabled,
                         onSyncTvHomeChannels = onSyncTvHomeChannels,
@@ -591,6 +624,7 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsSectionContent(
     section: SettingsSection,
@@ -603,6 +637,9 @@ private fun SettingsSectionContent(
     dvrStorageMb: Float,
     drmCapabilities: DeviceDrmCapabilities,
     appUpdateState: AppUpdateState,
+    traktDeviceCode: TraktDeviceCode?,
+    isTraktSyncing: Boolean,
+    traktStatusText: String,
     onAddSource: () -> Unit,
     onOpenQrSetup: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
@@ -618,6 +655,12 @@ private fun SettingsSectionContent(
     onSetAutoCheckUpdates: (Boolean) -> Unit,
     onSetAutoRotatePlayerLandscape: (Boolean) -> Unit,
     onSetAudioSyncOffsetMs: (Long) -> Unit,
+    onSetTimeshiftBufferMinutes: (Int) -> Unit,
+    onSetTraktAutoScrobble: (Boolean) -> Unit,
+    onStartTraktLogin: (String, String) -> Unit,
+    onCancelTraktLogin: () -> Unit,
+    onSyncTraktNow: () -> Unit,
+    onDisconnectTrakt: () -> Unit,
     onSetTmdbApiKey: (String) -> Unit,
     onSetTmdbEnrichmentEnabled: (Boolean) -> Unit,
     onSyncTvHomeChannels: () -> Unit,
@@ -673,7 +716,7 @@ private fun SettingsSectionContent(
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 36.dp),
+        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 36.dp),
         modifier = modifier
     ) {
         when (section) {
@@ -808,13 +851,148 @@ private fun SettingsSectionContent(
                                             VortixTvIconButton(
                                                 icon = Icons.Default.Delete,
                                                 contentDescription = "Remove playlist",
-                                                tint = LiveRed.copy(alpha = 0.85f),
+                                                tint = ErrorRedBright.copy(alpha = 0.90f),
                                                 onClick = { onDeleteProvider(provider) },
                                                 size = 38.dp
                                             )
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    val isTraktConnected = settings.traktAccessToken.isNotBlank()
+                    var clientIdDraft by remember(settings.traktClientId) { mutableStateOf(settings.traktClientId) }
+                    var clientSecretDraft by remember(settings.traktClientSecret) { mutableStateOf(settings.traktClientSecret) }
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth().testTag("settings_trakt_panel")) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("Trakt.tv Sync", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                    if (isTraktConnected) {
+                                        VortixStatusBadge(
+                                            text = "CONNECTED • @${settings.traktUsername.ifBlank { "Trakt" }}",
+                                            tint = DrmEmerald
+                                        )
+                                    }
+                                }
+                                if (isTraktConnected) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        VortixTvButton(
+                                            label = if (isTraktSyncing) "Syncing…" else "Sync Now",
+                                            leadingIcon = Icons.Default.Sync,
+                                            primary = true,
+                                            compact = true,
+                                            enabled = !isTraktSyncing,
+                                            onClick = onSyncTraktNow,
+                                            modifier = Modifier.testTag("settings_trakt_sync_button")
+                                        )
+                                        VortixTvButton(
+                                            label = "Disconnect",
+                                            compact = true,
+                                            onClick = onDisconnectTrakt,
+                                            modifier = Modifier.testTag("settings_trakt_disconnect_button")
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isTraktConnected) {
+                                SettingsToggleRow(
+                                    label = "Auto-Scrobble Movies & Series",
+                                    subtitle = "Syncs watched history, My List & live progress with Trakt.tv",
+                                    checked = settings.traktAutoScrobble,
+                                    onCheckedChange = onSetTraktAutoScrobble,
+                                    testTag = "settings_trakt_scrobble_switch"
+                                )
+                            } else if (traktDeviceCode != null) {
+                                val traktQr = remember(traktDeviceCode.verificationUrl) {
+                                    runCatching { LanRemoteSetupServer.encodeQrMatrix(traktDeviceCode.verificationUrl, 33) }.getOrNull()
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    QrCodeBox(qrMatrix = traktQr, sizeDp = 128)
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "Activate on ${traktDeviceCode.verificationUrl}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = traktDeviceCode.userCode,
+                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 3.sp
+                                            ),
+                                            color = colors.accentGlow,
+                                            modifier = Modifier.testTag("settings_trakt_user_code")
+                                        )
+                                        VortixTvButton(
+                                            label = "Cancel",
+                                            compact = true,
+                                            onClick = onCancelTraktLogin,
+                                            modifier = Modifier.testTag("settings_trakt_cancel_button")
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "Sync watched checkmarks, My List & auto-scrobble via Trakt Device OAuth.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedTextField(
+                                        value = clientIdDraft,
+                                        onValueChange = { clientIdDraft = it },
+                                        label = { Text("Trakt Client ID") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("settings_trakt_client_id_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = clientSecretDraft,
+                                        onValueChange = { clientSecretDraft = it },
+                                        label = { Text("Trakt Client Secret") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("settings_trakt_client_secret_input")
+                                    )
+                                }
+                                VortixTvButton(
+                                    label = "Connect Trakt.tv",
+                                    leadingIcon = Icons.Default.Sync,
+                                    primary = true,
+                                    compact = true,
+                                    onClick = { onStartTraktLogin(clientIdDraft, clientSecretDraft) },
+                                    modifier = Modifier.testTag("settings_trakt_connect_button")
+                                )
+                            }
+
+                            if (traktStatusText.isNotBlank()) {
+                                Text(
+                                    text = traktStatusText,
+                                    style = VortixMonoStyle,
+                                    color = colors.accentGlow,
+                                    modifier = Modifier.testTag("settings_trakt_status_text")
+                                )
                             }
                         }
                     }
@@ -909,7 +1087,10 @@ private fun SettingsSectionContent(
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                             Text("Background EPG Sync Schedule", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 listOf(0, 6, 12, 24).forEach { hrs ->
                                     VortixPillChip(
                                         label = if (hrs == 0) "Manual" else "Every ${hrs}h",
@@ -937,7 +1118,10 @@ private fun SettingsSectionContent(
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Theme & Surface", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 SurfaceStyle.entries.forEach { style ->
                                     VortixPillChip(
                                         label = style.displayName,
@@ -947,7 +1131,10 @@ private fun SettingsSectionContent(
                                     )
                                 }
                             }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 items(AccentTheme.entries) { theme ->
                                     val selected = settings.accentTheme == theme
                                     VortixGlassCard(
@@ -1022,7 +1209,10 @@ private fun SettingsSectionContent(
                                     onClick = onLaunchOledScreensaver
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 listOf(0, 2, 5, 10, 15).forEach { mins ->
                                     VortixPillChip(
                                         label = if (mins == 0) "Off" else "${mins}m",
@@ -1186,7 +1376,10 @@ private fun SettingsSectionContent(
                             Text("Stream Output, Buffer & User-Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
 
                             Text("Xtream Live Stream Output Format", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 StreamOutputFormat.entries.forEach { fmt ->
                                     VortixPillChip(
                                         label = fmt.label,
@@ -1199,7 +1392,10 @@ private fun SettingsSectionContent(
                             }
 
                             Text("Buffer Size", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(BufferProfile.entries) { profile ->
                                     VortixPillChip(
                                         label = profile.displayName,
@@ -1210,8 +1406,27 @@ private fun SettingsSectionContent(
                                 }
                             }
 
+                            Text("Live TV Timeshift Buffer (Pause & Rewind)", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(0, 5, 15, 30).forEach { mins ->
+                                    VortixPillChip(
+                                        label = if (mins == 0) "Off" else "${mins}m",
+                                        selected = settings.timeshiftBufferMinutes == mins,
+                                        compact = true,
+                                        onClick = { onSetTimeshiftBufferMinutes(mins) },
+                                        modifier = Modifier.testTag("timeshift_buf_$mins")
+                                    )
+                                }
+                            }
+
                             Text("Default Video Aspect Ratio", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 VideoAspectMode.entries.forEach { mode ->
                                     VortixPillChip(
                                         label = mode.label,
@@ -1223,7 +1438,10 @@ private fun SettingsSectionContent(
                             }
 
                             Text("HTTP User-Agent Preset", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(UserAgentPreset.entries) { ua ->
                                     VortixPillChip(
                                         label = ua.label,
@@ -1236,7 +1454,10 @@ private fun SettingsSectionContent(
                             }
 
                             Text("Preferred Audio Language", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(TRACK_LANGUAGE_OPTIONS) { (code, label) ->
                                     VortixPillChip(
                                         label = if (code.isEmpty()) "Auto (Stream Default)" else label,
@@ -1285,7 +1506,10 @@ private fun SettingsSectionContent(
                             )
 
                             Text("Auto-Update Interval", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 listOf(0, 6, 12, 24).forEach { hrs ->
                                     VortixPillChip(
                                         label = if (hrs == 0) "Manual" else "Every ${hrs}h",
@@ -1337,7 +1561,10 @@ private fun SettingsSectionContent(
                             )
 
                             Text("OSD Info Panel Auto-Hide Timeout", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 listOf(3, 5, 8, 12).forEach { sec ->
                                     VortixPillChip(
                                         label = "${sec}s",
@@ -1405,7 +1632,10 @@ private fun SettingsSectionContent(
                             }
 
                             Text("Preferred Subtitle Language", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(TRACK_LANGUAGE_OPTIONS) { (code, label) ->
                                     VortixPillChip(
                                         label = if (code.isEmpty()) "Off" else label,
@@ -1418,7 +1648,10 @@ private fun SettingsSectionContent(
                             }
 
                             Text("Default Encoding", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(SubtitleEncoding.entries) { enc ->
                                     VortixPillChip(
                                         label = enc.label,
@@ -1590,16 +1823,34 @@ private fun SettingsSectionContent(
                                             Text(cat.name, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(cat.contentType.label, style = VortixMonoStyle, color = colors.textMuted)
                                         }
-                                        Row {
-                                            IconButton(onClick = { onToggleCatPin(cat) }) {
-                                                Icon(Icons.Default.PushPin, contentDescription = "Pin", tint = if (cat.isPinned) colors.accentGlow else colors.textMuted)
-                                            }
-                                            IconButton(onClick = { onToggleCatHide(cat) }) {
-                                                Icon(Icons.Default.VisibilityOff, contentDescription = "Hide", tint = if (cat.isHidden) RatingGold else colors.textMuted)
-                                            }
-                                            IconButton(onClick = { onToggleCatLock(cat) }) {
-                                                Icon(Icons.Default.Lock, contentDescription = "Lock", tint = if (cat.isLocked) DrmEmerald else colors.textMuted)
-                                            }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            VortixTvIconButton(
+                                                icon = Icons.Default.PushPin,
+                                                contentDescription = "Pin",
+                                                tint = if (cat.isPinned) colors.accentGlow else colors.textMuted,
+                                                selected = cat.isPinned,
+                                                onClick = { onToggleCatPin(cat) },
+                                                size = 38.dp,
+                                                iconSize = 18.dp
+                                            )
+                                            VortixTvIconButton(
+                                                icon = Icons.Default.VisibilityOff,
+                                                contentDescription = "Hide",
+                                                tint = if (cat.isHidden) RatingGold else colors.textMuted,
+                                                selected = cat.isHidden,
+                                                onClick = { onToggleCatHide(cat) },
+                                                size = 38.dp,
+                                                iconSize = 18.dp
+                                            )
+                                            VortixTvIconButton(
+                                                icon = Icons.Default.Lock,
+                                                contentDescription = "Lock",
+                                                tint = if (cat.isLocked) DrmEmerald else colors.textMuted,
+                                                selected = cat.isLocked,
+                                                onClick = { onToggleCatLock(cat) },
+                                                size = 38.dp,
+                                                iconSize = 18.dp
+                                            )
                                         }
                                     }
                                 }
@@ -1659,7 +1910,7 @@ private fun SettingsSectionContent(
                         UpdateStage.UPDATE_AVAILABLE, UpdateStage.READY_TO_INSTALL -> DrmEmerald
                         UpdateStage.DOWNLOADING, UpdateStage.CHECKING -> colors.accentGlow
                         UpdateStage.PERMISSION_REQUIRED -> RatingGold
-                        UpdateStage.ERROR -> LiveRed
+                        UpdateStage.ERROR -> ErrorRedBright
                         else -> colors.textMuted
                     }
                     val statusLabel = when (appUpdateState.stage) {
@@ -1723,7 +1974,7 @@ private fun SettingsSectionContent(
                                         "Tap Check Now to check GitHub Releases."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (appUpdateState.stage == UpdateStage.ERROR) LiveRed else Color.White.copy(alpha = 0.88f),
+                                    color = if (appUpdateState.stage == UpdateStage.ERROR) ErrorRedBright else Color.White.copy(alpha = 0.88f),
                                     modifier = Modifier.testTag("settings_update_status_text")
                                 )
                             }
@@ -2083,6 +2334,7 @@ private fun SettingsToggleRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditProviderDialog(
     provider: ProviderEntity,
@@ -2167,7 +2419,10 @@ private fun EditProviderDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("edit_provider_mac")
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         StbModel.entries.forEach { m ->
                             VortixPillChip(
                                 label = m.label,

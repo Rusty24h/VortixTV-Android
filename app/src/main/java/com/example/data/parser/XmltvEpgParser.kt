@@ -42,6 +42,7 @@ object XmltvEpgParser {
         """^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:\s*(?:(?:UTC|GMT)\s*([+-]\d{2}:?\d{2}|[+-]\d{2})|(Z|UTC|GMT|[+-]\d{2}:?\d{2}|[+-]\d{2})))?""",
         RegexOption.IGNORE_CASE
     )
+    private val multiSpaceRegex = Regex("\\s+")
 
     fun parse(
         rawStream: InputStream,
@@ -232,7 +233,7 @@ object XmltvEpgParser {
             .replace(LEADING_COUNTRY_PREFIX_RE, "")
             .replace(BRACKETED_QUALITY_RE, " ")
             .replace(WORD_QUALITY_RE, " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(multiSpaceRegex, " ")
             .trim()
     }
 

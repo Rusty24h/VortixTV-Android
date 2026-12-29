@@ -24,11 +24,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -82,6 +84,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -96,6 +99,7 @@ import com.example.data.model.ProviderEntity
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.VortixSettings
 import com.example.data.parser.XmltvEpgParser
+import com.example.data.remote.ChannelLogoResolver
 import com.example.player.ActiveRecordingState
 import com.example.player.VortixDrmEngine
 import com.example.player.VortixPlayerFactory
@@ -156,6 +160,7 @@ fun LiveEpgScreen(
     onHideChannel: (StreamItemEntity) -> Unit = {},
     onSetCustomEpgId: (StreamItemEntity, String) -> Unit = { _, _ -> },
     onSetCustomGroup: (StreamItemEntity, String) -> Unit = { _, _ -> },
+    onSetCustomLogoUrl: (StreamItemEntity, String) -> Unit = { _, _ -> },
     onMoveFavorite: (StreamItemEntity, Boolean) -> Unit = { _, _ -> },
     onScheduleDvr: (StreamItemEntity, EpgProgramEntity) -> Unit = { _, _ -> },
     onAddSource: () -> Unit
@@ -251,6 +256,9 @@ fun LiveEpgScreen(
     }
 
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 620
+    val recordingChannelIds = remember(activeRecordings) {
+        activeRecordings.values.map { it.channelId }.toSet()
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -336,7 +344,10 @@ fun LiveEpgScreen(
 
         // Optional Playlist Filter Strip when 2+ providers exist
         if (providers.size > 1) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 item {
                     VortixPillChip(
                         label = "All Playlists",
@@ -540,7 +551,10 @@ fun LiveEpgScreen(
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     ) {
                         if (!canShowVerticalSidebar && (categories.isNotEmpty() || customGroupNames.isNotEmpty())) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 item {
                                     VortixPillChip(
                                         label = "All",
@@ -613,11 +627,19 @@ fun LiveEpgScreen(
                         } else {
                             // Top TiviMate Preview & Info Deck
                             if (previewChannel != null) {
-                                val previewPrograms = XmltvEpgParser.resolveChannelPrograms(previewChannel, epgByChannel, runtimeEpgAliases)
+                                val previewPrograms = remember(
+                                    previewChannel.id,
+                                    previewChannel.customEpgChannelId,
+                                    previewChannel.epgChannelId,
+                                    epgByChannel,
+                                    runtimeEpgAliases
+                                ) {
+                                    XmltvEpgParser.resolveChannelPrograms(previewChannel, epgByChannel, runtimeEpgAliases)
+                                }
                                 val shiftedNow = nowMs - epgOffsetMs
                                 val previewNow = previewPrograms.firstOrNull { shiftedNow in it.startTimeMs..it.endTimeMs }
                                 val previewNext = previewPrograms.firstOrNull { it.startTimeMs > shiftedNow }
-                                val previewRec = activeRecordings.values.any { it.channelId == previewChannel.id }
+                                val previewRec = previewChannel.id in recordingChannelIds
 
                                 LiveEpgPreviewDeck(
                                     channel = previewChannel,
@@ -674,12 +696,20 @@ fun LiveEpgScreen(
                             // Bottom 2D Channel & EPG Grid
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                                contentPadding = PaddingValues(bottom = 24.dp),
+                                contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 24.dp),
                                 modifier = Modifier.weight(1f).fillMaxWidth()
                             ) {
                                 items(displayedChannels, key = { it.id }) { ch ->
-                                    val programs = XmltvEpgParser.resolveChannelPrograms(ch, epgByChannel, runtimeEpgAliases)
-                                    val isRec = activeRecordings.values.any { it.channelId == ch.id }
+                                    val programs = remember(
+                                        ch.id,
+                                        ch.customEpgChannelId,
+                                        ch.epgChannelId,
+                                        epgByChannel,
+                                        runtimeEpgAliases
+                                    ) {
+                                        XmltvEpgParser.resolveChannelPrograms(ch, epgByChannel, runtimeEpgAliases)
+                                    }
+                                    val isRec = ch.id in recordingChannelIds
                                     val isSelected = previewChannel?.id == ch.id
 
                                     EpgChannelRow(
@@ -687,6 +717,7 @@ fun LiveEpgScreen(
                                         programs = programs,
                                         isSelected = isSelected,
                                         isRecording = isRec,
+                                        isWideViewport = isWideScreen,
                                         showChannelNumbers = settings.showChannelNumbers,
                                         nowMs = nowMs,
                                         epgOffsetMs = epgOffsetMs,
@@ -722,6 +753,10 @@ fun LiveEpgScreen(
             onSaveCustomEpgId = { epgId ->
                 onSetCustomEpgId(channelToManage, epgId)
                 managingChannel = channelToManage.copy(customEpgChannelId = epgId.trim())
+            },
+            onSaveCustomLogoUrl = { logoUrl ->
+                onSetCustomLogoUrl(channelToManage, logoUrl)
+                managingChannel = channelToManage.copy(customLogoUrl = logoUrl.trim())
             },
             onMoveFavorite = { moveUp -> onMoveFavorite(channelToManage, moveUp) },
             onHideChannel = {
@@ -844,14 +879,15 @@ private fun LiveEpgPreviewDeck(
         VortixDrmEngine.extractFailoverCandidates(channel)
     }
 
-    val previewPlayer = remember(settings.showEpgPreview) {
+    val previewPlayer = remember(settings.showEpgPreview, settings.preferHardwareDecoding) {
         if (settings.showEpgPreview) {
             VortixPlayerFactory.createPlayer(
                 context = context,
                 bufferProfile = BufferProfile.LOW_LATENCY,
                 preferHardwareDecoding = settings.preferHardwareDecoding,
                 preferredAudioLanguage = settings.preferredAudioLanguage,
-                preferredSubtitleLanguage = settings.preferredSubtitleLanguage
+                preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
+                handleAudioFocus = false
             )
         } else null
     }
@@ -1027,6 +1063,7 @@ private fun PreviewVideoSurface(
                 }
             },
             update = { it.player = player },
+            onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize()
         )
         if (isBuffering) {
@@ -1089,10 +1126,14 @@ private fun PreviewInfoColumn(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val resolvedLogo = remember(channel.id, channel.customLogoUrl, channel.logoUrl) {
+                    ChannelLogoResolver.resolveLogoUrl(channel)
+                }
                 VortixChannelLogoBox(
-                    logoUrl = channel.logoUrl,
+                    logoUrl = resolvedLogo,
                     title = channel.title,
                     fallbackIcon = Icons.Default.LiveTv,
+                    compact = true,
                     modifier = Modifier
                         .size(width = 42.dp, height = 28.dp)
                         .clip(RoundedCornerShape(6.dp))
@@ -1104,7 +1145,7 @@ private fun PreviewInfoColumn(
                     ) {
                         VortixLiveDotBadge(isRecording = isRecording)
                         VortixDrmBadge(channel.drmScheme)
-                        if (showChannelNumbers) {
+                        if (showChannelNumbers && channel.channelNumber > 0) {
                             Text("#${channel.channelNumber}", style = VortixMonoStyle, color = colors.textMuted)
                         }
                         if (channel.categoryName.isNotBlank()) {
@@ -1227,6 +1268,7 @@ private fun EpgChannelRow(
     programs: List<EpgProgramEntity>,
     isSelected: Boolean,
     isRecording: Boolean,
+    isWideViewport: Boolean,
     showChannelNumbers: Boolean,
     nowMs: Long,
     epgOffsetMs: Long,
@@ -1247,11 +1289,16 @@ private fun EpgChannelRow(
             .take(12)
             .toList()
     }
+    val resolvedLogo = remember(channel.id, channel.customLogoUrl, channel.logoUrl) {
+        ChannelLogoResolver.resolveLogoUrl(channel)
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
     ) {
         // Channel Tile with Logo + Optional #Num + Title
         VortixGlassCard(
@@ -1272,9 +1319,10 @@ private fun EpgChannelRow(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 VortixChannelLogoBox(
-                    logoUrl = channel.logoUrl,
+                    logoUrl = resolvedLogo,
                     title = channel.title,
                     fallbackIcon = Icons.Default.LiveTv,
+                    compact = true,
                     modifier = Modifier
                         .size(width = 34.dp, height = 24.dp)
                         .clip(RoundedCornerShape(5.dp))
@@ -1284,7 +1332,7 @@ private fun EpgChannelRow(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (showChannelNumbers) {
+                        if (showChannelNumbers && channel.channelNumber > 0) {
                             Text(
                                 text = "#${channel.channelNumber}",
                                 style = VortixMonoStyle,
@@ -1309,12 +1357,12 @@ private fun EpgChannelRow(
         }
 
         // 2D EPG Program Cells synchronized with Timeline Ruler
-        val isWideViewport = LocalConfiguration.current.screenWidthDp >= 620
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .weight(1f)
                 .horizontalScroll(sharedScrollState)
+                .padding(horizontal = 4.dp, vertical = 4.dp)
         ) {
             if (visiblePrograms.isEmpty()) {
                 VortixGlassCard(
@@ -1429,15 +1477,21 @@ private fun ManageChannelDialog(
     onDismiss: () -> Unit,
     onSaveCustomGroup: (String) -> Unit,
     onSaveCustomEpgId: (String) -> Unit,
+    onSaveCustomLogoUrl: (String) -> Unit,
     onMoveFavorite: (Boolean) -> Unit,
     onHideChannel: () -> Unit
 ) {
     val colors = LocalVortixColors.current
     var customGroupInput by remember(channel.id) { mutableStateOf(channel.customGroupName) }
     var customEpgInput by remember(channel.id) { mutableStateOf(channel.customEpgChannelId) }
+    var customLogoInput by remember(channel.id) { mutableStateOf(channel.customLogoUrl) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth(0.92f),
         containerColor = colors.glassSurfaceElevated,
         titleContentColor = Color.White,
         textContentColor = Color.White,
@@ -1452,6 +1506,7 @@ private fun ManageChannelDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .testTag("manage_channel_dialog")
             ) {
                 // Custom Group assignment
@@ -1517,6 +1572,30 @@ private fun ManageChannelDialog(
                             compact = true,
                             onClick = { onSaveCustomEpgId(customEpgInput) },
                             modifier = Modifier.testTag("manage_channel_epg_save")
+                        )
+                    }
+                }
+
+                // Custom Logo URL Override
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Custom Logo URL", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = customLogoInput,
+                            onValueChange = { customLogoInput = it },
+                            placeholder = { Text("Blank = playlist / tv-logos fallback") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("manage_channel_logo_input")
+                        )
+                        VortixTvButton(
+                            label = "Apply",
+                            compact = true,
+                            onClick = { onSaveCustomLogoUrl(customLogoInput) },
+                            modifier = Modifier.testTag("manage_channel_logo_save")
                         )
                     }
                 }

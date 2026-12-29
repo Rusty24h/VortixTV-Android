@@ -31,6 +31,9 @@
 # WorkManager Workers & Android Manifest Receivers
 -keep class com.example.data.sync.** { *; }
 -keep class com.example.data.tv.** { *; }
+-keep class com.example.data.remote.Trakt** { *; }
+-keep class com.example.data.remote.ChannelLogoResolver { *; }
+-keep class com.example.player.ChapterSkipDetector { *; }
 -keep class com.example.VortixBootReceiver { *; }
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);

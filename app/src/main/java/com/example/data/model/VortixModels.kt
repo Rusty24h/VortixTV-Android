@@ -95,6 +95,13 @@ enum class DvrStatus(val label: String) {
     FAILED("Failed")
 }
 
+enum class CinemaSortMode(val label: String) {
+    DEFAULT("Default"),
+    RATING_DESC("Top Rated"),
+    YEAR_DESC("Newest"),
+    TITLE_ASC("A–Z")
+}
+
 enum class DownloadStatus(val label: String) {
     QUEUED("Queued"),
     DOWNLOADING("Downloading"),
@@ -178,7 +185,11 @@ data class ProviderEntity(
     tableName = "categories",
     indices = [
         Index(value = ["providerId", "contentType"]),
-        Index(value = ["externalId", "providerId", "contentType"], unique = true)
+        Index(value = ["externalId", "providerId", "contentType"], unique = true),
+        Index(
+            name = "idx_categories_contentType_isHidden_isPinned_sortOrder",
+            value = ["contentType", "isHidden", "isPinned", "sortOrder"]
+        )
     ]
 )
 data class CategoryEntity(
@@ -202,7 +213,25 @@ data class CategoryEntity(
         Index(value = ["contentType", "isFavorite"]),
         Index(value = ["contentType", "lastWatchedAt"]),
         Index(value = ["epgChannelId"]),
-        Index(value = ["title"])
+        Index(value = ["title"]),
+        Index(name = "idx_stream_items_isInWatchlist", value = ["isInWatchlist"]),
+        Index(name = "idx_stream_items_isWatched", value = ["isWatched"]),
+        Index(name = "idx_stream_items_isHidden", value = ["isHidden"]),
+        Index(name = "idx_stream_items_customGroupName", value = ["customGroupName"]),
+        Index(name = "idx_stream_items_isFavorite_isHidden", value = ["isFavorite", "isHidden"]),
+        Index(
+            name = "idx_stream_items_isHidden_isWatched_lastWatchedAt",
+            value = ["isHidden", "isWatched", "lastWatchedAt"]
+        ),
+        Index(name = "idx_stream_items_contentType_channelNumber", value = ["contentType", "channelNumber"]),
+        Index(
+            name = "idx_stream_items_contentType_isHidden_providerId_sortOrder",
+            value = ["contentType", "isHidden", "providerId", "sortOrder"]
+        ),
+        Index(
+            name = "idx_stream_items_contentType_isHidden_categoryExternalId_sortOrder",
+            value = ["contentType", "isHidden", "categoryExternalId", "sortOrder"]
+        )
     ]
 )
 data class StreamItemEntity(
@@ -247,7 +276,11 @@ data class StreamItemEntity(
     val isHidden: Boolean = false,
     val customEpgChannelId: String = "",
     val favoriteSortOrder: Int = 0,
-    val customGroupName: String = ""
+    val customGroupName: String = "",
+    val isInWatchlist: Boolean = false,
+    val isWatched: Boolean = false,
+    val customLogoUrl: String = "",
+    val traktId: String = ""
 )
 
 @Entity(
@@ -275,7 +308,10 @@ data class EpisodeEntity(
     tableName = "epg_programs",
     indices = [
         Index(value = ["epgChannelId", "startTimeMs"]),
-        Index(value = ["endTimeMs"])
+        Index(value = ["endTimeMs"]),
+        Index(name = "idx_epg_programs_providerId", value = ["providerId"]),
+        Index(name = "idx_epg_programs_startTimeMs_endTimeMs", value = ["startTimeMs", "endTimeMs"]),
+        Index(name = "idx_epg_programs_hasArchive_endTimeMs", value = ["hasArchive", "endTimeMs"])
     ]
 )
 data class EpgProgramEntity(
@@ -375,7 +411,15 @@ data class VortixSettings(
     val autoRotatePlayerLandscape: Boolean = true,
     val audioSyncOffsetMs: Long = 0L,
     val tmdbApiKey: String = "",
-    val tmdbEnrichmentEnabled: Boolean = true
+    val tmdbEnrichmentEnabled: Boolean = true,
+    // Live TV Timeshift Buffer & Trakt.tv Sync
+    val timeshiftBufferMinutes: Int = 15,
+    val traktClientId: String = "",
+    val traktClientSecret: String = "",
+    val traktAccessToken: String = "",
+    val traktRefreshToken: String = "",
+    val traktUsername: String = "",
+    val traktAutoScrobble: Boolean = true
 )
 
 data class StreamTelemetry(

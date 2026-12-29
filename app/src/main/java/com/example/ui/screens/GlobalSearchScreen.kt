@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -38,15 +39,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.CategoryEntity
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.VortixSettings
+import com.example.data.remote.ChannelLogoResolver
 import com.example.data.repository.EpgSearchHit
 import com.example.data.repository.GlobalSearchResults
 import com.example.ui.components.VortixChannelLogoBox
@@ -222,8 +229,11 @@ fun GlobalSearchScreen(
         }
 
         // Scope Filter Chips
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(GlobalSearchScope.entries) { s ->
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(GlobalSearchScope.entries, key = { it.name }) { s ->
                 val count = when (s) {
                     GlobalSearchScope.ALL -> results.totalCount
                     GlobalSearchScope.LIVE -> results.liveChannels.size
@@ -241,6 +251,15 @@ fun GlobalSearchScreen(
                     modifier = Modifier.testTag("global_search_scope_${s.name}")
                 )
             }
+        }
+
+        val activeScopeCount = when (scope) {
+            GlobalSearchScope.ALL -> results.totalCount
+            GlobalSearchScope.LIVE -> results.liveChannels.size
+            GlobalSearchScope.EPG -> results.epgPrograms.size
+            GlobalSearchScope.MOVIES -> results.movies.size
+            GlobalSearchScope.SERIES -> results.series.size
+            GlobalSearchScope.GROUPS -> results.categories.size
         }
 
         if (query.trim().length < 2) {
@@ -267,17 +286,52 @@ fun GlobalSearchScreen(
                         color = colors.textMuted
                     )
                     VortixTvButton(
-                        label = "Scan Remote Xtream / Stalker Catalog",
+                        label = if (results.isSearchingRemote) "Scanning Remote Catalog…" else "Scan Remote Xtream / Stalker Catalog",
                         leadingIcon = Icons.Default.CloudDownload,
                         primary = true,
+                        enabled = !results.isSearchingRemote,
                         onClick = onScanRemoteCatalog
                     )
+                }
+            }
+        } else if (scope != GlobalSearchScope.ALL && activeScopeCount == 0) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                VortixGlassPanel(
+                    modifier = Modifier.widthIn(max = 420.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No results in ${scope.label}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "${results.totalCount} total hits available across other categories.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted
+                        )
+                        VortixTvButton(
+                            label = "Show All Results",
+                            compact = true,
+                            primary = true,
+                            onClick = { scope = GlobalSearchScope.ALL }
+                        )
+                    }
                 }
             }
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 28.dp),
+                contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 28.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -288,7 +342,10 @@ fun GlobalSearchScreen(
                         SearchSectionHeader("Groups (${results.categories.size})", Icons.Default.Folder)
                     }
                     item(key = "row_groups") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             items(results.categories, key = { "gcat_${it.id}" }) { cat ->
                                 VortixGlassCard(
                                     onClick = { onOpenCategory(cat) },
@@ -296,7 +353,14 @@ fun GlobalSearchScreen(
                                     modifier = Modifier.testTag("search_cat_${cat.id}")
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(cat.name, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1)
+                                        Text(
+                                            text = cat.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 220.dp)
+                                        )
                                         VortixStatusBadge(cat.contentType.label.uppercase(), colors.accentGlow)
                                     }
                                 }
@@ -311,6 +375,9 @@ fun GlobalSearchScreen(
                         SearchSectionHeader("Live TV (${results.liveChannels.size})", Icons.Default.LiveTv)
                     }
                     items(results.liveChannels, key = { "slive_${it.id}" }) { ch ->
+                        val resolvedLogo = remember(ch.id, ch.customLogoUrl, ch.logoUrl) {
+                            ChannelLogoResolver.resolveLogoUrl(ch)
+                        }
                         VortixGlassCard(
                             onClick = { onPlayLive(ch) },
                             contentPadding = PaddingValues(10.dp),
@@ -324,9 +391,10 @@ fun GlobalSearchScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 VortixChannelLogoBox(
-                                    logoUrl = ch.logoUrl,
+                                    logoUrl = resolvedLogo,
                                     title = ch.title,
                                     fallbackIcon = Icons.Default.LiveTv,
+                                    compact = true,
                                     modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -454,6 +522,12 @@ private fun EpgSearchResultCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (hit.channel == null) {
+                VortixStatusBadge(
+                    text = "Channel unmapped",
+                    tint = colors.textMuted
+                )
+            }
         }
     }
 }
@@ -478,12 +552,43 @@ private fun CinemaSearchResultCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            VortixChannelLogoBox(
-                logoUrl = item.logoUrl,
-                title = item.title,
-                fallbackIcon = if (badgeText == "SERIES") Icons.Default.Tv else Icons.Default.Movie,
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(63.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.canvasBackground)
+            ) {
+                val posterUrl = item.logoUrl.ifBlank { item.backdropUrl }
+                if (posterUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = posterUrl,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        error = painterResource(R.drawable.img_cinema_hero_1798483784778),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(colors.glassSurfaceElevated, colors.canvasBackground)
+                                )
+                            )
+                    ) {
+                        Icon(
+                            imageVector = if (badgeText == "SERIES") Icons.Default.Tv else Icons.Default.Movie,
+                            contentDescription = null,
+                            tint = colors.textMuted.copy(alpha = 0.55f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val formattedSearchRating = formatRatingBadge(item.rating)

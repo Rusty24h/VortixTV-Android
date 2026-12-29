@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        appContainer = AppContainer(applicationContext)
+        appContainer = (application as? VortixApplication)?.appContainer ?: AppContainer(applicationContext)
         viewModel = ViewModelProvider(this, VortixViewModel.Factory(appContainer))[VortixViewModel::class.java]
 
         ContextCompat.registerReceiver(
@@ -303,6 +303,11 @@ fun VortixTVRoot(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val activeProfileFavoriteIds by viewModel.activeProfileFavoriteIds.collectAsStateWithLifecycle()
     val continueWatching by viewModel.continueWatching.collectAsStateWithLifecycle()
+    val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
+    val cinemaSortMode by viewModel.cinemaSortMode.collectAsStateWithLifecycle()
+    val traktDeviceCode by viewModel.traktDeviceCode.collectAsStateWithLifecycle()
+    val isTraktSyncing by viewModel.isTraktSyncing.collectAsStateWithLifecycle()
+    val traktStatusText by viewModel.traktStatusText.collectAsStateWithLifecycle()
     val drmChannels by viewModel.drmChannels.collectAsStateWithLifecycle()
     val liveCategories by viewModel.liveCategories.collectAsStateWithLifecycle()
     val vodCategories by viewModel.vodCategories.collectAsStateWithLifecycle()
@@ -312,6 +317,7 @@ fun VortixTVRoot(
     val vodCategoryCounts by viewModel.vodCategoryCounts.collectAsStateWithLifecycle()
     val seriesCategoryCounts by viewModel.seriesCategoryCounts.collectAsStateWithLifecycle()
     val liveChannels by viewModel.liveChannels.collectAsStateWithLifecycle()
+    val allLiveChannelsUnfiltered by viewModel.allLiveChannelsUnfiltered.collectAsStateWithLifecycle()
     val vodItems by viewModel.vodItems.collectAsStateWithLifecycle()
     val seriesItems by viewModel.seriesItems.collectAsStateWithLifecycle()
     val liveCount by viewModel.liveCount.collectAsStateWithLifecycle()
@@ -319,6 +325,8 @@ fun VortixTVRoot(
     val seriesCount by viewModel.seriesCount.collectAsStateWithLifecycle()
     val recentChannels by viewModel.recentChannels.collectAsStateWithLifecycle()
     val selectedProviderFilter by viewModel.selectedProviderFilter.collectAsStateWithLifecycle()
+    val selectedVodProviderFilter by viewModel.selectedVodProviderFilter.collectAsStateWithLifecycle()
+    val selectedSeriesProviderFilter by viewModel.selectedSeriesProviderFilter.collectAsStateWithLifecycle()
     val isHydratingCategory by viewModel.isHydratingCategory.collectAsStateWithLifecycle()
     val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
     val epgPrograms by viewModel.epgPrograms.collectAsStateWithLifecycle()
@@ -392,18 +400,22 @@ fun VortixTVRoot(
         }
     }
 
-    var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lastInteractionMs = remember { java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis()) }
 
     // Trigger OLED Ambient Screensaver automatically after configured idle minutes on menus
-    LaunchedEffect(settings.oledIdleMinutes, playbackSession, showOledScreensaver, lastInteractionMs) {
+    LaunchedEffect(settings.oledIdleMinutes, playbackSession, showOledScreensaver, destination, multiViewSlots) {
         val idleMins = settings.oledIdleMinutes
-        if (idleMins > 0 && playbackSession == null && !showOledScreensaver) {
+        val isMultiViewPlaying = destination == VortixDestination.MULTIVIEW && multiViewSlots.any { it != null }
+        if (idleMins > 0 && playbackSession == null && !showOledScreensaver && !isMultiViewPlaying) {
             val waitMs = idleMins * 60_000L
-            val elapsed = System.currentTimeMillis() - lastInteractionMs
-            val remaining = (waitMs - elapsed).coerceAtLeast(1000L)
-            delay(remaining)
-            if (System.currentTimeMillis() - lastInteractionMs >= waitMs - 500L && playbackSession == null) {
-                viewModel.setOledScreensaver(true)
+            while (true) {
+                val elapsed = System.currentTimeMillis() - lastInteractionMs.get()
+                val remaining = waitMs - elapsed
+                if (remaining <= 500L) {
+                    viewModel.setOledScreensaver(true)
+                    break
+                }
+                delay(remaining.coerceAtLeast(1000L))
             }
         }
     }
@@ -416,7 +428,7 @@ fun VortixTVRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .onPreviewKeyEvent { keyEvent ->
-                    lastInteractionMs = System.currentTimeMillis()
+                    lastInteractionMs.set(System.currentTimeMillis())
                     if (keyEvent.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN &&
                         keyEvent.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_SEARCH &&
                         playbackSession == null
@@ -430,7 +442,7 @@ fun VortixTVRoot(
                     awaitPointerEventScope {
                         while (true) {
                             awaitPointerEvent(PointerEventPass.Initial)
-                            lastInteractionMs = System.currentTimeMillis()
+                            lastInteractionMs.set(System.currentTimeMillis())
                         }
                     }
                 }
@@ -467,11 +479,13 @@ fun VortixTVRoot(
                     onPlayNextEpisode = viewModel::playNextInSession,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onToggleRecord = { ch -> viewModel.startOrToggleDvr(ch) },
+                    onToggleRecordWithTitle = { ch, progTitle -> viewModel.startOrToggleDvr(ch, progTitle) },
                     onAddToMultiView = { ch ->
                         viewModel.addChannelToMultiView(ch)
                         viewModel.closePlayback()
                         viewModel.navigateTo(VortixDestination.MULTIVIEW)
                     },
+                    onHideDeadChannel = viewModel::hideChannel,
                     onUpdateSubtitleEncoding = viewModel::setSubtitleEncoding,
                     onUpdateSubtitleSize = viewModel::setSubtitleFontSize,
                     onUpdateSubtitleOffset = viewModel::setSubtitleOffsetMs,
@@ -490,6 +504,7 @@ fun VortixTVRoot(
                     downloads = offlineDownloads,
                     moreLikeThis = similar,
                     isEnrichingMetadata = isEnrichingMetadata,
+                    isFavoriteOverride = activeProfileFavoriteIds.contains(cinemaItem.id),
                     onBack = viewModel::closeCinemaDetails,
                     onPlayMovie = { viewModel.playStream(it, vodItems) },
                     onPlayEpisode = viewModel::playEpisode,
@@ -497,6 +512,9 @@ fun VortixTVRoot(
                     onDownloadEpisode = viewModel::downloadEpisode,
                     onPlayOffline = viewModel::playOfflineDownload,
                     onToggleFavorite = viewModel::toggleFavorite,
+                    onToggleWatchlist = viewModel::toggleWatchlist,
+                    onToggleWatched = viewModel::toggleWatched,
+                    onToggleEpisodeWatched = viewModel::toggleEpisodeWatched,
                     onRefreshArtwork = { viewModel.enrichCinemaItem(it, force = true) },
                     onSelectSimilar = viewModel::openCinemaDetails,
                     onDiscoverChip = { tag ->
@@ -587,6 +605,7 @@ fun VortixTVRoot(
                                             providers = providers,
                                             activeProfile = activeProfile,
                                             continueWatching = continueWatching,
+                                            watchlist = watchlist,
                                             favorites = favorites,
                                             drmChannels = drmChannels,
                                             liveChannels = liveChannels,
@@ -653,6 +672,7 @@ fun VortixTVRoot(
                                             onHideChannel = viewModel::hideChannel,
                                             onSetCustomEpgId = viewModel::setChannelCustomEpgId,
                                             onSetCustomGroup = viewModel::setChannelCustomGroup,
+                                            onSetCustomLogoUrl = viewModel::setChannelCustomLogoUrl,
                                             onMoveFavorite = viewModel::moveFavoriteChannel,
                                             onScheduleDvr = viewModel::scheduleDvrRecording,
                                             onAddSource = { viewModel.openAddSourceSheet(true) }
@@ -662,13 +682,15 @@ fun VortixTVRoot(
                                             layoutCount = multiViewCount,
                                             slots = multiViewSlots,
                                             activeSlotIndex = activeMultiViewSlot,
-                                            availableChannels = liveChannels,
+                                            availableChannels = allLiveChannelsUnfiltered.ifEmpty { liveChannels },
                                             okHttpClient = viewModel.okHttpClient,
                                             resolvePlayableUrl = viewModel::resolvePlayableUrl,
+                                            effectiveUserAgentFor = viewModel::effectiveUserAgentFor,
+                                            preferHardwareDecoding = settings.preferHardwareDecoding,
                                             onSetLayoutCount = viewModel::setMultiViewLayout,
                                             onAssignSlot = viewModel::assignMultiViewSlot,
                                             onFocusSlot = viewModel::focusMultiViewSlot,
-                                            onExpandFullscreen = { viewModel.playStream(it, liveChannels) }
+                                            onExpandFullscreen = { viewModel.playStream(it, allLiveChannelsUnfiltered.ifEmpty { liveChannels }) }
                                         )
 
                                         VortixDestination.MOVIES -> CinemaCatalogScreen(
@@ -677,8 +699,13 @@ fun VortixTVRoot(
                                             categoryCounts = vodCategoryCounts,
                                             selectedCategoryExtId = selectedVodCat,
                                             items = vodItems,
+                                            providers = providers.filter { it.vodCount > 0 },
+                                            selectedProviderFilter = selectedVodProviderFilter,
+                                            sortMode = cinemaSortMode,
                                             isHydratingCategory = isHydratingCategory,
                                             searchQuery = searchQuery,
+                                            onSelectProviderFilter = viewModel::selectVodProviderFilter,
+                                            onSelectSortMode = viewModel::setCinemaSortMode,
                                             onSearchChange = viewModel::updateSearchQuery,
                                             onSelectCategory = viewModel::selectVodCategory,
                                             onOpenDetails = viewModel::openCinemaDetails,
@@ -691,8 +718,13 @@ fun VortixTVRoot(
                                             categoryCounts = seriesCategoryCounts,
                                             selectedCategoryExtId = selectedSeriesCat,
                                             items = seriesItems,
+                                            providers = providers.filter { it.seriesCount > 0 },
+                                            selectedProviderFilter = selectedSeriesProviderFilter,
+                                            sortMode = cinemaSortMode,
                                             isHydratingCategory = isHydratingCategory,
                                             searchQuery = searchQuery,
+                                            onSelectProviderFilter = viewModel::selectSeriesProviderFilter,
+                                            onSelectSortMode = viewModel::setCinemaSortMode,
                                             onSearchChange = viewModel::updateSearchQuery,
                                             onSelectCategory = viewModel::selectSeriesCategory,
                                             onOpenDetails = viewModel::openCinemaDetails,
@@ -714,7 +746,8 @@ fun VortixTVRoot(
                                             onResumeDownload = viewModel::resumeDownload,
                                             onPlayOfflineDownload = viewModel::playOfflineDownload,
                                             onDeleteOfflineDownload = viewModel::deleteDownload,
-                                            onPlayCatchUp = viewModel::playCatchUp
+                                            onPlayCatchUp = viewModel::playCatchUp,
+                                            onPlayCatchUpProgram = viewModel::playCatchUpByProgram
                                         )
 
                                         VortixDestination.RADIO -> RadioVisualizerScreen(
@@ -732,6 +765,9 @@ fun VortixTVRoot(
                                             dvrStorageMb = dvrRecordings.sumOf { it.fileSizeBytes } / 1_048_576f,
                                             drmCapabilities = drmCapabilities,
                                             appUpdateState = appUpdateState,
+                                            traktDeviceCode = traktDeviceCode,
+                                            isTraktSyncing = isTraktSyncing,
+                                            traktStatusText = traktStatusText,
                                             onAddSource = { viewModel.openAddSourceSheet(true) },
                                             onOpenQrSetup = { viewModel.openQrRemoteSetup(true) },
                                             onOpenProfileSwitcher = { viewModel.openProfileSwitcher(true) },
@@ -746,6 +782,12 @@ fun VortixTVRoot(
                                             onSetAutoCheckUpdates = viewModel::setAutoCheckUpdates,
                                             onSetAutoRotatePlayerLandscape = viewModel::setAutoRotatePlayerLandscape,
                                             onSetAudioSyncOffsetMs = viewModel::setAudioSyncOffsetMs,
+                                            onSetTimeshiftBufferMinutes = viewModel::setTimeshiftBufferMinutes,
+                                            onSetTraktAutoScrobble = viewModel::setTraktAutoScrobble,
+                                            onStartTraktLogin = viewModel::startTraktDeviceLogin,
+                                            onCancelTraktLogin = viewModel::cancelTraktDeviceLogin,
+                                            onSyncTraktNow = viewModel::syncTraktNow,
+                                            onDisconnectTrakt = viewModel::disconnectTrakt,
                                             onSetTmdbApiKey = {
                                                 viewModel.setTmdbApiKey(it)
                                                 viewModel.showStatus(
@@ -865,7 +907,12 @@ fun VortixTVRoot(
             }
 
             if (showOledScreensaver) {
-                OledAmbientScreensaver(onExit = { viewModel.setOledScreensaver(false) })
+                OledAmbientScreensaver(
+                    onExit = {
+                        lastInteractionMs.set(System.currentTimeMillis())
+                        viewModel.setOledScreensaver(false)
+                    }
+                )
             }
 
             if (showAddSource) {
@@ -893,7 +940,8 @@ fun VortixTVRoot(
             if (showQrRemoteSetup) {
                 QrRemoteSetupDialog(
                     portalState = lanPortalState,
-                    onDismiss = { viewModel.openQrRemoteSetup(false) }
+                    onDismiss = { viewModel.openQrRemoteSetup(false) },
+                    onStopServer = viewModel::stopLanCompanionServer
                 )
             }
 

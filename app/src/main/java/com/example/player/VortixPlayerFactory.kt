@@ -72,16 +72,27 @@ object VortixPlayerFactory {
         autoFrameRateEnabled: Boolean = true,
         preferredAudioLanguage: String = "",
         preferredSubtitleLanguage: String = "",
-        audioSyncProcessor: AudioSyncOffsetProcessor? = null
+        audioSyncProcessor: AudioSyncOffsetProcessor? = null,
+        timeshiftBackBufferMinutes: Int = 0,
+        handleAudioFocus: Boolean = true
     ): ExoPlayer {
-        val loadControl = DefaultLoadControl.Builder()
+        val backBufferMs = (timeshiftBackBufferMinutes.coerceIn(0, 30) * 60_000)
+        val loadControlBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 bufferProfile.minBufferMs,
                 bufferProfile.maxBufferMs,
                 bufferProfile.bufferForPlaybackMs,
                 bufferProfile.bufferForRebufferMs
             )
-            .build()
+        if (backBufferMs > 0) {
+            val maxHeap = Runtime.getRuntime().maxMemory().coerceAtLeast(128L * 1024L * 1024L)
+            val safeBackBytes = (maxHeap / 10L).coerceIn(16L * 1024L * 1024L, 48L * 1024L * 1024L).toInt()
+            loadControlBuilder
+                .setBackBuffer(backBufferMs, true)
+                .setTargetBufferBytes(safeBackBytes)
+                .setPrioritizeTimeOverSizeThresholds(false)
+        }
+        val loadControl = loadControlBuilder.build()
 
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -130,7 +141,7 @@ object VortixPlayerFactory {
 
         val player = ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
-            .setAudioAttributes(audioAttributes, true)
+            .setAudioAttributes(audioAttributes, handleAudioFocus)
             .setHandleAudioBecomingNoisy(true)
             .setVideoChangeFrameRateStrategy(
                 if (autoFrameRateEnabled) {
@@ -186,6 +197,12 @@ object VortixPlayerFactory {
         )
         val mediaItem = VortixDrmEngine.buildMediaItem(stream, resolvedUrl, localSubtitleUri)
         val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
+        if (localSubtitleUri != null) {
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .build()
+        }
         player.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
         player.prepare()
         player.playWhenReady = true

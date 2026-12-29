@@ -36,6 +36,7 @@ data class GlobalSearchResults(
 object GlobalSearchEngine {
     private val DIACRITICS_RE = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val PUNCT_RE = Regex("""[\-_'’.:/\\|()\[\]{},+!?@#%^&*=~`<>"]+""")
+    private val MULTI_SPACE_RE = Regex("\\s+")
 
     fun normalizeComparable(raw: String?): String {
         val trimmed = raw?.trim().orEmpty()
@@ -43,7 +44,7 @@ object GlobalSearchEngine {
         val decomposed = Normalizer.normalize(trimmed, Normalizer.Form.NFD)
         val noDiacritics = DIACRITICS_RE.replace(decomposed, "")
         return PUNCT_RE.replace(noDiacritics.lowercase(Locale.US), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(MULTI_SPACE_RE, " ")
             .trim()
     }
 

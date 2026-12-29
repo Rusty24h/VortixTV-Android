@@ -1165,4 +1165,231 @@ class VortixCoreEngineTest {
         assertEquals("", com.example.ui.components.formatRatingBadge("0.0"))
         assertEquals("", com.example.ui.components.formatRatingBadge("N/A"))
     }
+
+    @Test
+    fun roomMigration8To9PreservesStreamsAndAddsWatchlistWatchedLogoTraktColumns() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbFile = ctx.getDatabasePath("migration_test_v8_v9.db")
+        if (dbFile.exists()) dbFile.delete()
+        try {
+            val helper = object : android.database.sqlite.SQLiteOpenHelper(ctx, dbFile.name, null, 8) {
+                override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE stream_items (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "providerId INTEGER NOT NULL, externalId TEXT NOT NULL, categoryExternalId TEXT NOT NULL, " +
+                            "categoryName TEXT NOT NULL, contentType TEXT NOT NULL, title TEXT NOT NULL, " +
+                            "streamUrl TEXT NOT NULL, logoUrl TEXT NOT NULL, backdropUrl TEXT NOT NULL, " +
+                            "epgChannelId TEXT NOT NULL, channelNumber INTEGER NOT NULL, isFavorite INTEGER NOT NULL, " +
+                            "drmScheme TEXT NOT NULL, drmLicenseUrl TEXT NOT NULL, clearKeyIdHex TEXT NOT NULL, " +
+                            "clearKeyHex TEXT NOT NULL, httpHeadersJson TEXT NOT NULL, containerExt TEXT NOT NULL, " +
+                            "catchupType TEXT NOT NULL, catchupSource TEXT NOT NULL, catchupDays INTEGER NOT NULL, " +
+                            "plot TEXT NOT NULL, rating TEXT NOT NULL, year TEXT NOT NULL, genres TEXT NOT NULL, " +
+                            "director TEXT NOT NULL, `cast` TEXT NOT NULL, trailerUrl TEXT NOT NULL, " +
+                            "resumePositionMs INTEGER NOT NULL, durationMs INTEGER NOT NULL, " +
+                            "lastWatchedAt INTEGER NOT NULL, backupLinksJson TEXT NOT NULL, " +
+                            "isHidden INTEGER NOT NULL DEFAULT 0, customEpgChannelId TEXT NOT NULL DEFAULT '', " +
+                            "favoriteSortOrder INTEGER NOT NULL DEFAULT 0, customGroupName TEXT NOT NULL DEFAULT '')"
+                    )
+                    db.execSQL(
+                        "INSERT INTO stream_items (providerId,externalId,categoryExternalId,categoryName,contentType,title,streamUrl,logoUrl,backdropUrl,epgChannelId,channelNumber,isFavorite,drmScheme,drmLicenseUrl,clearKeyIdHex,clearKeyHex,httpHeadersJson,containerExt,catchupType,catchupSource,catchupDays,plot,rating,year,genres,director,`cast`,trailerUrl,resumePositionMs,durationMs,lastWatchedAt,backupLinksJson) " +
+                            "VALUES (1,'vod1','movies','Movies','VOD','Interstellar','https://example.com/movie.mp4','','','',0,0,'NONE','','','','{}','mp4','','',0,'','8.7','2014','','','','',0,0,0,'[]')"
+                    )
+                }
+                override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }
+            helper.writableDatabase.close()
+            helper.close()
+
+            val supportDb = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+            val cfg = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbFile.name)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(9) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        com.example.data.local.VortixDatabase.MIGRATION_8_9.migrate(db)
+                    }
+                })
+                .build()
+            val migrated = supportDb.create(cfg).writableDatabase
+            migrated.query("SELECT title, isInWatchlist, isWatched, customLogoUrl, traktId FROM stream_items").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Interstellar", c.getString(0))
+                assertEquals(0, c.getInt(1))
+                assertEquals(0, c.getInt(2))
+                assertEquals("", c.getString(3))
+                assertEquals(0, c.getInt(4))
+            }
+            migrated.close()
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    @Test
+    fun channelLogoResolverChapterDetectorAndTraktClientWorkEndToEnd() = kotlinx.coroutines.runBlocking {
+        // 1. ChannelLogoResolver priority: customLogoUrl -> logoUrl -> community tv-logos CDN
+        val resolver = com.example.data.remote.ChannelLogoResolver
+        assertEquals("espn", resolver.normalizeChannelSlug("US| ESPN 4K HEVC (RAW)"))
+        assertEquals("bbc-one", resolver.normalizeChannelSlug("[UK] BBC One FHD"))
+        assertTrue(resolver.buildCommunityLogoUrl("US | CNN 4K").endsWith("united-states/cnn-us.png"))
+        val chCustom = com.example.data.model.StreamItemEntity(
+            providerId = 1L, externalId = "1", categoryExternalId = "s",
+            contentType = com.example.data.model.ContentType.LIVE,
+            title = "US | ESPN 4K", streamUrl = "https://example.com/1.m3u8",
+            logoUrl = "https://provider.test/espn.png",
+            customLogoUrl = "https://custom.test/my-espn.png"
+        )
+        assertEquals("https://custom.test/my-espn.png", resolver.resolveLogoUrl(chCustom))
+        assertEquals("https://provider.test/espn.png", resolver.resolveLogoUrl(chCustom.copy(customLogoUrl = "")))
+        assertTrue(resolver.resolveLogoUrl(chCustom.copy(customLogoUrl = "", logoUrl = "")).contains("espn-us.png"))
+
+        // 2. ChapterSkipDetector extracts ID3 ChapterFrame TIT2 intro/recap & credits windows
+        val introFrame = androidx.media3.extractor.metadata.id3.ChapterFrame(
+            "ch1", 15_000, 105_000, 0L, 0L,
+            arrayOf(androidx.media3.extractor.metadata.id3.TextInformationFrame("TIT2", null, listOf("Opening Credits")))
+        )
+        val creditsFrame = androidx.media3.extractor.metadata.id3.ChapterFrame(
+            "ch4", 2_500_000, 2_700_000, 0L, 0L,
+            arrayOf(androidx.media3.extractor.metadata.id3.TextInformationFrame("TIT2", null, listOf("End Credits")))
+        )
+        val chapters = com.example.player.ChapterSkipDetector.extractChaptersFromMetadata(
+            androidx.media3.common.Metadata(introFrame, creditsFrame)
+        )
+        assertEquals(2, chapters.size)
+        val windows = com.example.player.ChapterSkipDetector.detectSkipWindows(chapters, durationMs = 2_700_000L)
+        assertTrue(windows.hasIntroChapter)
+        assertEquals(15_000L, windows.introStartMs)
+        assertEquals(105_000L, windows.introEndMs)
+        assertEquals("Skip Intro", windows.introLabel)
+        assertTrue(windows.hasCreditsChapter)
+        assertEquals(2_500_000L, windows.creditsStartMs)
+
+        // 3. TraktSyncClient Device OAuth + Scrobble + Bidirectional Sync over loopback HTTP
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        var sawScrobbleBody = ""
+        server.createContext("/oauth/device/code") { ex ->
+            val b = """{"device_code":"dev123","user_code":"VORTIX99","verification_url":"https://trakt.tv/activate","expires_in":600,"interval":3}""".toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/oauth/device/token") { ex ->
+            val b = """{"access_token":"tok_abc","refresh_token":"ref_xyz"}""".toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/users/settings") { ex ->
+            val b = """{"user":{"username":"rusty24h"}}""".toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/scrobble/start") { ex ->
+            sawScrobbleBody = ex.requestBody.bufferedReader().readText()
+            val b = """{"id":1}""".toByteArray()
+            ex.sendResponseHeaders(201, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/sync/history") { ex ->
+            val b = """{"added":{"movies":1}}""".toByteArray()
+            ex.sendResponseHeaders(201, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/sync/watchlist") { ex ->
+            val b = if (ex.requestMethod == "POST") """{"added":{"movies":1}}""".toByteArray()
+            else """[{"movie":{"title":"Dune: Part Two"}}]""".toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/sync/watched/movies") { ex ->
+            val b = """[{"movie":{"title":"Inception"}}]""".toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.createContext("/sync/watched/shows") { ex ->
+            val b = """[{"show":{"title":"Breaking Bad"}}]""".toByteArray()
+            ex.sendResponseHeaders(200, b.size.toLong())
+            ex.responseBody.use { it.write(b) }
+        }
+        server.start()
+        try {
+            val port = server.address.port
+            val trakt = com.example.data.remote.TraktSyncClient(okhttp3.OkHttpClient(), baseUrl = "http://127.0.0.1:$port")
+            val code = trakt.requestDeviceCode("cid_1").getOrThrow()
+            assertEquals("VORTIX99", code.userCode)
+            val auth = trakt.pollDeviceToken("cid_1", "sec_1", code.deviceCode) as com.example.data.remote.TraktPollResult.Authorized
+            assertEquals("rusty24h", auth.username)
+
+            val sampleMovie = com.example.data.model.StreamItemEntity(
+                providerId = 1L, externalId = "m1", categoryExternalId = "vod",
+                contentType = com.example.data.model.ContentType.VOD,
+                title = "EN | Interstellar (2014) [4K]", year = "2014", streamUrl = "https://example.com/m1.mp4"
+            )
+            assertTrue(trakt.scrobble("cid_1", auth.accessToken, "start", sampleMovie, 12.5f))
+            assertTrue(sawScrobbleBody.contains("Interstellar"))
+
+            val sync = trakt.syncWatchedAndWatchlist("cid_1", auth.accessToken, listOf(sampleMovie), listOf(sampleMovie)).getOrThrow()
+            assertEquals(1, sync.pushedWatchedCount)
+            assertTrue(sync.remoteWatchedTitles.contains("inception"))
+            assertTrue(sync.remoteWatchedTitles.contains("breaking bad"))
+            assertTrue(sync.remoteWatchlistTitles.contains("dune: part two"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun roomMigration9To10SubtitleTimestampShiftAndDrmQuoteGuardWorkCleanly() {
+        // 1. Subtitle timestamp shifting (SRT + WebVTT + clamp >= 0)
+        val srt = "1\n00:00:01,500 --> 00:00:04,250\nHello World\n"
+        val shiftedPlus = com.example.data.remote.OnlineSubtitleClient.shiftSubtitleTimestamps(srt, 1_750L)
+        assertTrue(shiftedPlus.contains("00:00:03,250 --> 00:00:06,000"))
+        val shiftedMinus = com.example.data.remote.OnlineSubtitleClient.shiftSubtitleTimestamps(srt, -3_000L)
+        assertTrue(shiftedMinus.contains("00:00:00,000 --> 00:00:01,250"))
+
+        val vtt = "WEBVTT\n\n00:59:59.000 --> 01:00:02.500\nLine\n"
+        val shiftedVtt = com.example.data.remote.OnlineSubtitleClient.shiftSubtitleTimestamps(vtt, 2_000L)
+        assertTrue(shiftedVtt.contains("01:00:01.000 --> 01:00:04.500"))
+
+        // 2. Single-quote input must never throw StringIndexOutOfBoundsException
+        assertNull(VortixDrmEngine.normalizeClearKeyLicenseJson("\""))
+        assertNull(VortixDrmEngine.normalizeClearKeyLicenseJson("'"))
+
+        // 3. Room MIGRATION_9_10 adds all 13 performance indexes cleanly
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbFile = ctx.getDatabasePath("migration_test_v9_v10.db")
+        if (dbFile.exists()) dbFile.delete()
+        try {
+            val helper = object : android.database.sqlite.SQLiteOpenHelper(ctx, dbFile.name, null, 9) {
+                override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+                    db.execSQL("CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, providerId INTEGER NOT NULL, externalId TEXT NOT NULL, name TEXT NOT NULL, contentType TEXT NOT NULL, isPinned INTEGER NOT NULL, isHidden INTEGER NOT NULL, isLocked INTEGER NOT NULL, sortOrder INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE stream_items (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, providerId INTEGER NOT NULL, externalId TEXT NOT NULL, categoryExternalId TEXT NOT NULL, contentType TEXT NOT NULL, title TEXT NOT NULL, isFavorite INTEGER NOT NULL, isHidden INTEGER NOT NULL, isInWatchlist INTEGER NOT NULL, isWatched INTEGER NOT NULL, customGroupName TEXT NOT NULL, channelNumber INTEGER NOT NULL, lastWatchedAt INTEGER NOT NULL, sortOrder INTEGER NOT NULL DEFAULT 0)")
+                    db.execSQL("CREATE TABLE epg_programs (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, providerId INTEGER NOT NULL, epgChannelId TEXT NOT NULL, title TEXT NOT NULL, startTimeMs INTEGER NOT NULL, endTimeMs INTEGER NOT NULL, hasArchive INTEGER NOT NULL)")
+                }
+                override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }
+            helper.writableDatabase.close()
+            helper.close()
+
+            val supportDb = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+            val cfg = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbFile.name)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(10) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        com.example.data.local.VortixDatabase.MIGRATION_9_10.migrate(db)
+                    }
+                })
+                .build()
+            val migrated = supportDb.create(cfg).writableDatabase
+            val indexNames = mutableSetOf<String>()
+            migrated.query("SELECT name FROM sqlite_master WHERE type='index'").use { c ->
+                while (c.moveToNext()) indexNames += c.getString(0)
+            }
+            assertTrue("Expected idx_stream_watchlist in $indexNames", indexNames.any { it.contains("watchlist", ignoreCase = true) })
+            assertTrue("Expected epg provider index in $indexNames", indexNames.any { it.contains("epg", ignoreCase = true) && it.contains("provider", ignoreCase = true) })
+            migrated.close()
+        } finally {
+            dbFile.delete()
+        }
+    }
 }

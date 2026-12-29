@@ -34,7 +34,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -46,6 +49,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Theaters
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -76,10 +80,12 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.CategoryEntity
+import com.example.data.model.CinemaSortMode
 import com.example.data.model.ContentType
 import com.example.data.model.DownloadStatus
 import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
+import com.example.data.model.ProviderEntity
 import com.example.data.model.StreamItemEntity
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
@@ -101,8 +107,13 @@ fun CinemaCatalogScreen(
     categoryCounts: Map<String, Int>,
     selectedCategoryExtId: String,
     items: List<StreamItemEntity>,
+    providers: List<ProviderEntity> = emptyList(),
+    selectedProviderFilter: Long = 0L,
+    sortMode: CinemaSortMode = CinemaSortMode.DEFAULT,
     isHydratingCategory: Boolean,
     searchQuery: String,
+    onSelectProviderFilter: (Long) -> Unit = {},
+    onSelectSortMode: (CinemaSortMode) -> Unit = {},
     onSearchChange: (String) -> Unit,
     onSelectCategory: (CategoryEntity?) -> Unit,
     onOpenDetails: (StreamItemEntity) -> Unit,
@@ -193,6 +204,45 @@ fun CinemaCatalogScreen(
             }
         }
 
+        // Playlist Filter + Sort Controls Strip
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (providers.size > 1) {
+                item(key = "cinema_prov_all") {
+                    VortixPillChip(
+                        label = "All Playlists",
+                        selected = selectedProviderFilter == 0L,
+                        compact = true,
+                        onClick = { onSelectProviderFilter(0L) },
+                        modifier = Modifier.testTag("cinema_provider_all")
+                    )
+                }
+                items(providers, key = { "cinema_prov_${it.id}" }) { p ->
+                    VortixPillChip(
+                        label = p.name,
+                        selected = selectedProviderFilter == p.id,
+                        compact = true,
+                        onClick = { onSelectProviderFilter(p.id) },
+                        modifier = Modifier.testTag("cinema_provider_${p.id}")
+                    )
+                }
+            }
+            items(CinemaSortMode.entries, key = { "sort_${it.name}" }) { mode ->
+                VortixPillChip(
+                    label = mode.label,
+                    selected = sortMode == mode,
+                    compact = true,
+                    leadingIcon = if (mode == CinemaSortMode.DEFAULT) Icons.AutoMirrored.Filled.Sort else null,
+                    onClick = { onSelectSortMode(mode) },
+                    modifier = Modifier.testTag("cinema_sort_${mode.name}")
+                )
+            }
+        }
+
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val useVerticalSidebar = maxWidth >= 620.dp && categories.isNotEmpty()
 
@@ -277,7 +327,10 @@ fun CinemaCatalogScreen(
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 ) {
                     if (!useVerticalSidebar && categories.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             item {
                                 VortixPillChip(
                                     label = "All",
@@ -320,8 +373,18 @@ fun CinemaCatalogScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Text("No $title", style = MaterialTheme.typography.titleMedium, color = colors.textMuted)
-                                if (categories.isEmpty()) {
+                                Text(
+                                    text = if (selectedProviderFilter > 0L) "No $title in this playlist" else "No $title",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textMuted
+                                )
+                                if (selectedProviderFilter > 0L) {
+                                    VortixTvButton(
+                                        label = "Show All Playlists",
+                                        primary = true,
+                                        onClick = { onSelectProviderFilter(0L) }
+                                    )
+                                } else if (categories.isEmpty()) {
                                     VortixTvButton(
                                         label = "Add Source",
                                         leadingIcon = Icons.Default.Add,
@@ -356,6 +419,7 @@ fun CinemaCatalogScreen(
                                                 AsyncImage(
                                                     model = item.logoUrl,
                                                     contentDescription = item.title,
+                                                    error = painterResource(R.drawable.img_cinema_hero_1798483784778),
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
                                                 )
@@ -390,6 +454,45 @@ fun CinemaCatalogScreen(
                                                         .background(Color.Black.copy(alpha = 0.72f))
                                                         .padding(horizontal = 5.dp, vertical = 2.dp)
                                                 )
+                                            }
+                                            if (item.isWatched || item.isInWatchlist) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(6.dp)
+                                                ) {
+                                                    if (item.isInWatchlist) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(4.dp))
+                                                                .background(Color.Black.copy(alpha = 0.74f))
+                                                                .padding(3.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Bookmark,
+                                                                contentDescription = "In My List",
+                                                                tint = colors.accentGlow,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    if (item.isWatched) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(4.dp))
+                                                                .background(Color.Black.copy(alpha = 0.74f))
+                                                                .padding(3.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.CheckCircle,
+                                                                contentDescription = "Watched",
+                                                                tint = DrmEmerald,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                         Column(
@@ -490,6 +593,7 @@ fun CinemaDetailsScreen(
     downloads: List<OfflineDownloadEntity>,
     moreLikeThis: List<StreamItemEntity>,
     isEnrichingMetadata: Boolean = false,
+    isFavoriteOverride: Boolean? = null,
     onBack: () -> Unit,
     onPlayMovie: (StreamItemEntity) -> Unit,
     onPlayEpisode: (StreamItemEntity, EpisodeEntity, List<EpisodeEntity>) -> Unit,
@@ -497,6 +601,9 @@ fun CinemaDetailsScreen(
     onDownloadEpisode: (StreamItemEntity, EpisodeEntity) -> Unit,
     onPlayOffline: (OfflineDownloadEntity) -> Unit,
     onToggleFavorite: (StreamItemEntity) -> Unit,
+    onToggleWatchlist: (StreamItemEntity) -> Unit = {},
+    onToggleWatched: (StreamItemEntity) -> Unit = {},
+    onToggleEpisodeWatched: (EpisodeEntity) -> Unit = {},
     onRefreshArtwork: (StreamItemEntity) -> Unit = {},
     onSelectSimilar: (StreamItemEntity) -> Unit,
     onDiscoverChip: (String) -> Unit
@@ -505,6 +612,7 @@ fun CinemaDetailsScreen(
     val colors = LocalVortixColors.current
     val context = LocalContext.current
     val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.img_cinema_hero_1798483784778) else null
+    val isFav = isFavoriteOverride ?: item.isFavorite
 
     val seasons = remember(episodes) {
         episodes.map { it.seasonNumber }.distinct().sorted()
@@ -552,10 +660,10 @@ fun CinemaDetailsScreen(
                         modifier = Modifier.testTag("cinema_details_back")
                     )
                     VortixTvIconButton(
-                        icon = if (item.isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
+                        icon = if (isFav) Icons.Default.Star else Icons.Outlined.StarOutline,
                         contentDescription = "Favorite",
-                        tint = if (item.isFavorite) RatingGold else Color.White,
-                        selected = item.isFavorite,
+                        tint = if (isFav) RatingGold else Color.White,
+                        selected = isFav,
                         onClick = { onToggleFavorite(item) }
                     )
                 }
@@ -582,17 +690,20 @@ fun CinemaDetailsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 6.dp)
                     ) {
+                        val isSeriesWithoutEpisodes = item.contentType == ContentType.SERIES && episodes.isEmpty()
                         VortixTvButton(
                             label = when {
-                                item.contentType == ContentType.SERIES -> "Play S${episodes.firstOrNull()?.seasonNumber ?: 1}E${episodes.firstOrNull()?.episodeNumber ?: 1}"
+                                isSeriesWithoutEpisodes -> if (isEnrichingMetadata) "Loading Episodes…" else "No Episodes"
+                                item.contentType == ContentType.SERIES -> "Play S${episodes.first().seasonNumber}E${episodes.first().episodeNumber}"
                                 item.resumePositionMs > 5000L -> "Resume"
                                 else -> "Play"
                             },
                             leadingIcon = Icons.Default.PlayArrow,
                             primary = true,
+                            enabled = !isSeriesWithoutEpisodes,
                             onClick = {
-                                if (item.contentType == ContentType.SERIES && episodes.isNotEmpty()) {
-                                    onPlayEpisode(item, episodes.first(), episodes)
+                                if (item.contentType == ContentType.SERIES) {
+                                    episodes.firstOrNull()?.let { ep -> onPlayEpisode(item, ep, episodes) }
                                 } else {
                                     onPlayMovie(item)
                                 }
@@ -638,6 +749,20 @@ fun CinemaDetailsScreen(
                         }
 
                         VortixTvButton(
+                            label = if (item.isInWatchlist) "In My List" else "My List",
+                            leadingIcon = if (item.isInWatchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                            onClick = { onToggleWatchlist(item) },
+                            modifier = Modifier.testTag("cinema_watchlist_button")
+                        )
+
+                        VortixTvButton(
+                            label = if (item.isWatched) "Watched" else "Mark Watched",
+                            leadingIcon = if (item.isWatched) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
+                            onClick = { onToggleWatched(item) },
+                            modifier = Modifier.testTag("cinema_watched_button")
+                        )
+
+                        VortixTvButton(
                             label = if (isEnrichingMetadata) "Enriching…" else "Refresh Artwork",
                             leadingIcon = Icons.Default.Refresh,
                             enabled = !isEnrichingMetadata,
@@ -672,7 +797,10 @@ fun CinemaDetailsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Episodes", style = MaterialTheme.typography.titleLarge)
                         if (seasons.isNotEmpty()) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 items(seasons) { seasonNum ->
                                     VortixPillChip(
                                         label = "Season $seasonNum",
@@ -706,9 +834,15 @@ fun CinemaDetailsScreen(
                             if (ep.durationSec > 0) {
                                 Text("${ep.durationSec / 60}m", style = VortixMonoStyle, color = colors.textMuted)
                             }
-                            if (ep.isCompleted) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = "Watched", tint = DrmEmerald, modifier = Modifier.size(18.dp))
-                            }
+                            VortixTvIconButton(
+                                icon = if (ep.isCompleted) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
+                                contentDescription = if (ep.isCompleted) "Mark unwatched" else "Mark watched",
+                                tint = if (ep.isCompleted) DrmEmerald else colors.textMuted,
+                                onClick = { onToggleEpisodeWatched(ep) },
+                                size = 36.dp,
+                                iconSize = 18.dp,
+                                modifier = Modifier.testTag("episode_watched_${ep.id}")
+                            )
                             VortixTvIconButton(
                                 icon = if (epDl?.status == DownloadStatus.COMPLETED) Icons.Default.DownloadDone else Icons.Default.Download,
                                 contentDescription = if (epDl?.status == DownloadStatus.COMPLETED) "Play offline" else "Download episode",
@@ -733,18 +867,106 @@ fun CinemaDetailsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("More Like This", style = MaterialTheme.typography.titleLarge)
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             items(moreLikeThis, key = { "sim_${it.id}" }) { sim ->
                                 VortixGlassCard(
                                     onClick = { onSelectSimilar(sim) },
-                                    modifier = Modifier.width(176.dp)
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier
+                                        .width(148.dp)
+                                        .testTag("similar_poster_${sim.id}")
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(sim.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        if (sim.year.isNotBlank()) {
-                                            Text(sim.year, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                                    Column {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(2f / 3f)
+                                                .background(colors.canvasBackground)
+                                        ) {
+                                            val simPoster = sim.logoUrl.ifBlank { sim.backdropUrl }
+                                            if (simPoster.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = simPoster,
+                                                    contentDescription = sim.title,
+                                                    error = painterResource(R.drawable.img_cinema_hero_1798483784778),
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(
+                                                            Brush.verticalGradient(
+                                                                listOf(colors.glassSurfaceElevated, colors.canvasBackground)
+                                                            )
+                                                        )
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Movie,
+                                                        contentDescription = null,
+                                                        tint = colors.textMuted.copy(alpha = 0.5f),
+                                                        modifier = Modifier.size(34.dp)
+                                                    )
+                                                }
+                                            }
+                                            VortixDrmBadge(
+                                                scheme = sim.drmScheme,
+                                                modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                            )
+                                            val simRating = formatRatingBadge(sim.rating)
+                                            if (simRating.isNotEmpty()) {
+                                                Text(
+                                                    text = "★ $simRating",
+                                                    style = VortixMonoStyle,
+                                                    color = RatingGold,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(6.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(Color.Black.copy(alpha = 0.72f))
+                                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            if (sim.isWatched) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.BottomEnd)
+                                                        .padding(6.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(Color.Black.copy(alpha = 0.74f))
+                                                        .padding(3.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = "Watched",
+                                                        tint = DrmEmerald,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = sim.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (sim.year.isNotBlank()) {
+                                                Text(
+                                                    text = sim.year,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.textMuted
+                                                )
+                                            }
                                         }
                                     }
                                 }
