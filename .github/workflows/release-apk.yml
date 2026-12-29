@@ -98,15 +98,12 @@ jobs:
           body: |
             ## VortixTV for Android TV, Tablet & Phone (${{ steps.tag.outputs.name }})
 
-            Complete Android port of VortixTV with native Media3 playback, hardware DRM, and OwnTV-inspired living-room features.
-
-            ### What's New & Core Highlights
-            - **VOD Skip Intro & Play Next**: Dismissible floating `Skip Intro (+85s)` pill, automatic end-credits `Up Next` countdown (for both Series episodes across seasons and VOD movies), and dedicated `−10s` / `+10s` / `Skip Intro` / `Play Next` OSD controls.
-            - **Auto Software-Decoder Fallback & Uncropped TV Focus**: Automatic fallback to software video decoders when hardware HEVC fails on 4K VOD, uncropped top/side poster focus highlights on Android TV, clean 1-decimal ratings (`★ 7.6`, hiding unrated `0`), and crisp channel logos across Live Guide & Global Search.
-            - **Live Protocol Polish & Clean UI**: Reconciled Stalker MAG / Xtream / M3U provider counts, cleanly grouped multi-playlist Live Guide rows with zero right-edge clipping, compact TV Startup Drawer, opaque high-contrast dialogs, and trimmed redundant hints.
-            - **Phone-First Controls, TMDB/Cinemeta, TV Home & Scheduled DVR**: Brightness/volume swipe gestures, Screen Lock, Auto-Rotate, TMDB/Cinemeta artwork enrichment, Android TV Home channels, PiP `RemoteAction` buttons, Custom Channel Groups, Scheduled DVR, External Player handoff, and live Audio Sync Offset (`−500..+500 ms`).
+            Native Android TV, Google TV, Tablet, and Phone IPTV & cinema player powered by Jetpack Compose, AndroidX Media3 (ExoPlayer + FFmpeg Audio), OkHttp, and Room SQLite.
 
             ### Installation
-            1. Download **`VortixTV-release.apk`** (or **`VortixTV-debug.apk`**) below.
-            2. On Android TV / Google TV, install via **Downloader**, **Send Files to TV**, or `adb install VortixTV-release.apk`.
+            1. Download **`VortixTV-release.apk`** (recommended, signed release build) or **`VortixTV-debug.apk`** below.
+            2. **Android TV / Google TV**: Transfer via USB drive, local network transfer, or `adb install -r VortixTV-release.apk`, and allow **Install unknown apps** when prompted to enable built-in updates via **Settings → Updates**.
+            3. **Android Phone / Tablet**: Tap the downloaded `.apk` to install.
+
+            ---
           files: dist-apks/*.apk
