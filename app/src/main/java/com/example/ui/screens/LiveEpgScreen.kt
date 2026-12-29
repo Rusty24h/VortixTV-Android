@@ -1309,6 +1309,7 @@ private fun EpgChannelRow(
         }
 
         // 2D EPG Program Cells synchronized with Timeline Ruler
+        val isWideViewport = LocalConfiguration.current.screenWidthDp >= 620
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -1321,18 +1322,14 @@ private fun EpgChannelRow(
                     onFocused = onHighlight,
                     selected = isSelected,
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    modifier = Modifier.width(460.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                    modifier = Modifier.width(if (isWideViewport) 380.dp else 230.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             VortixLiveDotBadge(isRecording = isRecording)
                             Text(
@@ -1340,15 +1337,19 @@ private fun EpgChannelRow(
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (channel.categoryName.isNotBlank()) {
+                            Text(
+                                text = channel.categoryName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            text = channel.categoryName.ifBlank { "Live Stream" },
-                            style = VortixMonoStyle,
-                            color = colors.textMuted,
-                            maxLines = 1
-                        )
                     }
                 }
             } else {
@@ -1606,7 +1607,7 @@ private fun ScheduleDvrDialog(
                     )
                 }
                 Text(
-                    text = "WorkManager will automatically wake and record this broadcast when it begins.",
+                    text = "Recording starts automatically at air time.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textMuted
                 )

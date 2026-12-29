@@ -102,6 +102,8 @@ data class PlaybackSession(
     val startPositionMs: Long = 0L,
     val nextEpisode: EpisodeEntity? = null,
     val activeEpisode: EpisodeEntity? = null,
+    val episodeList: List<EpisodeEntity> = emptyList(),
+    val nextStream: StreamItemEntity? = null,
     val isLocalRecording: Boolean = false,
     val localSubtitleUri: Uri? = null,
     val localSubtitleLabel: String = ""
@@ -153,6 +155,9 @@ class VortixViewModel(
     private val _selectedCustomGroup = MutableStateFlow("")
     val selectedCustomGroup: StateFlow<String> = _selectedCustomGroup.asStateFlow()
 
+    private val _hasLoadedLibrary = MutableStateFlow(false)
+    val hasLoadedLibrary: StateFlow<Boolean> = _hasLoadedLibrary.asStateFlow()
+
     fun emitRemoteKey(key: String) {
         _remoteKeyEvents.tryEmit(key)
     }
@@ -178,6 +183,8 @@ class VortixViewModel(
     init {
         viewModelScope.launch {
             repository.ensureDefaultProfile()
+            // Heal any partial sync provider counts asynchronously without blocking startup routing
+            launch { runCatching { repository.reconcileProviderCounts() } }
             val cfg = preferencesRepository.getCurrent()
 
             // Schedule periodic WorkManager background EPG sync
@@ -205,6 +212,8 @@ class VortixViewModel(
                     }
                 }
             }
+
+            _hasLoadedLibrary.value = true
 
             // Optional quiet EPG refresh on startup
             if (cfg.syncPlaylistsOnStartup) {
@@ -1202,6 +1211,11 @@ class VortixViewModel(
             _recentChannels.value = (listOf(item) + _recentChannels.value.filterNot { it.id == item.id }).take(12)
         }
         clearOnlineSubtitleState()
+        val nextVod = if (item.contentType == ContentType.VOD) {
+            val pool = channelList.ifEmpty { vodItems.value }.filter { it.contentType == ContentType.VOD }
+            val idx = pool.indexOfFirst { it.id == item.id }
+            if (idx >= 0 && idx + 1 < pool.size) pool[idx + 1] else pool.firstOrNull { it.id != item.id }
+        } else null
         viewModelScope.launch {
             val resolved = repository.resolvePlayableUrl(item, settings.value.preferredStreamFormat)
             repository.recordWatchProgress(item.id, item.resumePositionMs, item.durationMs, pid)
@@ -1212,7 +1226,8 @@ class VortixViewModel(
                 stream = item,
                 resolvedUrl = resolved,
                 channelList = if (item.contentType == ContentType.LIVE || item.contentType == ContentType.RADIO) channelList else emptyList(),
-                startPositionMs = if (item.contentType == ContentType.VOD) item.resumePositionMs else 0L
+                startPositionMs = if (item.contentType == ContentType.VOD) item.resumePositionMs else 0L,
+                nextStream = nextVod
             )
             if (item.contentType == ContentType.LIVE) {
                 repository.hydrateChannelShortEpg(item)
@@ -1222,8 +1237,10 @@ class VortixViewModel(
 
     fun playEpisode(series: StreamItemEntity, episode: EpisodeEntity, allEpisodes: List<EpisodeEntity>) {
         val pid = activeProfile.value.id
-        val currentIdx = allEpisodes.indexOfFirst { it.id == episode.id }
-        val nextEp = if (currentIdx >= 0 && currentIdx + 1 < allEpisodes.size) allEpisodes[currentIdx + 1] else null
+        val sortedEpisodes = allEpisodes.sortedWith(compareBy<EpisodeEntity> { it.seasonNumber }.thenBy { it.episodeNumber })
+        val currentIdx = sortedEpisodes.indexOfFirst { it.id == episode.id }
+        val nextEp = if (currentIdx >= 0 && currentIdx + 1 < sortedEpisodes.size) sortedEpisodes[currentIdx + 1] else null
+        clearOnlineSubtitleState()
         viewModelScope.launch {
             val resolved = repository.resolveEpisodePlayableUrl(series, episode)
             val epStream = series.copy(
@@ -1238,8 +1255,24 @@ class VortixViewModel(
                 subtitleTitle = "Season ${episode.seasonNumber}, Episode ${episode.episodeNumber}",
                 startPositionMs = episode.resumePositionMs,
                 nextEpisode = nextEp,
-                activeEpisode = episode
+                activeEpisode = episode,
+                episodeList = sortedEpisodes
             )
+        }
+    }
+
+    fun playNextInSession() {
+        val current = _playbackSession.value ?: return
+        val nextEp = current.nextEpisode
+        if (nextEp != null) {
+            val parentSeries = _selectedCinemaItem.value ?: current.stream
+            val pool = current.episodeList.ifEmpty { selectedSeriesEpisodes.value }
+            playEpisode(parentSeries, nextEp, pool)
+            return
+        }
+        val nextVod = current.nextStream
+        if (nextVod != null) {
+            playStream(nextVod, vodItems.value)
         }
     }
 

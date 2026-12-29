@@ -336,6 +336,7 @@ fun VortixTVRoot(
     val selectedCustomGroup by viewModel.selectedCustomGroup.collectAsStateWithLifecycle()
     val customGroupChannels by viewModel.customGroupChannels.collectAsStateWithLifecycle()
     val isEnrichingMetadata by viewModel.isEnrichingMetadata.collectAsStateWithLifecycle()
+    val hasLoadedLibrary by viewModel.hasLoadedLibrary.collectAsStateWithLifecycle()
     val activeRecordings by viewModel.activeRecordings.collectAsStateWithLifecycle()
     val syncProgress by viewModel.syncProgress.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -463,13 +464,7 @@ fun VortixTVRoot(
                     onJumpToChannelNumber = viewModel::playChannelByNumber,
                     onClose = { pos, dur -> viewModel.closePlayback(pos, dur) },
                     onSwitchChannel = { ch -> viewModel.playStream(ch, liveChannels.ifEmpty { activeSession.channelList }) },
-                    onPlayNextEpisode = {
-                        val nextEp = activeSession.nextEpisode
-                        val parentSeries = selectedCinemaItem ?: activeSession.stream
-                        if (nextEp != null) {
-                            viewModel.playEpisode(parentSeries, nextEp, selectedSeriesEpisodes)
-                        }
-                    },
+                    onPlayNextEpisode = viewModel::playNextInSession,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onToggleRecord = { ch -> viewModel.startOrToggleDvr(ch) },
                     onAddToMultiView = { ch ->
@@ -496,7 +491,7 @@ fun VortixTVRoot(
                     moreLikeThis = similar,
                     isEnrichingMetadata = isEnrichingMetadata,
                     onBack = viewModel::closeCinemaDetails,
-                    onPlayMovie = { viewModel.playStream(it, emptyList()) },
+                    onPlayMovie = { viewModel.playStream(it, vodItems) },
                     onPlayEpisode = viewModel::playEpisode,
                     onDownloadMovie = viewModel::downloadMovie,
                     onDownloadEpisode = viewModel::downloadEpisode,
@@ -602,6 +597,7 @@ fun VortixTVRoot(
                                             totalSeriesCount = seriesCount,
                                             syncProgress = syncProgress,
                                             isWideLayout = useSideRail,
+                                            hasLoadedLibrary = hasLoadedLibrary,
                                             onAddSource = { viewModel.openAddSourceSheet(true) },
                                             onOpenProfileSwitcher = { viewModel.openProfileSwitcher(true) },
                                             onNavigate = viewModel::navigateTo,

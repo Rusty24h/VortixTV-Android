@@ -280,6 +280,27 @@ class VortixRepository(
             updated
         }
 
+    suspend fun reconcileProviderCounts() = withContext(Dispatchers.IO) {
+        val allProviders = database.providerDao().getAll()
+        for (p in allProviders) {
+            val live = database.streamDao().countByProviderAndType(p.id, ContentType.LIVE) +
+                database.streamDao().countByProviderAndType(p.id, ContentType.RADIO)
+            val vod = database.streamDao().countByProviderAndType(p.id, ContentType.VOD)
+            val series = database.streamDao().countByProviderAndType(p.id, ContentType.SERIES)
+            val total = live + vod + series
+            if (total > 0 && (p.channelCount != live || p.vodCount != vod || p.seriesCount != series || p.accountStatus.isBlank())) {
+                database.providerDao().update(
+                    p.copy(
+                        channelCount = live,
+                        vodCount = vod,
+                        seriesCount = series,
+                        accountStatus = p.accountStatus.ifBlank { "Active" }
+                    )
+                )
+            }
+        }
+    }
+
     suspend fun deleteProvider(providerId: Long) = withContext(Dispatchers.IO) {
         database.streamDao().deleteForProvider(providerId)
         database.categoryDao().deleteForProvider(providerId)
@@ -482,26 +503,35 @@ class VortixRepository(
                 database.categoryDao().deleteForProvider(provider.id)
                 database.streamDao().deleteForProvider(provider.id)
                 database.epgDao().deleteForProvider(provider.id)
-                val summary = stalkerClient.syncPortalBatched(
-                    provider = provider,
-                    batchSize = 2500,
-                    onCategoriesBatch = { database.categoryDao().insertAll(it) },
-                    onStreamsBatch = { database.streamDao().insertAll(it) },
-                    onEpgBatch = { database.epgDao().insertAll(it) },
-                    onStage = { stage, pct ->
-                        _syncProgress.value = SyncProgress(true, "Stalker MAG", stage, pct)
-                    }
-                )
+                val summary = try {
+                    stalkerClient.syncPortalBatched(
+                        provider = provider,
+                        batchSize = 2500,
+                        onCategoriesBatch = { database.categoryDao().insertAll(it) },
+                        onStreamsBatch = { database.streamDao().insertAll(it) },
+                        onEpgBatch = { database.epgDao().insertAll(it) },
+                        onStage = { stage, pct ->
+                            _syncProgress.value = SyncProgress(true, "Stalker MAG", stage, pct)
+                        }
+                    )
+                } finally {
+                    reconcileProviderCounts()
+                }
+
+                val liveDb = database.streamDao().countByProviderAndType(provider.id, ContentType.LIVE) +
+                    database.streamDao().countByProviderAndType(provider.id, ContentType.RADIO)
+                val vodDb = database.streamDao().countByProviderAndType(provider.id, ContentType.VOD)
+                val seriesDb = database.streamDao().countByProviderAndType(provider.id, ContentType.SERIES)
 
                 updatedProvider = provider.copy(
                     stalkerToken = summary.token,
                     portalEndpoint = summary.endpoint,
-                    accountStatus = summary.accountStatus,
+                    accountStatus = summary.accountStatus.ifBlank { if (liveDb + vodDb + seriesDb > 0) "Active" else "" },
                     expiryDate = summary.expiryDate,
                     lastSyncedAt = System.currentTimeMillis(),
-                    channelCount = summary.channelCount,
-                    vodCount = summary.vodCount,
-                    seriesCount = summary.seriesCount
+                    channelCount = maxOf(summary.channelCount, liveDb),
+                    vodCount = maxOf(summary.vodCount, vodDb),
+                    seriesCount = maxOf(summary.seriesCount, seriesDb)
                 )
             }
         }

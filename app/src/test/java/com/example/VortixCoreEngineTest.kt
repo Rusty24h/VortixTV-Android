@@ -1156,5 +1156,13 @@ class VortixCoreEngineTest {
         val resolved = com.example.data.parser.XmltvEpgParser.resolveChannelPrograms(ch, epgByChannel, emptyMap())
         assertEquals(1, resolved.size)
         assertEquals("Correct Overridden Show", resolved.first().title)
+
+        // 5. Rating badge formatting hides zero/invalid and rounds floats to 1 decimal
+        assertEquals("7.6", com.example.ui.components.formatRatingBadge("7.649"))
+        assertEquals("8.1", com.example.ui.components.formatRatingBadge("8.146"))
+        assertEquals("8", com.example.ui.components.formatRatingBadge("8.00"))
+        assertEquals("", com.example.ui.components.formatRatingBadge("0"))
+        assertEquals("", com.example.ui.components.formatRatingBadge("0.0"))
+        assertEquals("", com.example.ui.components.formatRatingBadge("N/A"))
     }
 }

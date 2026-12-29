@@ -43,9 +43,9 @@ fun buildExtendedColors(accentTheme: AccentTheme, surfaceStyle: SurfaceStyle): V
             accent = accent,
             accentGlow = glow,
             canvasBackground = MidnightCanvas,
-            glassSurface = Color(0xC70E1420),
-            glassSurfaceElevated = Color(0xE0151E30),
-            glassBorder = Color(0x1EFFFFFF),
+            glassSurface = Color(0xD40E1420),
+            glassSurfaceElevated = Color(0xF6101726),
+            glassBorder = Color(0x20FFFFFF),
             focusedBorder = Color(0xFFFFFFFF),
             textMuted = TextSecondary,
             isLiquidGlass = true

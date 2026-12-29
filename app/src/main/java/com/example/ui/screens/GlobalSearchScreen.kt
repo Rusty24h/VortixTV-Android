@@ -57,6 +57,7 @@ import com.example.ui.components.VortixPillChip
 import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
 import com.example.ui.components.VortixTvIconButton
+import com.example.ui.components.formatRatingBadge
 import com.example.ui.theme.CatchUpSky
 import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
@@ -243,24 +244,12 @@ fun GlobalSearchScreen(
         }
 
         if (query.trim().length < 2) {
-            VortixGlassPanel(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Instant Cross-Library Search",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Type at least 2 characters — or use the Phone Companion keyboard — to search across every connected playlist's Live TV channels, On-Now & Upcoming EPG schedules, Movies, TV Series, and Groups.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textMuted
-                    )
-                }
-            }
+            Text(
+                text = "Type 2+ characters — tap Scan Remote Catalog for server-wide search.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         } else if (results.totalCount == 0 && !results.isSearching) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -497,9 +486,10 @@ private fun CinemaSearchResultCard(
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val formattedSearchRating = formatRatingBadge(item.rating)
                 val meta = buildList {
                     if (item.year.isNotBlank()) add(item.year)
-                    if (item.rating.isNotBlank()) add("★ ${item.rating}")
+                    if (formattedSearchRating.isNotEmpty()) add("★ $formattedSearchRating")
                     if (item.categoryName.isNotBlank()) add(item.categoryName)
                 }.joinToString("  •  ")
                 if (meta.isNotEmpty()) {

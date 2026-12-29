@@ -194,14 +194,15 @@ interface StreamDao {
     @Query(
         "SELECT * FROM stream_items WHERE contentType = :type AND isHidden = 0 " +
             "AND (:providerId = 0 OR providerId = :providerId) " +
-            "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
+            "ORDER BY CASE WHEN contentType != 'LIVE' AND (year != '' OR (rating != '' AND rating != '0' AND rating != '0.0')) THEN 0 ELSE 1 END, " +
+            "providerId ASC, sortOrder ASC, id ASC LIMIT :limit"
     )
     fun observeByType(type: ContentType, providerId: Long = 0L, limit: Int = 800): Flow<List<StreamItemEntity>>
 
     @Query(
         "SELECT * FROM stream_items WHERE contentType = :type AND isHidden = 0 AND categoryExternalId = :categoryExtId " +
             "AND (:providerId = 0 OR providerId = :providerId) " +
-            "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
+            "ORDER BY providerId ASC, sortOrder ASC, id ASC LIMIT :limit"
     )
     fun observeByTypeAndCategory(type: ContentType, categoryExtId: String, providerId: Long = 0L, limit: Int = 1500): Flow<List<StreamItemEntity>>
 
@@ -226,6 +227,9 @@ interface StreamDao {
 
     @Query("SELECT COUNT(*) FROM stream_items WHERE contentType = :type AND categoryExternalId = :categoryExtId")
     suspend fun countInCategory(type: ContentType, categoryExtId: String): Int
+
+    @Query("SELECT COUNT(*) FROM stream_items WHERE providerId = :providerId AND contentType = :type")
+    suspend fun countByProviderAndType(providerId: Long, type: ContentType): Int
 
     @Query("SELECT * FROM stream_items WHERE contentType = :type AND channelNumber = :channelNumber LIMIT 1")
     suspend fun findByChannelNumber(type: ContentType, channelNumber: Int): StreamItemEntity?

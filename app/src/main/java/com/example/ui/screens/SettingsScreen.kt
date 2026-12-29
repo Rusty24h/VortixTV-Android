@@ -746,7 +746,7 @@ private fun SettingsSectionContent(
                                 }
                             }
                             if (providers.isEmpty()) {
-                                Text("No playlists connected yet. Add an M3U, Xtream Codes, or Stalker MAG portal.", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                                Text("No playlists connected.", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                             } else {
                                 providers.forEach { provider ->
                                     val isAccountActive = provider.accountStatus.equals("Active", ignoreCase = true)
@@ -897,20 +897,18 @@ private fun SettingsSectionContent(
                             Text("TV Power-On & Background Sync", style = MaterialTheme.typography.titleLarge, color = Color.White)
                             SettingsToggleRow(
                                 label = "Auto-Start VortixTV on TV Boot",
-                                subtitle = "Automatically launch into your chosen Startup Screen when your Android TV powers on",
                                 checked = settings.autoStartOnBoot,
                                 onCheckedChange = onSetAutoStartOnBoot,
                                 testTag = "settings_autostart_boot_switch"
                             )
                             SettingsToggleRow(
                                 label = "Refresh EPG on App Launch",
-                                subtitle = "Quietly update XMLTV schedules in the background when VortixTV starts",
                                 checked = settings.syncPlaylistsOnStartup,
                                 onCheckedChange = onSetSyncPlaylistsOnStartup,
                                 testTag = "settings_sync_startup_switch"
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                            Text("Background WorkManager EPG Sync Schedule", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text("Background EPG Sync Schedule", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(0, 6, 12, 24).forEach { hrs ->
                                     VortixPillChip(
@@ -978,31 +976,28 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("TV Guide & Display Preferences", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text("TV Guide & Display", style = MaterialTheme.typography.titleLarge, color = Color.White)
                             SettingsToggleRow(
                                 label = "Show Channel Numbers (#)",
-                                subtitle = "Display channel numbers in TV Guide, Overlay Guide, and Player OSD",
                                 checked = settings.showChannelNumbers,
                                 onCheckedChange = onSetShowChannelNumbers,
                                 testTag = "settings_show_chno_switch"
                             )
                             SettingsToggleRow(
                                 label = "Show Live Video Preview in TV Guide",
-                                subtitle = "Auto-tune focused channel in the top-right preview window",
                                 checked = settings.showEpgPreview,
                                 onCheckedChange = onSetShowEpgPreview,
                                 testTag = "settings_show_preview_switch"
                             )
                             SettingsToggleRow(
-                                label = "Hide Provider Separator Banners (#####)",
-                                subtitle = "Filter out dummy header channels like ##### SPORTS 4K #####",
+                                label = "Hide Separator Banners (#####)",
+                                subtitle = "Filters dummy headers like ##### SPORTS #####",
                                 checked = settings.hideSeparatorChannels,
                                 onCheckedChange = onSetHideSeparatorChannels,
                                 testTag = "settings_hide_separators_switch"
                             )
                             SettingsToggleRow(
-                                label = "Use 24-Hour Clock Format",
-                                subtitle = "Switch between 24-hour (19:30) and 12-hour (7:30 PM) time",
+                                label = "Use 24-Hour Clock",
                                 checked = settings.use24HourClock,
                                 onCheckedChange = onSetUse24HourClock,
                                 testTag = "settings_24h_clock_switch"
@@ -1049,7 +1044,7 @@ private fun SettingsSectionContent(
                             Text("Cinema Artwork & Android TV Launcher", style = MaterialTheme.typography.titleLarge, color = Color.White)
                             SettingsToggleRow(
                                 label = "Auto-Enrich VOD & Series Artwork",
-                                subtitle = "Fetch HD posters, backdrops, ratings, cast & trailers via TMDB (or automatic free Cinemeta fallback)",
+                                subtitle = "Uses TMDB key if set, otherwise free Cinemeta",
                                 checked = settings.tmdbEnrichmentEnabled,
                                 onCheckedChange = onSetTmdbEnrichmentEnabled,
                                 testTag = "settings_tmdb_toggle"
@@ -1063,7 +1058,7 @@ private fun SettingsSectionContent(
                                     value = tmdbKeyDraft,
                                     onValueChange = { tmdbKeyDraft = it },
                                     label = { Text("TMDB API Key / Read Token (Optional)") },
-                                    placeholder = { Text("Leave blank for free Cinemeta fallback") },
+                                    placeholder = { Text("Blank = free Cinemeta") },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f).testTag("settings_tmdb_key_input")
                                 )
@@ -1082,9 +1077,9 @@ private fun SettingsSectionContent(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                    Text("Android TV Home Channels & Watch Next", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                                    Text("Android TV Home Channels", style = MaterialTheme.typography.titleSmall, color = Color.White)
                                     Text(
-                                        "Publish Favorites & Continue Watching directly onto your Android TV launcher",
+                                        "Publishes Favorites & Watch Next to TV launcher",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textMuted
                                     )
@@ -1142,34 +1137,31 @@ private fun SettingsSectionContent(
 
                             SettingsToggleRow(
                                 label = "Hardware Video Decoding",
-                                subtitle = "Use MediaCodec hardware acceleration (HEVC / H.264 / AV1)",
                                 checked = settings.preferHardwareDecoding,
                                 onCheckedChange = onSetPreferHardwareDecoding,
                                 testTag = "settings_hw_decode_switch"
                             )
                             SettingsToggleRow(
                                 label = "Auto Frame-Rate Matching (AFR)",
-                                subtitle = "Match TV display refresh rate to 24p / 50p / 60p streams",
+                                subtitle = "Matches TV refresh rate (24p / 50p / 60p)",
                                 checked = settings.autoFrameRateEnabled,
                                 onCheckedChange = onSetAutoFrameRate,
                                 testTag = "settings_afr_switch"
                             )
                             SettingsToggleRow(
                                 label = "Auto-Reconnect on Stream Drop",
-                                subtitle = "Automatically reconnect once after brief network interruptions",
                                 checked = settings.autoReconnectStream,
                                 onCheckedChange = onSetAutoReconnect,
                                 testTag = "settings_autoreconnect_switch"
                             )
                             SettingsToggleRow(
-                                label = "Auto-Play Next Episode",
+                                label = "Auto-Play Next Episode / Movie",
                                 checked = settings.autoPlayNextEpisode,
                                 onCheckedChange = onSetAutoPlayNext,
                                 testTag = "settings_autoplay_next_switch"
                             )
                             SettingsToggleRow(
                                 label = "Auto-Rotate Player to Landscape (Phone)",
-                                subtitle = "Automatically switch to widescreen landscape during mobile video playback",
                                 checked = settings.autoRotatePlayerLandscape,
                                 onCheckedChange = onSetAutoRotatePlayerLandscape,
                                 testTag = "settings_auto_rotate_switch"
@@ -1364,7 +1356,6 @@ private fun SettingsSectionContent(
                             )
                             SettingsToggleRow(
                                 label = "Confirm Back Twice to Exit App",
-                                subtitle = "Prevents accidental exit on Android TV remotes",
                                 checked = settings.confirmBackToExit,
                                 onCheckedChange = onSetConfirmBackToExit,
                                 testTag = "settings_confirm_exit_switch"
@@ -1531,7 +1522,7 @@ private fun SettingsSectionContent(
                             }
                             if (hiddenChannels.isEmpty()) {
                                 Text(
-                                    "No hidden channels. Use Manage Channel in the Live TV Guide to hide unwanted channels.",
+                                    "No hidden channels — hide from Live TV → Manage Channel.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textMuted
                                 )
@@ -1639,7 +1630,7 @@ private fun SettingsSectionContent(
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Backup & Restore", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text("Export or restore all playlists, profiles, favorites, group pins/locks, and TiviMate preferences.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                            Text("Includes playlists, profiles, favorites, groups & settings.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 VortixTvButton(
                                     label = "Export JSON",
@@ -1729,7 +1720,7 @@ private fun SettingsSectionContent(
                             } else {
                                 Text(
                                     text = appUpdateState.message.ifBlank {
-                                        "Check GitHub Releases to download and install the latest VortixTV APK directly on this device."
+                                        "Tap Check Now to check GitHub Releases."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (appUpdateState.stage == UpdateStage.ERROR) LiveRed else Color.White.copy(alpha = 0.88f),
@@ -1840,7 +1831,6 @@ private fun SettingsSectionContent(
                             Text("Release Channel & Automation", style = MaterialTheme.typography.titleMedium, color = Color.White)
                             SettingsToggleRow(
                                 label = "Check for Updates Automatically (24h)",
-                                subtitle = "Quietly check GitHub Releases on launch and show a subtle badge when a new APK is ready",
                                 checked = settings.autoCheckUpdates,
                                 onCheckedChange = onSetAutoCheckUpdates,
                                 testTag = "settings_auto_updates_switch"
@@ -1877,7 +1867,7 @@ private fun SettingsSectionContent(
                                     VortixStatusBadge("v${appUpdateState.currentVersion} • BUILD ${appUpdateState.currentVersionCode}", colors.accentGlow)
                                 }
                                 Text(
-                                    text = "Created by Rusty24h • IPTV & Hardware-DRM Player for Android TV, Tablet & Phone",
+                                    text = "By Rusty24h • Android TV, Tablet & Phone",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textMuted
                                 )
@@ -2242,8 +2232,8 @@ private fun StartupBehaviorDrawer(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxHeight()
+            .widthIn(max = 400.dp)
             .fillMaxWidth(0.88f)
-            .widthIn(max = 390.dp)
             .clip(shape)
             .background(Color(0xFA0A0F1A))
             .border(1.dp, colors.accent.copy(alpha = 0.55f), shape)
@@ -2255,18 +2245,12 @@ private fun StartupBehaviorDrawer(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "Startup Destination",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White
-                )
-                Text(
-                    text = "Where VortixTV opens on launch or TV boot",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted
-                )
-            }
+            Text(
+                text = "Startup Destination",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
             VortixTvIconButton(
                 icon = Icons.Default.Close,
                 contentDescription = "Close startup drawer",
@@ -2337,13 +2321,15 @@ private fun StartupBehaviorDrawer(
                             ),
                             color = fg
                         )
-                        Text(
-                            text = behavior.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = subFg,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (behavior == StartupBehavior.LAST_CHANNEL) {
+                            Text(
+                                text = behavior.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = subFg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     if (selected) {
                         Icon(

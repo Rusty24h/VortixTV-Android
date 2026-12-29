@@ -101,12 +101,10 @@ jobs:
             Complete Android port of VortixTV with native Media3 playback, hardware DRM, and OwnTV-inspired living-room features.
 
             ### What's New & Core Highlights
-            - **Phone-First Player & Global Search Polish**: Left/right vertical drag for Brightness & Volume, double-tap seek/channel zap, Screen Lock with floating Unlock pill, Auto-Rotate to Landscape, responsive 2-row phone OSD, and full-width single-line phone Global Search.
-            - **TMDB & Cinemeta Artwork Enrichment**: Automatic HD posters, 16:9 hero backdrops, ratings, cast, directors, and trailers for Movies & Series (official TMDB API key support + zero-key Cinemeta fallback).
-            - **Android TV Home Channels & Watch Next**: Native `TvContractCompat` Favorites launcher channel, Watch Next integration, and `vortixtv://play/<streamId>` deep-link playback.
-            - **MediaSession, PiP `RemoteAction` & Cast Handoff**: Lock-screen/Bluetooth media controls, floating System PiP buttons (`CH −`, `Play/Pause`, `CH +`), and 1-tap Cast / External Player (`VLC / MX / Nova / Web Video Caster`) handoff.
-            - **Custom Channel Organization & Scheduled DVR**: Custom channel groups, Favorite ordering, per-channel Custom EPG ID override, Hidden Channels manager, and timed `WorkManager` DVR recordings directly from upcoming EPG broadcasts.
-            - **Live Audio Sync Offset & Startup Drawer**: `−500 ms` to `+500 ms` PCM lip-sync adjustment for Bluetooth/soundbars, slide-over Startup Destination drawer, FFmpeg AC3/DTS/TrueHD software decoding, and Hardware DRM (Widevine / PlayReady / ClearKey).
+            - **VOD Skip Intro & Play Next**: Dismissible floating `Skip Intro (+85s)` pill, automatic end-credits `Up Next` countdown (for both Series episodes across seasons and VOD movies), and dedicated `−10s` / `+10s` / `Skip Intro` / `Play Next` OSD controls.
+            - **Auto Software-Decoder Fallback & Uncropped TV Focus**: Automatic fallback to software video decoders when hardware HEVC fails on 4K VOD, uncropped top/side poster focus highlights on Android TV, clean 1-decimal ratings (`★ 7.6`, hiding unrated `0`), and crisp channel logos across Live Guide & Global Search.
+            - **Live Protocol Polish & Clean UI**: Reconciled Stalker MAG / Xtream / M3U provider counts, cleanly grouped multi-playlist Live Guide rows with zero right-edge clipping, compact TV Startup Drawer, opaque high-contrast dialogs, and trimmed redundant hints.
+            - **Phone-First Controls, TMDB/Cinemeta, TV Home & Scheduled DVR**: Brightness/volume swipe gestures, Screen Lock, Auto-Rotate, TMDB/Cinemeta artwork enrichment, Android TV Home channels, PiP `RemoteAction` buttons, Custom Channel Groups, Scheduled DVR, External Player handoff, and live Audio Sync Offset (`−500..+500 ms`).
 
             ### Installation
             1. Download **`VortixTV-release.apk`** (or **`VortixTV-debug.apk`**) below.

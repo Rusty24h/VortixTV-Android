@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -369,6 +370,23 @@ fun VortixTvIconButton(
     }
 }
 
+/**
+ * Formats provider/TMDB/IMDb ratings cleanly (e.g. "7.649" -> "7.6") and hides
+ * missing/zero ratings ("0", "0.0", "N/A", blank) so cards never show "★ 0".
+ */
+fun formatRatingBadge(raw: String): String {
+    val cleaned = raw.trim()
+    if (cleaned.isEmpty()) return ""
+    val num = cleaned.replace(",", ".").toDoubleOrNull() ?: return ""
+    if (num <= 0.0 || num.isNaN() || num.isInfinite()) return ""
+    val rounded = kotlin.math.round(num * 10.0) / 10.0
+    return if (rounded % 1.0 == 0.0) {
+        rounded.toInt().toString()
+    } else {
+        String.format(java.util.Locale.US, "%.1f", rounded)
+    }
+}
+
 @Composable
 fun VortixChannelLogoBox(
     logoUrl: String,
@@ -377,37 +395,59 @@ fun VortixChannelLogoBox(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalVortixColors.current
-    Box(
+    BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier.background(
             Brush.radialGradient(
-                colors = listOf(Color(0xFF283244), Color(0xFF101624))
+                colors = listOf(Color(0xFF232D40), Color(0xFF0E1420))
             )
         )
     ) {
+        val isCompactTile = maxWidth < 80.dp || maxHeight < 56.dp
         if (logoUrl.isNotBlank()) {
-            // Soft frosted neutral pill behind IPTV channel PNGs so dark/black text logos stay legible
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .padding(14.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.88f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                AsyncImage(
-                    model = logoUrl,
-                    contentDescription = title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
+            if (isCompactTile) {
+                // Compact tile (Guide row / Search row): generous image area on subtle frosted matte
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(2.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xFFE6ECF5).copy(alpha = 0.88f))
+                        .padding(3.dp)
+                ) {
+                    AsyncImage(
+                        model = logoUrl,
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else {
+                // Wide Home shelf card: refined compact logo plaque centered in obsidian frame
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp, vertical = 18.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFE8EEF6).copy(alpha = 0.90f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    AsyncImage(
+                        model = logoUrl,
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         } else {
             Icon(
                 imageVector = fallbackIcon,
                 contentDescription = null,
                 tint = colors.textMuted.copy(alpha = 0.55f),
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(if (isCompactTile) 18.dp else 32.dp)
             )
         }
     }

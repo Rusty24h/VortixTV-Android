@@ -88,6 +88,7 @@ import com.example.ui.components.VortixPillChip
 import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
 import com.example.ui.components.VortixTvIconButton
+import com.example.ui.components.formatRatingBadge
 import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
@@ -333,9 +334,9 @@ fun CinemaCatalogScreen(
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 148.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(bottom = 32.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(top = 12.dp, start = 8.dp, end = 8.dp, bottom = 32.dp),
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         ) {
                             items(items, key = { it.id }) { item ->
@@ -376,9 +377,10 @@ fun CinemaCatalogScreen(
                                                 scheme = item.drmScheme,
                                                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
                                             )
-                                            if (item.rating.isNotBlank()) {
+                                            val formattedRating = formatRatingBadge(item.rating)
+                                            if (formattedRating.isNotEmpty()) {
                                                 Text(
-                                                    text = "★ ${item.rating}",
+                                                    text = "★ $formattedRating",
                                                     style = VortixMonoStyle,
                                                     color = RatingGold,
                                                     modifier = Modifier
@@ -567,7 +569,8 @@ fun CinemaDetailsScreen(
                     ) {
                         VortixDrmBadge(item.drmScheme)
                         if (item.year.isNotBlank()) Text(item.year, style = VortixMonoStyle, color = colors.textMuted)
-                        if (item.rating.isNotBlank()) Text("★ ${item.rating}", style = VortixMonoStyle, color = RatingGold)
+                        val formattedDetailRating = formatRatingBadge(item.rating)
+                        if (formattedDetailRating.isNotEmpty()) Text("★ $formattedDetailRating", style = VortixMonoStyle, color = RatingGold)
                     }
                     Text(item.title, style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold))
                     if (item.plot.isNotBlank()) {
@@ -729,7 +732,10 @@ fun CinemaDetailsScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("More Like This", style = MaterialTheme.typography.titleLarge)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             items(moreLikeThis, key = { "sim_${it.id}" }) { sim ->
                                 VortixGlassCard(
                                     onClick = { onSelectSimilar(sim) },

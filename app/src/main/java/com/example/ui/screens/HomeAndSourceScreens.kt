@@ -88,6 +88,7 @@ import com.example.ui.components.VortixLiveDotBadge
 import com.example.ui.components.VortixPillChip
 import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
+import com.example.ui.components.formatRatingBadge
 import com.example.ui.theme.CatchUpSky
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
@@ -109,6 +110,7 @@ fun HomeScreen(
     totalSeriesCount: Int = seriesItems.size,
     syncProgress: SyncProgress,
     isWideLayout: Boolean,
+    hasLoadedLibrary: Boolean = true,
     onAddSource: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onNavigate: (VortixDestination) -> Unit,
@@ -140,9 +142,13 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .height(heroHeight)
             ) {
-                val heroArtwork: Any = featured?.backdropUrl?.takeIf { it.isNotBlank() }
-                    ?: featured?.logoUrl?.takeIf { it.isNotBlank() }
-                    ?: R.drawable.img_cinema_hero_1798483784778
+                // Never stretch a low-res Live TV channel logo across the 1920px hero backdrop
+                val heroArtwork: Any = when {
+                    featured == null -> R.drawable.img_cinema_hero_1798483784778
+                    featured.backdropUrl.isNotBlank() -> featured.backdropUrl
+                    featured.contentType != ContentType.LIVE && featured.logoUrl.isNotBlank() -> featured.logoUrl
+                    else -> R.drawable.img_cinema_hero_1798483784778
+                }
 
                 AsyncImage(
                     model = heroArtwork,
@@ -285,8 +291,9 @@ fun HomeScreen(
                             if (featured.year.isNotBlank()) {
                                 Text(featured.year, style = VortixMonoStyle, color = Color.White.copy(alpha = 0.85f))
                             }
-                            if (featured.rating.isNotBlank()) {
-                                Text("★ ${featured.rating}", style = VortixMonoStyle, color = RatingGold)
+                            val formattedHeroRating = formatRatingBadge(featured.rating)
+                            if (formattedHeroRating.isNotEmpty()) {
+                                Text("★ $formattedHeroRating", style = VortixMonoStyle, color = RatingGold)
                             }
                             if (featured.categoryName.isNotBlank()) {
                                 Text(
@@ -299,16 +306,31 @@ fun HomeScreen(
                             }
                         }
 
-                        Text(
-                            text = featured.title,
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                fontSize = if (isWideLayout) 30.sp else 26.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (featured.contentType == ContentType.LIVE && featured.logoUrl.isNotBlank()) {
+                                VortixChannelLogoBox(
+                                    logoUrl = featured.logoUrl,
+                                    title = featured.title,
+                                    fallbackIcon = Icons.Default.LiveTv,
+                                    modifier = Modifier
+                                        .size(width = 62.dp, height = 40.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            }
+                            Text(
+                                text = featured.title,
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontSize = if (isWideLayout) 30.sp else 26.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
                         if (featured.plot.isNotBlank()) {
                             Text(
@@ -348,8 +370,8 @@ fun HomeScreen(
                                 modifier = Modifier.testTag("hero_secondary_button")
                             )
                         }
-                    } else {
-                        // Clean First-Launch Hero (Zero onboarding clutter)
+                    } else if (hasLoadedLibrary) {
+                        // Clean First-Launch Hero (only shown once Room finishes loading with 0 sources)
                         Text(
                             text = "VortixTV",
                             style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Bold),
@@ -538,17 +560,6 @@ fun HomeScreen(
 }
 
 @Composable
-private fun CompactHeroNavLink(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-            color = Color.White.copy(alpha = 0.88f)
-        )
-    }
-}
-
-@Composable
 private fun ShelfHeaderRow(
     title: String,
     horizontalPad: androidx.compose.ui.unit.Dp,
@@ -582,7 +593,7 @@ private fun LandscapeShelfSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ShelfHeaderRow(title = title, horizontalPad = horizontalPad, onSeeAll = onSeeAll)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = horizontalPad),
+            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(items, key = { "${title}_${it.id}" }) { item ->
@@ -707,7 +718,7 @@ private fun PosterShelfSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ShelfHeaderRow(title = title, horizontalPad = horizontalPad, onSeeAll = onSeeAll)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = horizontalPad),
+            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(items, key = { "${title}_${it.id}" }) { item ->

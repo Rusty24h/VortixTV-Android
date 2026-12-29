@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.example.data.model.BufferProfile
 import com.example.data.model.DrmScheme
@@ -106,6 +107,20 @@ object VortixPlayerFactory {
                 }
             )
             setEnableDecoderFallback(true)
+            if (!preferHardwareDecoding) {
+                setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                    val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                        mimeType,
+                        requiresSecureDecoder,
+                        requiresTunnelingDecoder
+                    )
+                    decoders.sortedBy { info ->
+                        val name = info.name.lowercase(Locale.US)
+                        val isSw = info.softwareOnly || name.startsWith("c2.android.") || name.startsWith("omx.google.")
+                        if (isSw) 0 else 1
+                    }
+                }
+            }
         }
 
         val audioAttributes = AudioAttributes.Builder()

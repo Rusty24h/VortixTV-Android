@@ -330,7 +330,7 @@ fun QrRemoteSetupDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Scan with your phone on the same Wi-Fi to add playlists, control your TV with a remote & search keyboard, or download/restore backups.",
+                                text = "Scan on the same Wi-Fi for remote control, playlists & backups.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textMuted
                             )
