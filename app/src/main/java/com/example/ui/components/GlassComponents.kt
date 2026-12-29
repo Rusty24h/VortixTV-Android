@@ -1,0 +1,637 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
+import com.example.data.model.DrmScheme
+import com.example.ui.theme.CatchUpSky
+import com.example.ui.theme.DrmEmerald
+import com.example.ui.theme.LiveRed
+import com.example.ui.theme.LocalVortixColors
+import com.example.ui.theme.RatingGold
+import com.example.ui.theme.RecordingRose
+import com.example.ui.theme.VortixMonoStyle
+
+@Composable
+fun VortixAtmosphericCanvas(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = LocalVortixColors.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.canvasBackground)
+            .drawBehind {
+                if (colors.isLiquidGlass) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(colors.accent.copy(alpha = 0.11f), Color.Transparent),
+                            center = Offset(size.width * 0.12f, size.height * 0.06f),
+                            radius = size.maxDimension * 0.48f
+                        )
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(colors.accentGlow.copy(alpha = 0.06f), Color.Transparent),
+                            center = Offset(size.width * 0.92f, size.height * 0.88f),
+                            radius = size.maxDimension * 0.42f
+                        )
+                    )
+                }
+            },
+        content = content
+    )
+}
+
+@Composable
+fun VortixGlassCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(12.dp),
+    selected: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(12.dp),
+    onFocused: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = LocalVortixColors.current
+    var isFocused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.04f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "tv_focus_scale"
+    )
+
+    val borderColor = when {
+        isFocused -> colors.focusedBorder
+        selected -> colors.accent
+        else -> colors.glassBorder
+    }
+    val borderWidth: Dp = if (isFocused) 2.dp else if (selected) 1.5.dp else 1.dp
+    val bgBrush = Brush.verticalGradient(
+        colors = listOf(
+            if (isFocused || selected) colors.glassSurfaceElevated else colors.glassSurface,
+            colors.glassSurface
+        )
+    )
+
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        Box(
+            modifier = modifier
+                .zIndex(if (isFocused) 2f else 0f)
+                .scale(scale)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(shape)
+                .background(bgBrush)
+                .border(BorderStroke(borderWidth, borderColor), shape)
+                .onFocusChanged {
+                    isFocused = it.isFocused
+                    if (it.isFocused) onFocused?.invoke()
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = androidx.compose.material3.ripple(color = colors.accentGlow),
+                    onClick = onClick
+                )
+                .padding(contentPadding),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun VortixGlassPanel(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp),
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = LocalVortixColors.current
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(colors.glassSurface)
+                .border(BorderStroke(1.dp, colors.glassBorder), shape)
+                .padding(contentPadding),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun VortixPillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    badgeText: String? = null,
+    compact: Boolean = false
+) {
+    val colors = LocalVortixColors.current
+    var isFocused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.04f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "pill_focus_scale"
+    )
+    val shape = RoundedCornerShape(50)
+    val bgColor = when {
+        isFocused -> Color.White
+        selected -> colors.accent
+        else -> colors.glassSurface
+    }
+    val borderColor = when {
+        isFocused -> colors.focusedBorder
+        selected -> colors.accentGlow
+        else -> colors.glassBorder
+    }
+    val fgColor = if (isFocused) Color.Black else Color.White
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .zIndex(if (isFocused) 2f else 0f)
+            .scale(scale)
+            .defaultMinSize(minWidth = 48.dp, minHeight = if (compact) 38.dp else 44.dp)
+            .clip(shape)
+            .background(bgColor)
+            .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (compact) 13.dp else 16.dp, vertical = if (compact) 7.dp else 9.dp)
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = if (isFocused) Color.Black else if (selected) Color.White else colors.textMuted,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Medium),
+            color = fgColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!badgeText.isNullOrBlank()) {
+            Text(
+                text = badgeText,
+                style = VortixMonoStyle,
+                color = if (isFocused) Color.Black.copy(alpha = 0.75f) else colors.textMuted
+            )
+        }
+    }
+}
+
+@Composable
+fun VortixTvButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    compact: Boolean = false
+) {
+    val colors = LocalVortixColors.current
+    var isFocused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused && enabled) 1.04f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "tv_btn_scale"
+    )
+    val shape = RoundedCornerShape(10.dp)
+    val bgColor = when {
+        !enabled -> Color.White.copy(alpha = 0.12f)
+        isFocused -> Color.White
+        primary -> colors.accent
+        else -> colors.glassSurfaceElevated
+    }
+    val fgColor = when {
+        !enabled -> Color.White.copy(alpha = 0.4f)
+        isFocused -> Color.Black
+        else -> Color.White
+    }
+    val borderColor = when {
+        isFocused -> Color.White
+        primary -> colors.accentGlow.copy(alpha = 0.7f)
+        else -> Color.White.copy(alpha = 0.24f)
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        modifier = modifier
+            .zIndex(if (isFocused) 2f else 0f)
+            .scale(scale)
+            .defaultMinSize(minWidth = 48.dp, minHeight = if (compact) 40.dp else 44.dp)
+            .clip(shape)
+            .background(bgColor)
+            .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 8.dp else 10.dp)
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (primary || isFocused) FontWeight.Bold else FontWeight.SemiBold
+            ),
+            color = fgColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun VortixTvIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    selected: Boolean = false,
+    size: Dp = 42.dp,
+    iconSize: Dp = 20.dp
+) {
+    val colors = LocalVortixColors.current
+    var isFocused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (isFocused) 1.08f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "tv_icon_btn_scale"
+    )
+    val bgColor = when {
+        isFocused -> Color.White
+        selected -> colors.accent.copy(alpha = 0.30f)
+        else -> Color.White.copy(alpha = 0.08f)
+    }
+    val resolvedTint = if (isFocused) Color.Black else tint
+    val borderColor = when {
+        isFocused -> Color.White
+        selected -> colors.accentGlow
+        else -> Color.White.copy(alpha = 0.16f)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .zIndex(if (isFocused) 2f else 0f)
+            .scale(scale)
+            .size(size)
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(if (isFocused) 2.dp else 1.dp, borderColor, CircleShape)
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable(onClick = onClick)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = resolvedTint,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
+fun VortixChannelLogoBox(
+    logoUrl: String,
+    title: String,
+    fallbackIcon: ImageVector,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalVortixColors.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.background(
+            Brush.radialGradient(
+                colors = listOf(Color(0xFF283244), Color(0xFF101624))
+            )
+        )
+    ) {
+        if (logoUrl.isNotBlank()) {
+            // Soft frosted neutral pill behind IPTV channel PNGs so dark/black text logos stay legible
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .padding(14.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.88f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                AsyncImage(
+                    model = logoUrl,
+                    contentDescription = title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                tint = colors.textMuted.copy(alpha = 0.55f),
+                modifier = Modifier.size(34.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun VortixTvStepperRow(
+    label: String,
+    valueText: String,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    sliderValue: Float,
+    sliderRange: ClosedFloatingPointRange<Float>,
+    onSliderChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    sliderTestTag: String = ""
+) {
+    val colors = LocalVortixColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VortixTvIconButton(
+                    icon = Icons.Default.Remove,
+                    contentDescription = "Decrease $label",
+                    onClick = onDecrement,
+                    size = 36.dp,
+                    iconSize = 18.dp
+                )
+                Text(
+                    text = valueText,
+                    style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold),
+                    color = colors.accentGlow
+                )
+                VortixTvIconButton(
+                    icon = Icons.Default.Add,
+                    contentDescription = "Increase $label",
+                    onClick = onIncrement,
+                    size = 36.dp,
+                    iconSize = 18.dp
+                )
+            }
+        }
+        Slider(
+            value = sliderValue.coerceIn(sliderRange.start, sliderRange.endInclusive),
+            onValueChange = onSliderChange,
+            valueRange = sliderRange,
+            modifier = if (sliderTestTag.isNotBlank()) Modifier.testTag(sliderTestTag) else Modifier
+        )
+    }
+}
+
+@Composable
+fun VortixStatusBadge(
+    text: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = tint.copy(alpha = 0.18f),
+        shape = RoundedCornerShape(4.dp),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = VortixMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
+            color = tint,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun VortixDrmBadge(scheme: DrmScheme, modifier: Modifier = Modifier) {
+    if (scheme == DrmScheme.NONE) return
+    val tint = when (scheme) {
+        DrmScheme.WIDEVINE -> DrmEmerald
+        DrmScheme.PLAYREADY -> CatchUpSky
+        DrmScheme.CLEARKEY -> RatingGold
+        DrmScheme.NONE -> Color.Transparent
+    }
+    VortixStatusBadge(text = "DRM", tint = tint, modifier = modifier)
+}
+
+@Composable
+fun VortixLiveDotBadge(isRecording: Boolean = false, modifier: Modifier = Modifier) {
+    val tint = if (isRecording) RecordingRose else LiveRed
+    Surface(
+        color = tint,
+        shape = RoundedCornerShape(4.dp),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+            Text(
+                text = if (isRecording) "REC" else "LIVE",
+                style = VortixMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+                color = Color.White,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+fun ParentalPinDialog(
+    title: String,
+    subtitle: String,
+    expectedPin: String?,
+    onDismiss: () -> Unit,
+    onPinConfirmed: (String) -> Unit
+) {
+    var entered by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = LocalVortixColors.current.glassSurfaceElevated,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+            }
+        },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = LocalVortixColors.current.textMuted)
+                    Spacer(Modifier.height(16.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    repeat(4) { idx ->
+                        val filled = idx < entered.length
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (filled) MaterialTheme.colorScheme.primary
+                                    else Color.White.copy(alpha = 0.16f)
+                                )
+                        )
+                    }
+                }
+                if (errorText != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(errorText!!, color = LiveRed, style = MaterialTheme.typography.labelMedium)
+                }
+                Spacer(Modifier.height(16.dp))
+                val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("C", "0", "<"))
+                rows.forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+                        row.forEach { key ->
+                            VortixGlassCard(
+                                onClick = {
+                                    errorText = null
+                                    when (key) {
+                                        "C" -> entered = ""
+                                        "<" -> if (entered.isNotEmpty()) entered = entered.dropLast(1)
+                                        else -> if (entered.length < 4) {
+                                            entered += key
+                                            if (entered.length == 4) {
+                                                if (expectedPin == null || entered == expectedPin) {
+                                                    onPinConfirmed(entered)
+                                                } else {
+                                                    errorText = "Incorrect PIN"
+                                                    entered = ""
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .testTag("pin_key_$key")
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    if (key == "<") {
+                                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace", modifier = Modifier.size(20.dp))
+                                    } else {
+                                        Text(key, style = MaterialTheme.typography.titleLarge)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (expectedPin == null) {
+                Button(
+                    enabled = entered.length == 4,
+                    onClick = { onPinConfirmed(entered) },
+                    modifier = Modifier.testTag("pin_confirm_button")
+                ) {
+                    Text("Save")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

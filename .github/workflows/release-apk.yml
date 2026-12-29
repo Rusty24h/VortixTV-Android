@@ -1,0 +1,115 @@
+name: Build and Release VortixTV APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Prepare signing keystores
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkey -v -keystore debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > my-upload-key.jks
+            echo "STORE_PASSWORD=${{ secrets.STORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+            if [ -n "${{ secrets.KEY_ALIAS }}" ]; then
+              echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+            else
+              echo "KEY_ALIAS=upload" >> "$GITHUB_ENV"
+            fi
+            echo "Using persistent release signing keystore from GitHub Secrets."
+          elif [ ! -f my-upload-key.jks ]; then
+            echo "::warning::KEYSTORE_BASE64 secret not set! Generating an ephemeral keystore — OTA self-updates require a persistent signing key."
+            keytool -genkey -v -keystore my-upload-key.jks \
+              -storepass vortixrelease -alias upload -keypass vortixrelease \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=VortixTV Release,O=VortixTV,C=US"
+            echo "STORE_PASSWORD=vortixrelease" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=vortixrelease" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=upload" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Build Debug & Release APKs
+        run: |
+          ./gradlew :app:assembleDebug :app:assembleRelease
+          mkdir -p dist-apks
+          cp app/build/outputs/apk/debug/*.apk dist-apks/VortixTV-debug.apk
+          cp app/build/outputs/apk/release/*.apk dist-apks/VortixTV-release.apk
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vortixtv-apks
+          path: dist-apks/*.apk
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "name=${{ github.event.inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release with APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: VortixTV ${{ steps.tag.outputs.name }}
+          generate_release_notes: true
+          body: |
+            ## VortixTV for Android TV, Tablet & Phone (${{ steps.tag.outputs.name }})
+
+            Complete Android port of VortixTV with native Media3 playback, hardware DRM, and OwnTV-inspired living-room features.
+
+            ### Highlights
+            - **Production Package & R8 Optimization**: Permanent `com.rusty24h.vortixtv` application ID, R8 code shrinking & resource optimization, persistent OTA release signing, and lossless Room database migrations.
+            - **FFmpeg Software Audio Decoder**: Built-in Media3 FFmpeg extension decoding AC3, E-AC3 (Dolby Digital+), DTS, TrueHD, and FLAC natively on Android TV boxes without passthrough hardware.
+            - **Unified Global Search & Fuzzy XMLTV EPG**: Search across Live TV, On-Now/Upcoming EPG programs, Movies, Series, Categories, and remote Xtream/Stalker catalogs — plus Tizen-ported fuzzy XMLTV channel alias matching.
+            - **Startup & Background Sync Engine**: Dedicated Startup & Sync settings (boot straight to Home, Live Guide, Last Played Channel, Movies, Series, Multi-View, or Search), Android TV Boot-to-App receiver, and periodic `WorkManager` EPG auto-sync.
+            - **Playlist Editor, Audio/Subtitle Defaults & Online Subtitles**: Edit playlists in place with per-playlist User-Agent, set preferred Audio & Subtitle languages, and search/download online subtitles directly inside the Player.
+            - **Phone Companion Remote, Keyboard & Backup**: 3-tab LAN mobile web portal for adding playlists, D-pad/volume/channel remote control, instant TV search keyboard, and 1-tap JSON backup download/restore.
+            - **System PiP & Silent Update Checks**: Android TV Picture-in-Picture mode, silent 24h update checks with subtle sidebar badge, and built-in GitHub Releases APK self-updater.
+
+            ### Installation
+            1. Download **`VortixTV-release.apk`** (or **`VortixTV-debug.apk`**) below.
+            2. On Android TV / Google TV, install via **Downloader**, **Send Files to TV**, or `adb install VortixTV-release.apk`.
+          files: dist-apks/*.apk

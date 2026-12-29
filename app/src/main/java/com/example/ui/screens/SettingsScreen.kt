@@ -1,0 +1,1979 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.AccentTheme
+import com.example.data.model.BufferProfile
+import com.example.data.model.CategoryEntity
+import com.example.data.model.ProviderEntity
+import com.example.data.model.ProviderType
+import com.example.data.model.StartupBehavior
+import com.example.data.model.StbModel
+import com.example.data.model.StreamOutputFormat
+import com.example.data.model.SubtitleEncoding
+import com.example.data.model.SurfaceStyle
+import com.example.data.model.UserAgentPreset
+import com.example.data.model.UserProfileEntity
+import com.example.data.model.VortixSettings
+import com.example.data.remote.AppUpdateManager
+import com.example.data.remote.AppUpdateState
+import com.example.data.remote.LanRemoteSetupServer
+import com.example.data.remote.UpdateStage
+import com.example.player.DeviceDrmCapabilities
+import com.example.player.VideoAspectMode
+import com.example.player.VortixPlayerFactory
+import com.example.ui.components.ParentalPinDialog
+import com.example.ui.components.VortixGlassCard
+import com.example.ui.components.VortixGlassPanel
+import com.example.ui.components.VortixPillChip
+import com.example.ui.components.VortixStatusBadge
+import com.example.ui.components.VortixTvButton
+import com.example.ui.components.VortixTvIconButton
+import com.example.ui.components.VortixTvStepperRow
+import com.example.ui.theme.CatchUpSky
+import com.example.ui.theme.DrmEmerald
+import com.example.ui.theme.LiveRed
+import com.example.ui.theme.LocalVortixColors
+import com.example.ui.theme.RatingGold
+import com.example.ui.theme.VortixMonoStyle
+import java.util.Locale
+
+private enum class SettingsSection(val label: String, val icon: ImageVector) {
+    SOURCES("Playlists & Profiles", Icons.Default.Person),
+    STARTUP("Startup & Sync", Icons.Default.PowerSettingsNew),
+    APPEARANCE("Appearance & UI", Icons.Default.Palette),
+    PLAYBACK("Playback & DRM", Icons.Default.Security),
+    EPG("TV Guide (EPG)", Icons.Default.LiveTv),
+    REMOTE("Remote & OSD", Icons.Default.Gamepad),
+    SUBTITLES("Subtitles", Icons.Default.ClosedCaption),
+    PARENTAL("Parental & Groups", Icons.Default.Lock),
+    BACKUP("Backup & Restore", Icons.Default.Storage),
+    UPDATES("Updates", Icons.Default.SystemUpdate),
+    ABOUT("About", Icons.Default.Info)
+}
+
+private val TRACK_LANGUAGE_OPTIONS = listOf(
+    "" to "Auto / Off",
+    "en" to "English",
+    "ar" to "Arabic",
+    "fr" to "French",
+    "es" to "Spanish",
+    "de" to "German",
+    "tr" to "Turkish",
+    "hi" to "Hindi",
+    "pt" to "Portuguese",
+    "it" to "Italian"
+)
+
+@Composable
+fun SettingsScreen(
+    settings: VortixSettings,
+    activeProfile: UserProfileEntity,
+    providers: List<ProviderEntity>,
+    categories: List<CategoryEntity>,
+    offlineStorageMb: Float,
+    dvrStorageMb: Float,
+    drmCapabilities: DeviceDrmCapabilities,
+    appUpdateState: AppUpdateState = AppUpdateState(),
+    onAddSource: () -> Unit,
+    onOpenQrSetup: () -> Unit,
+    onOpenProfileSwitcher: () -> Unit,
+    onUpdateProvider: (ProviderEntity, Boolean) -> Unit = { _, _ -> },
+    onResyncProvider: (ProviderEntity) -> Unit,
+    onDeleteProvider: (ProviderEntity) -> Unit,
+    onSetStartupBehavior: (StartupBehavior) -> Unit = {},
+    onSetAutoStartOnBoot: (Boolean) -> Unit = {},
+    onSetSyncPlaylistsOnStartup: (Boolean) -> Unit = {},
+    onSetPreferredAudioLanguage: (String) -> Unit = {},
+    onSetPreferredSubtitleLanguage: (String) -> Unit = {},
+    onSetAutoCheckUpdates: (Boolean) -> Unit = {},
+    onSetAccentTheme: (AccentTheme) -> Unit,
+    onSetSurfaceStyle: (SurfaceStyle) -> Unit,
+    onSetBufferProfile: (BufferProfile) -> Unit,
+    onSetPreferredStreamFormat: (StreamOutputFormat) -> Unit,
+    onSetUserAgentPreset: (UserAgentPreset) -> Unit,
+    onSetDefaultAspectMode: (String) -> Unit,
+    onSetAutoReconnect: (Boolean) -> Unit,
+    onSetZapDebounce: (Int) -> Unit,
+    onSetOsdTimeoutSeconds: (Int) -> Unit,
+    onSetShowChannelNumbers: (Boolean) -> Unit,
+    onSetShowEpgPreview: (Boolean) -> Unit,
+    onSetHideSeparatorChannels: (Boolean) -> Unit,
+    onSetUse24HourClock: (Boolean) -> Unit,
+    onSetShowPlayerClock: (Boolean) -> Unit,
+    onSetConfirmBackToExit: (Boolean) -> Unit,
+    onSetEpgOffsetMinutes: (Int) -> Unit,
+    onSetEpgUpdateHours: (Int) -> Unit,
+    onRefreshAllEpg: () -> Unit,
+    onClearEpgCache: () -> Unit,
+    onSetPreferHardwareDecoding: (Boolean) -> Unit,
+    onSetAutoFrameRate: (Boolean) -> Unit,
+    onSetAutoPlayNext: (Boolean) -> Unit,
+    onSetSkipIntroSeconds: (Int) -> Unit,
+    onSetOledIdleMinutes: (Int) -> Unit,
+    onSetSubtitleEncoding: (SubtitleEncoding) -> Unit,
+    onSetSubtitleFontSize: (Int) -> Unit,
+    onSetSubtitleOffsetMs: (Long) -> Unit,
+    onSetSubtitleBgOpacity: (Float) -> Unit,
+    onSetParentalPin: (String, Boolean) -> Unit,
+    onToggleCatPin: (CategoryEntity) -> Unit,
+    onToggleCatHide: (CategoryEntity) -> Unit,
+    onToggleCatLock: (CategoryEntity) -> Unit,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
+    onLaunchOledScreensaver: () -> Unit,
+    onProbeHardwareDrm: () -> Unit,
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadAndInstallUpdate: () -> Unit = {},
+    onInstallDownloadedUpdate: () -> Unit = {},
+    onOpenUnknownSourcesSettings: () -> Unit = {},
+    onOpenExternalUrl: (String) -> Unit = {}
+) {
+    val colors = LocalVortixColors.current
+    var activeSection by remember { mutableStateOf(SettingsSection.SOURCES) }
+    var showPinSetup by remember { mutableStateOf(false) }
+    var editingProvider by remember { mutableStateOf<ProviderEntity?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) onExportBackup(uri) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) onImportBackup(uri) }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color.White
+            )
+            VortixStatusBadge(activeSection.label.uppercase(), colors.accentGlow)
+        }
+
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val isTwoPane = maxWidth >= 680.dp
+
+            if (isTwoPane) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    // Left Section Navigation Rail (all 11 sections fit simultaneously on 1080p TV)
+                    VortixGlassPanel(
+                        contentPadding = PaddingValues(6.dp),
+                        modifier = Modifier
+                            .width(232.dp)
+                            .fillMaxHeight()
+                    ) {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            items(SettingsSection.entries) { section ->
+                                val selected = activeSection == section
+                                var isFocused by remember { mutableStateOf(false) }
+                                val rowBg = when {
+                                    isFocused -> Color.White
+                                    selected -> colors.accent.copy(alpha = 0.26f)
+                                    else -> Color.Transparent
+                                }
+                                val fg = when {
+                                    isFocused -> Color.Black
+                                    selected -> Color.White
+                                    else -> colors.textMuted
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(rowBg)
+                                        .border(
+                                            width = if (isFocused) 2.dp else if (selected) 1.dp else 0.dp,
+                                            color = if (isFocused) Color.White else if (selected) colors.accent else Color.Transparent,
+                                            shape = RoundedCornerShape(9.dp)
+                                        )
+                                        .onFocusChanged { isFocused = it.isFocused }
+                                        .clickable { activeSection = section }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .testTag("settings_section_${section.name}")
+                                ) {
+                                    Icon(
+                                        imageVector = section.icon,
+                                        contentDescription = null,
+                                        tint = fg,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = section.label,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Normal
+                                        ),
+                                        color = fg,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (section == SettingsSection.UPDATES && appUpdateState.stage == UpdateStage.UPDATE_AVAILABLE) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(DrmEmerald)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right Section Detail Content
+                    SettingsSectionContent(
+                        section = activeSection,
+                        settings = settings,
+                        activeProfile = activeProfile,
+                        providers = providers,
+                        categories = categories,
+                        offlineStorageMb = offlineStorageMb,
+                        dvrStorageMb = dvrStorageMb,
+                        drmCapabilities = drmCapabilities,
+                        appUpdateState = appUpdateState,
+                        onAddSource = onAddSource,
+                        onOpenQrSetup = onOpenQrSetup,
+                        onOpenProfileSwitcher = onOpenProfileSwitcher,
+                        onEditProvider = { editingProvider = it },
+                        onResyncProvider = onResyncProvider,
+                        onDeleteProvider = onDeleteProvider,
+                        onSetStartupBehavior = onSetStartupBehavior,
+                        onSetAutoStartOnBoot = onSetAutoStartOnBoot,
+                        onSetSyncPlaylistsOnStartup = onSetSyncPlaylistsOnStartup,
+                        onSetPreferredAudioLanguage = onSetPreferredAudioLanguage,
+                        onSetPreferredSubtitleLanguage = onSetPreferredSubtitleLanguage,
+                        onSetAutoCheckUpdates = onSetAutoCheckUpdates,
+                        onSetAccentTheme = onSetAccentTheme,
+                        onSetSurfaceStyle = onSetSurfaceStyle,
+                        onSetBufferProfile = onSetBufferProfile,
+                        onSetPreferredStreamFormat = onSetPreferredStreamFormat,
+                        onSetUserAgentPreset = onSetUserAgentPreset,
+                        onSetDefaultAspectMode = onSetDefaultAspectMode,
+                        onSetAutoReconnect = onSetAutoReconnect,
+                        onSetZapDebounce = onSetZapDebounce,
+                        onSetOsdTimeoutSeconds = onSetOsdTimeoutSeconds,
+                        onSetShowChannelNumbers = onSetShowChannelNumbers,
+                        onSetShowEpgPreview = onSetShowEpgPreview,
+                        onSetHideSeparatorChannels = onSetHideSeparatorChannels,
+                        onSetUse24HourClock = onSetUse24HourClock,
+                        onSetShowPlayerClock = onSetShowPlayerClock,
+                        onSetConfirmBackToExit = onSetConfirmBackToExit,
+                        onSetEpgOffsetMinutes = onSetEpgOffsetMinutes,
+                        onSetEpgUpdateHours = onSetEpgUpdateHours,
+                        onRefreshAllEpg = onRefreshAllEpg,
+                        onClearEpgCache = onClearEpgCache,
+                        onSetPreferHardwareDecoding = onSetPreferHardwareDecoding,
+                        onSetAutoFrameRate = onSetAutoFrameRate,
+                        onSetAutoPlayNext = onSetAutoPlayNext,
+                        onSetSkipIntroSeconds = onSetSkipIntroSeconds,
+                        onSetOledIdleMinutes = onSetOledIdleMinutes,
+                        onSetSubtitleEncoding = onSetSubtitleEncoding,
+                        onSetSubtitleFontSize = onSetSubtitleFontSize,
+                        onSetSubtitleOffsetMs = onSetSubtitleOffsetMs,
+                        onSetSubtitleBgOpacity = onSetSubtitleBgOpacity,
+                        onOpenPinSetup = { showPinSetup = true },
+                        onSetParentalPin = onSetParentalPin,
+                        onToggleCatPin = onToggleCatPin,
+                        onToggleCatHide = onToggleCatHide,
+                        onToggleCatLock = onToggleCatLock,
+                        onTriggerExport = { exportLauncher.launch("vortixtv-backup.vortix.json") },
+                        onTriggerImport = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                        onLaunchOledScreensaver = onLaunchOledScreensaver,
+                        onProbeHardwareDrm = onProbeHardwareDrm,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+                        onInstallDownloadedUpdate = onInstallDownloadedUpdate,
+                        onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+                        onOpenExternalUrl = onOpenExternalUrl,
+                        onJumpToUpdates = {
+                            activeSection = SettingsSection.UPDATES
+                            onCheckForUpdates()
+                        },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+            } else {
+                // Compact Phone Layout: Section Pills + Section Content
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(SettingsSection.entries) { section ->
+                            VortixPillChip(
+                                label = section.label,
+                                selected = activeSection == section,
+                                onClick = { activeSection = section },
+                                leadingIcon = section.icon,
+                                modifier = Modifier.testTag("settings_section_${section.name}")
+                            )
+                        }
+                    }
+
+                    SettingsSectionContent(
+                        section = activeSection,
+                        settings = settings,
+                        activeProfile = activeProfile,
+                        providers = providers,
+                        categories = categories,
+                        offlineStorageMb = offlineStorageMb,
+                        dvrStorageMb = dvrStorageMb,
+                        drmCapabilities = drmCapabilities,
+                        appUpdateState = appUpdateState,
+                        onAddSource = onAddSource,
+                        onOpenQrSetup = onOpenQrSetup,
+                        onOpenProfileSwitcher = onOpenProfileSwitcher,
+                        onEditProvider = { editingProvider = it },
+                        onResyncProvider = onResyncProvider,
+                        onDeleteProvider = onDeleteProvider,
+                        onSetStartupBehavior = onSetStartupBehavior,
+                        onSetAutoStartOnBoot = onSetAutoStartOnBoot,
+                        onSetSyncPlaylistsOnStartup = onSetSyncPlaylistsOnStartup,
+                        onSetPreferredAudioLanguage = onSetPreferredAudioLanguage,
+                        onSetPreferredSubtitleLanguage = onSetPreferredSubtitleLanguage,
+                        onSetAutoCheckUpdates = onSetAutoCheckUpdates,
+                        onSetAccentTheme = onSetAccentTheme,
+                        onSetSurfaceStyle = onSetSurfaceStyle,
+                        onSetBufferProfile = onSetBufferProfile,
+                        onSetPreferredStreamFormat = onSetPreferredStreamFormat,
+                        onSetUserAgentPreset = onSetUserAgentPreset,
+                        onSetDefaultAspectMode = onSetDefaultAspectMode,
+                        onSetAutoReconnect = onSetAutoReconnect,
+                        onSetZapDebounce = onSetZapDebounce,
+                        onSetOsdTimeoutSeconds = onSetOsdTimeoutSeconds,
+                        onSetShowChannelNumbers = onSetShowChannelNumbers,
+                        onSetShowEpgPreview = onSetShowEpgPreview,
+                        onSetHideSeparatorChannels = onSetHideSeparatorChannels,
+                        onSetUse24HourClock = onSetUse24HourClock,
+                        onSetShowPlayerClock = onSetShowPlayerClock,
+                        onSetConfirmBackToExit = onSetConfirmBackToExit,
+                        onSetEpgOffsetMinutes = onSetEpgOffsetMinutes,
+                        onSetEpgUpdateHours = onSetEpgUpdateHours,
+                        onRefreshAllEpg = onRefreshAllEpg,
+                        onClearEpgCache = onClearEpgCache,
+                        onSetPreferHardwareDecoding = onSetPreferHardwareDecoding,
+                        onSetAutoFrameRate = onSetAutoFrameRate,
+                        onSetAutoPlayNext = onSetAutoPlayNext,
+                        onSetSkipIntroSeconds = onSetSkipIntroSeconds,
+                        onSetOledIdleMinutes = onSetOledIdleMinutes,
+                        onSetSubtitleEncoding = onSetSubtitleEncoding,
+                        onSetSubtitleFontSize = onSetSubtitleFontSize,
+                        onSetSubtitleOffsetMs = onSetSubtitleOffsetMs,
+                        onSetSubtitleBgOpacity = onSetSubtitleBgOpacity,
+                        onOpenPinSetup = { showPinSetup = true },
+                        onSetParentalPin = onSetParentalPin,
+                        onToggleCatPin = onToggleCatPin,
+                        onToggleCatHide = onToggleCatHide,
+                        onToggleCatLock = onToggleCatLock,
+                        onTriggerExport = { exportLauncher.launch("vortixtv-backup.vortix.json") },
+                        onTriggerImport = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                        onLaunchOledScreensaver = onLaunchOledScreensaver,
+                        onProbeHardwareDrm = onProbeHardwareDrm,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onDownloadAndInstallUpdate = onDownloadAndInstallUpdate,
+                        onInstallDownloadedUpdate = onInstallDownloadedUpdate,
+                        onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+                        onOpenExternalUrl = onOpenExternalUrl,
+                        onJumpToUpdates = {
+                            activeSection = SettingsSection.UPDATES
+                            onCheckForUpdates()
+                        },
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+
+    if (showPinSetup) {
+        ParentalPinDialog(
+            title = "Set 4-Digit PIN",
+            subtitle = "",
+            expectedPin = null,
+            onDismiss = { showPinSetup = false },
+            onPinConfirmed = { pin ->
+                onSetParentalPin(pin, true)
+                showPinSetup = false
+            }
+        )
+    }
+
+    val provToEdit = editingProvider
+    if (provToEdit != null) {
+        EditProviderDialog(
+            provider = provToEdit,
+            onDismiss = { editingProvider = null },
+            onSave = { updated, resync ->
+                editingProvider = null
+                onUpdateProvider(updated, resync)
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsSectionContent(
+    section: SettingsSection,
+    settings: VortixSettings,
+    activeProfile: UserProfileEntity,
+    providers: List<ProviderEntity>,
+    categories: List<CategoryEntity>,
+    offlineStorageMb: Float,
+    dvrStorageMb: Float,
+    drmCapabilities: DeviceDrmCapabilities,
+    appUpdateState: AppUpdateState,
+    onAddSource: () -> Unit,
+    onOpenQrSetup: () -> Unit,
+    onOpenProfileSwitcher: () -> Unit,
+    onEditProvider: (ProviderEntity) -> Unit,
+    onResyncProvider: (ProviderEntity) -> Unit,
+    onDeleteProvider: (ProviderEntity) -> Unit,
+    onSetStartupBehavior: (StartupBehavior) -> Unit,
+    onSetAutoStartOnBoot: (Boolean) -> Unit,
+    onSetSyncPlaylistsOnStartup: (Boolean) -> Unit,
+    onSetPreferredAudioLanguage: (String) -> Unit,
+    onSetPreferredSubtitleLanguage: (String) -> Unit,
+    onSetAutoCheckUpdates: (Boolean) -> Unit,
+    onSetAccentTheme: (AccentTheme) -> Unit,
+    onSetSurfaceStyle: (SurfaceStyle) -> Unit,
+    onSetBufferProfile: (BufferProfile) -> Unit,
+    onSetPreferredStreamFormat: (StreamOutputFormat) -> Unit,
+    onSetUserAgentPreset: (UserAgentPreset) -> Unit,
+    onSetDefaultAspectMode: (String) -> Unit,
+    onSetAutoReconnect: (Boolean) -> Unit,
+    onSetZapDebounce: (Int) -> Unit,
+    onSetOsdTimeoutSeconds: (Int) -> Unit,
+    onSetShowChannelNumbers: (Boolean) -> Unit,
+    onSetShowEpgPreview: (Boolean) -> Unit,
+    onSetHideSeparatorChannels: (Boolean) -> Unit,
+    onSetUse24HourClock: (Boolean) -> Unit,
+    onSetShowPlayerClock: (Boolean) -> Unit,
+    onSetConfirmBackToExit: (Boolean) -> Unit,
+    onSetEpgOffsetMinutes: (Int) -> Unit,
+    onSetEpgUpdateHours: (Int) -> Unit,
+    onRefreshAllEpg: () -> Unit,
+    onClearEpgCache: () -> Unit,
+    onSetPreferHardwareDecoding: (Boolean) -> Unit,
+    onSetAutoFrameRate: (Boolean) -> Unit,
+    onSetAutoPlayNext: (Boolean) -> Unit,
+    onSetSkipIntroSeconds: (Int) -> Unit,
+    onSetOledIdleMinutes: (Int) -> Unit,
+    onSetSubtitleEncoding: (SubtitleEncoding) -> Unit,
+    onSetSubtitleFontSize: (Int) -> Unit,
+    onSetSubtitleOffsetMs: (Long) -> Unit,
+    onSetSubtitleBgOpacity: (Float) -> Unit,
+    onOpenPinSetup: () -> Unit,
+    onSetParentalPin: (String, Boolean) -> Unit,
+    onToggleCatPin: (CategoryEntity) -> Unit,
+    onToggleCatHide: (CategoryEntity) -> Unit,
+    onToggleCatLock: (CategoryEntity) -> Unit,
+    onTriggerExport: () -> Unit,
+    onTriggerImport: () -> Unit,
+    onLaunchOledScreensaver: () -> Unit,
+    onProbeHardwareDrm: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadAndInstallUpdate: () -> Unit,
+    onInstallDownloadedUpdate: () -> Unit,
+    onOpenUnknownSourcesSettings: () -> Unit,
+    onOpenExternalUrl: (String) -> Unit,
+    onJumpToUpdates: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalVortixColors.current
+    var categorySearch by remember { mutableStateOf("") }
+
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 36.dp),
+        modifier = modifier
+    ) {
+        when (section) {
+            SettingsSection.SOURCES -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(activeProfile.avatarColorHex))
+                                ) {
+                                    Text(
+                                        text = activeProfile.name.take(1).uppercase(),
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(activeProfile.name, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                        if (activeProfile.isKidsMode) VortixStatusBadge("KIDS", CatchUpSky)
+                                    }
+                                    Text("Active Profile", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                                }
+                            }
+                            VortixTvButton(
+                                label = "Switch",
+                                leadingIcon = Icons.Default.Person,
+                                compact = true,
+                                onClick = onOpenProfileSwitcher,
+                                modifier = Modifier.testTag("settings_switch_profile")
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Connected Playlists (${providers.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VortixTvButton(
+                                        label = "Phone QR",
+                                        leadingIcon = Icons.Default.QrCode2,
+                                        compact = true,
+                                        onClick = onOpenQrSetup,
+                                        modifier = Modifier.testTag("settings_qr_setup")
+                                    )
+                                    VortixTvButton(
+                                        label = "Add Source",
+                                        leadingIcon = Icons.Default.Add,
+                                        primary = true,
+                                        compact = true,
+                                        onClick = onAddSource,
+                                        modifier = Modifier.testTag("settings_add_source")
+                                    )
+                                }
+                            }
+                            if (providers.isEmpty()) {
+                                Text("No playlists connected yet. Add an M3U, Xtream Codes, or Stalker MAG portal.", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                            } else {
+                                providers.forEach { provider ->
+                                    val isAccountActive = provider.accountStatus.equals("Active", ignoreCase = true)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(colors.canvasBackground.copy(alpha = 0.65f))
+                                            .border(1.dp, colors.glassBorder, RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(provider.name, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                VortixStatusBadge(provider.type.name, colors.accentGlow)
+                                                if (provider.accountStatus.isNotBlank()) {
+                                                    VortixStatusBadge(
+                                                        text = provider.accountStatus.uppercase(),
+                                                        tint = if (isAccountActive) DrmEmerald else RatingGold
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                "${provider.channelCount} Live • ${provider.vodCount} VOD • ${provider.seriesCount} Series",
+                                                style = VortixMonoStyle,
+                                                color = colors.textMuted
+                                            )
+                                            val metaLine = buildList {
+                                                if (provider.expiryDate.isNotBlank()) add("Expires: ${provider.expiryDate}")
+                                                if (provider.maxConnections.isNotBlank()) add("Max Conn: ${provider.maxConnections}")
+                                                if (provider.macAddress.isNotBlank()) add("MAC: ${provider.macAddress}")
+                                                if (provider.customUserAgent.isNotBlank()) add("Custom UA")
+                                            }.joinToString("  •  ")
+                                            if (metaLine.isNotEmpty()) {
+                                                Text(metaLine, style = MaterialTheme.typography.labelSmall, color = colors.accentGlow)
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            VortixTvIconButton(
+                                                icon = Icons.Default.Edit,
+                                                contentDescription = "Edit playlist",
+                                                tint = Color.White,
+                                                onClick = { onEditProvider(provider) },
+                                                size = 38.dp,
+                                                modifier = Modifier.testTag("edit_provider_${provider.id}")
+                                            )
+                                            VortixTvIconButton(
+                                                icon = Icons.Default.Refresh,
+                                                contentDescription = "Sync playlist",
+                                                tint = colors.accentGlow,
+                                                onClick = { onResyncProvider(provider) },
+                                                size = 38.dp
+                                            )
+                                            VortixTvIconButton(
+                                                icon = Icons.Default.Delete,
+                                                contentDescription = "Remove playlist",
+                                                tint = LiveRed.copy(alpha = 0.85f),
+                                                onClick = { onDeleteProvider(provider) },
+                                                size = 38.dp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.STARTUP -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Launch Screen on Startup", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(
+                                text = "Choose where VortixTV opens every time you launch the app or power on your Android TV.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                StartupBehavior.entries.forEach { behavior ->
+                                    val selected = settings.startupBehavior == behavior
+                                    VortixGlassCard(
+                                        onClick = { onSetStartupBehavior(behavior) },
+                                        selected = selected,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("startup_behavior_${behavior.name}")
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(behavior.label, style = MaterialTheme.typography.titleSmall, color = Color.White)
+                                                Text(behavior.description, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                                            }
+                                            if (selected) {
+                                                VortixStatusBadge("ACTIVE", DrmEmerald)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("TV Power-On & Background Sync", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            SettingsToggleRow(
+                                label = "Auto-Start VortixTV on TV Boot",
+                                subtitle = "Automatically launch into your chosen Startup Screen when your Android TV powers on",
+                                checked = settings.autoStartOnBoot,
+                                onCheckedChange = onSetAutoStartOnBoot,
+                                testTag = "settings_autostart_boot_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Refresh EPG on App Launch",
+                                subtitle = "Quietly update XMLTV schedules in the background when VortixTV starts",
+                                checked = settings.syncPlaylistsOnStartup,
+                                onCheckedChange = onSetSyncPlaylistsOnStartup,
+                                testTag = "settings_sync_startup_switch"
+                            )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                            Text("Background WorkManager EPG Sync Schedule", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0, 6, 12, 24).forEach { hrs ->
+                                    VortixPillChip(
+                                        label = if (hrs == 0) "Manual" else "Every ${hrs}h",
+                                        selected = settings.epgUpdateHours == hrs,
+                                        compact = true,
+                                        onClick = { onSetEpgUpdateHours(hrs) },
+                                        modifier = Modifier.testTag("startup_sync_hours_$hrs")
+                                    )
+                                }
+                            }
+                            VortixTvButton(
+                                label = "Run Background EPG Sync Now",
+                                leadingIcon = Icons.Default.Refresh,
+                                compact = true,
+                                onClick = onRefreshAllEpg,
+                                modifier = Modifier.testTag("startup_sync_now_button")
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.APPEARANCE -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Theme & Surface", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SurfaceStyle.entries.forEach { style ->
+                                    VortixPillChip(
+                                        label = style.displayName,
+                                        selected = settings.surfaceStyle == style,
+                                        onClick = { onSetSurfaceStyle(style) },
+                                        modifier = Modifier.testTag("surface_${style.name}")
+                                    )
+                                }
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(AccentTheme.entries) { theme ->
+                                    val selected = settings.accentTheme == theme
+                                    VortixGlassCard(
+                                        onClick = { onSetAccentTheme(theme) },
+                                        selected = selected,
+                                        contentPadding = PaddingValues(11.dp),
+                                        modifier = Modifier.testTag("accent_${theme.name}")
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(theme.primaryHex))
+                                                    .border(2.dp, Color(theme.glowHex), CircleShape)
+                                            )
+                                            Text(theme.displayName, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("TV Guide & Display Preferences", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            SettingsToggleRow(
+                                label = "Show Channel Numbers (#)",
+                                subtitle = "Display channel numbers in TV Guide, Overlay Guide, and Player OSD",
+                                checked = settings.showChannelNumbers,
+                                onCheckedChange = onSetShowChannelNumbers,
+                                testTag = "settings_show_chno_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Show Live Video Preview in TV Guide",
+                                subtitle = "Auto-tune focused channel in the top-right preview window",
+                                checked = settings.showEpgPreview,
+                                onCheckedChange = onSetShowEpgPreview,
+                                testTag = "settings_show_preview_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Hide Provider Separator Banners (#####)",
+                                subtitle = "Filter out dummy header channels like ##### SPORTS 4K #####",
+                                checked = settings.hideSeparatorChannels,
+                                onCheckedChange = onSetHideSeparatorChannels,
+                                testTag = "settings_hide_separators_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Use 24-Hour Clock Format",
+                                subtitle = "Switch between 24-hour (19:30) and 12-hour (7:30 PM) time",
+                                checked = settings.use24HourClock,
+                                onCheckedChange = onSetUse24HourClock,
+                                testTag = "settings_24h_clock_switch"
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("OLED Burn-In Protection Clock", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                VortixTvButton(
+                                    label = "Preview",
+                                    leadingIcon = Icons.Default.Tv,
+                                    compact = true,
+                                    onClick = onLaunchOledScreensaver
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0, 2, 5, 10, 15).forEach { mins ->
+                                    VortixPillChip(
+                                        label = if (mins == 0) "Off" else "${mins}m",
+                                        selected = settings.oledIdleMinutes == mins,
+                                        compact = true,
+                                        onClick = { onSetOledIdleMinutes(mins) },
+                                        modifier = Modifier.testTag("oled_idle_$mins")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.PLAYBACK -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Video Decoder & DRM", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                VortixTvButton(
+                                    label = if (drmCapabilities.isProbed) "Re-Check DRM" else "Check DRM",
+                                    compact = true,
+                                    onClick = onProbeHardwareDrm,
+                                    modifier = Modifier.testTag("probe_drm_button")
+                                )
+                            }
+
+                            if (drmCapabilities.isProbed) {
+                                Text(
+                                    text = "Widevine ${drmCapabilities.widevineSecurityLevel} • PlayReady ${if (drmCapabilities.playReadySupported) "Supported" else "Unavailable"} • ClearKey ${if (drmCapabilities.clearKeySupported) "Supported" else "Off"}",
+                                    style = VortixMonoStyle,
+                                    color = DrmEmerald
+                                )
+                            }
+
+                            val ffmpegReady = remember { VortixPlayerFactory.detectFfmpegAudioAvailable() }
+                            Text(
+                                text = if (ffmpegReady) {
+                                    "FFmpeg Audio: Active (AC3 • E-AC3 • DTS • TrueHD • FLAC)"
+                                } else {
+                                    "FFmpeg Audio: Hardware / Platform Decoders"
+                                },
+                                style = VortixMonoStyle,
+                                color = if (ffmpegReady) DrmEmerald else colors.textMuted,
+                                modifier = Modifier.testTag("settings_ffmpeg_status")
+                            )
+
+                            SettingsToggleRow(
+                                label = "Hardware Video Decoding",
+                                subtitle = "Use MediaCodec hardware acceleration (HEVC / H.264 / AV1)",
+                                checked = settings.preferHardwareDecoding,
+                                onCheckedChange = onSetPreferHardwareDecoding,
+                                testTag = "settings_hw_decode_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Auto Frame-Rate Matching (AFR)",
+                                subtitle = "Match TV display refresh rate to 24p / 50p / 60p streams",
+                                checked = settings.autoFrameRateEnabled,
+                                onCheckedChange = onSetAutoFrameRate,
+                                testTag = "settings_afr_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Auto-Reconnect on Stream Drop",
+                                subtitle = "Automatically reconnect once after brief network interruptions",
+                                checked = settings.autoReconnectStream,
+                                onCheckedChange = onSetAutoReconnect,
+                                testTag = "settings_autoreconnect_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Auto-Play Next Episode",
+                                checked = settings.autoPlayNextEpisode,
+                                onCheckedChange = onSetAutoPlayNext,
+                                testTag = "settings_autoplay_next_switch"
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Stream Output, Buffer & User-Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
+
+                            Text("Xtream Live Stream Output Format", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StreamOutputFormat.entries.forEach { fmt ->
+                                    VortixPillChip(
+                                        label = fmt.label,
+                                        selected = settings.preferredStreamFormat == fmt,
+                                        compact = true,
+                                        onClick = { onSetPreferredStreamFormat(fmt) },
+                                        modifier = Modifier.testTag("stream_fmt_${fmt.name}")
+                                    )
+                                }
+                            }
+
+                            Text("Buffer Size", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(BufferProfile.entries) { profile ->
+                                    VortixPillChip(
+                                        label = profile.displayName,
+                                        selected = settings.bufferProfile == profile,
+                                        compact = true,
+                                        onClick = { onSetBufferProfile(profile) }
+                                    )
+                                }
+                            }
+
+                            Text("Default Video Aspect Ratio", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VideoAspectMode.entries.forEach { mode ->
+                                    VortixPillChip(
+                                        label = mode.label,
+                                        selected = settings.defaultAspectModeName == mode.name,
+                                        compact = true,
+                                        onClick = { onSetDefaultAspectMode(mode.name) }
+                                    )
+                                }
+                            }
+
+                            Text("HTTP User-Agent Preset", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(UserAgentPreset.entries) { ua ->
+                                    VortixPillChip(
+                                        label = ua.label,
+                                        selected = settings.userAgentPreset == ua,
+                                        compact = true,
+                                        onClick = { onSetUserAgentPreset(ua) },
+                                        modifier = Modifier.testTag("ua_${ua.name}")
+                                    )
+                                }
+                            }
+
+                            Text("Preferred Audio Language", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(TRACK_LANGUAGE_OPTIONS) { (code, label) ->
+                                    VortixPillChip(
+                                        label = if (code.isEmpty()) "Auto (Stream Default)" else label,
+                                        selected = settings.preferredAudioLanguage.equals(code, ignoreCase = true),
+                                        compact = true,
+                                        onClick = { onSetPreferredAudioLanguage(code) },
+                                        modifier = Modifier.testTag("pref_audio_${code.ifEmpty { "auto" }}")
+                                    )
+                                }
+                            }
+
+                            VortixTvStepperRow(
+                                label = "Skip Intro Jump",
+                                valueText = "${settings.skipIntroSeconds} s",
+                                onDecrement = { onSetSkipIntroSeconds((settings.skipIntroSeconds - 5).coerceAtLeast(15)) },
+                                onIncrement = { onSetSkipIntroSeconds((settings.skipIntroSeconds + 5).coerceAtMost(180)) },
+                                sliderValue = settings.skipIntroSeconds.toFloat(),
+                                sliderRange = 15f..180f,
+                                onSliderChange = { onSetSkipIntroSeconds((it / 5f).toInt() * 5) },
+                                sliderTestTag = "settings_skip_intro_slider"
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.EPG -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Text("TV Guide (EPG) Synchronization", style = MaterialTheme.typography.titleLarge, color = Color.White)
+
+                            val offsetHrs = settings.epgOffsetMinutes / 60f
+                            val offsetText = if (settings.epgOffsetMinutes == 0) "0.0 hrs (Provider Time)"
+                            else String.format(Locale.US, "%+.1f hrs", offsetHrs)
+
+                            VortixTvStepperRow(
+                                label = "EPG Time Shift Offset",
+                                valueText = offsetText,
+                                onDecrement = { onSetEpgOffsetMinutes((settings.epgOffsetMinutes - 30).coerceAtLeast(-720)) },
+                                onIncrement = { onSetEpgOffsetMinutes((settings.epgOffsetMinutes + 30).coerceAtMost(720)) },
+                                sliderValue = settings.epgOffsetMinutes.toFloat(),
+                                sliderRange = -720f..720f,
+                                onSliderChange = { onSetEpgOffsetMinutes((it / 30f).toInt() * 30) },
+                                sliderTestTag = "settings_epg_offset_slider"
+                            )
+
+                            Text("Auto-Update Interval", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0, 6, 12, 24).forEach { hrs ->
+                                    VortixPillChip(
+                                        label = if (hrs == 0) "Manual" else "Every ${hrs}h",
+                                        selected = settings.epgUpdateHours == hrs,
+                                        compact = true,
+                                        onClick = { onSetEpgUpdateHours(hrs) }
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                VortixTvButton(
+                                    label = "Update EPG Now",
+                                    leadingIcon = Icons.Default.Refresh,
+                                    primary = true,
+                                    compact = true,
+                                    onClick = onRefreshAllEpg,
+                                    modifier = Modifier.testTag("settings_refresh_epg_button")
+                                )
+                                VortixTvButton(
+                                    label = "Clear EPG Cache",
+                                    leadingIcon = Icons.Default.DeleteSweep,
+                                    compact = true,
+                                    onClick = onClearEpgCache,
+                                    modifier = Modifier.testTag("settings_clear_epg_button")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.REMOTE -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Remote & Player OSD", style = MaterialTheme.typography.titleLarge, color = Color.White)
+
+                            VortixTvStepperRow(
+                                label = "Channel Zap Delay",
+                                valueText = "${settings.zapDebounceMs} ms",
+                                onDecrement = { onSetZapDebounce((settings.zapDebounceMs - 50).coerceAtLeast(150)) },
+                                onIncrement = { onSetZapDebounce((settings.zapDebounceMs + 50).coerceAtMost(800)) },
+                                sliderValue = settings.zapDebounceMs.toFloat(),
+                                sliderRange = 150f..800f,
+                                onSliderChange = { onSetZapDebounce((it / 50f).toInt() * 50) }
+                            )
+
+                            Text("OSD Info Panel Auto-Hide Timeout", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(3, 5, 8, 12).forEach { sec ->
+                                    VortixPillChip(
+                                        label = "${sec}s",
+                                        selected = settings.osdTimeoutSeconds == sec,
+                                        compact = true,
+                                        onClick = { onSetOsdTimeoutSeconds(sec) }
+                                    )
+                                }
+                            }
+
+                            SettingsToggleRow(
+                                label = "Show Clock in Fullscreen Player",
+                                checked = settings.showPlayerClock,
+                                onCheckedChange = onSetShowPlayerClock,
+                                testTag = "settings_player_clock_switch"
+                            )
+                            SettingsToggleRow(
+                                label = "Confirm Back Twice to Exit App",
+                                subtitle = "Prevents accidental exit on Android TV remotes",
+                                checked = settings.confirmBackToExit,
+                                onCheckedChange = onSetConfirmBackToExit,
+                                testTag = "settings_confirm_exit_switch"
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("TV Remote Shortcuts (Player)", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            RemoteShortcutRow("DPAD Up / Down • CH+/−", "Surf to Next / Previous Channel")
+                            RemoteShortcutRow("DPAD Left (Live TV)", "Open 2-Column Groups & Channels Overlay")
+                            RemoteShortcutRow("DPAD Left / Right (VOD)", "Seek −10s / +10s")
+                            RemoteShortcutRow("Digits 0–9", "Jump Directly to Channel Number")
+                            RemoteShortcutRow("OK / Center", "Show / Hide Player OSD & Recent Bar")
+                            RemoteShortcutRow("INFO / I Key", "Toggle Live Video Telemetry HUD")
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.SUBTITLES -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Subtitle Appearance", style = MaterialTheme.typography.titleLarge, color = Color.White)
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black)
+                                    .padding(vertical = 20.dp, horizontal = 16.dp)
+                            ) {
+                                Text(
+                                    text = "Sample Subtitle Preview",
+                                    fontSize = settings.subtitleFontSizeSp.sp,
+                                    color = Color.White,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF070B14).copy(alpha = settings.subtitleBgOpacity))
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            Text("Preferred Subtitle Language", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(TRACK_LANGUAGE_OPTIONS) { (code, label) ->
+                                    VortixPillChip(
+                                        label = if (code.isEmpty()) "Off" else label,
+                                        selected = settings.preferredSubtitleLanguage.equals(code, ignoreCase = true),
+                                        compact = true,
+                                        onClick = { onSetPreferredSubtitleLanguage(code) },
+                                        modifier = Modifier.testTag("pref_sub_${code.ifEmpty { "off" }}")
+                                    )
+                                }
+                            }
+
+                            Text("Default Encoding", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(SubtitleEncoding.entries) { enc ->
+                                    VortixPillChip(
+                                        label = enc.label,
+                                        selected = settings.subtitleEncoding == enc,
+                                        compact = true,
+                                        onClick = { onSetSubtitleEncoding(enc) },
+                                        modifier = Modifier.testTag("sub_enc_${enc.name}")
+                                    )
+                                }
+                            }
+
+                            VortixTvStepperRow(
+                                label = "Font Size",
+                                valueText = "${settings.subtitleFontSizeSp} sp",
+                                onDecrement = { onSetSubtitleFontSize((settings.subtitleFontSizeSp - 2).coerceAtLeast(12)) },
+                                onIncrement = { onSetSubtitleFontSize((settings.subtitleFontSizeSp + 2).coerceAtMost(32)) },
+                                sliderValue = settings.subtitleFontSizeSp.toFloat(),
+                                sliderRange = 12f..32f,
+                                onSliderChange = { onSetSubtitleFontSize(it.toInt()) },
+                                sliderTestTag = "settings_sub_size_slider"
+                            )
+
+                            VortixTvStepperRow(
+                                label = "Background Opacity",
+                                valueText = "${(settings.subtitleBgOpacity * 100).toInt()}%",
+                                onDecrement = { onSetSubtitleBgOpacity((settings.subtitleBgOpacity - 0.1f).coerceAtLeast(0f)) },
+                                onIncrement = { onSetSubtitleBgOpacity((settings.subtitleBgOpacity + 0.1f).coerceAtMost(1f)) },
+                                sliderValue = settings.subtitleBgOpacity,
+                                sliderRange = 0f..1f,
+                                onSliderChange = onSetSubtitleBgOpacity,
+                                sliderTestTag = "settings_sub_opacity_slider"
+                            )
+
+                            VortixTvStepperRow(
+                                label = "Sync Offset",
+                                valueText = String.format(Locale.US, "%+.2fs", settings.subtitleOffsetMs / 1000f),
+                                onDecrement = { onSetSubtitleOffsetMs((settings.subtitleOffsetMs - 250L).coerceAtLeast(-5000L)) },
+                                onIncrement = { onSetSubtitleOffsetMs((settings.subtitleOffsetMs + 250L).coerceAtMost(5000L)) },
+                                sliderValue = settings.subtitleOffsetMs.toFloat(),
+                                sliderRange = -5000f..5000f,
+                                onSliderChange = { onSetSubtitleOffsetMs((it / 250f).toLong() * 250L) },
+                                sliderTestTag = "settings_sub_offset_slider"
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.PARENTAL -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Parental PIN Protection", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                VortixTvButton(
+                                    label = if (settings.parentalPin.isEmpty()) "Set PIN" else "Change PIN",
+                                    compact = true,
+                                    onClick = onOpenPinSetup,
+                                    modifier = Modifier.testTag("setup_pin_button")
+                                )
+                            }
+
+                            SettingsToggleRow(
+                                label = "Require PIN for Locked Categories",
+                                checked = settings.parentalLockEnabled,
+                                onCheckedChange = { enabled ->
+                                    if (enabled && settings.parentalPin.length != 4) {
+                                        onOpenPinSetup()
+                                    } else {
+                                        onSetParentalPin(settings.parentalPin, enabled)
+                                    }
+                                },
+                                testTag = "settings_parental_switch"
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    val matchingCats = remember(categories, categorySearch) {
+                        val q = categorySearch.trim().lowercase()
+                        if (q.isEmpty()) categories else categories.filter { it.name.lowercase().contains(q) }
+                    }
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Manage Groups (${matchingCats.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                if (categories.size > 10) {
+                                    OutlinedTextField(
+                                        value = categorySearch,
+                                        onValueChange = { categorySearch = it },
+                                        placeholder = { Text("Search groups…") },
+                                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                        singleLine = true,
+                                        modifier = Modifier.width(230.dp)
+                                    )
+                                }
+                            }
+                            if (matchingCats.isEmpty()) {
+                                Text("No matching groups", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                            } else {
+                                matchingCats.take(60).forEach { cat ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(cat.name, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(cat.contentType.label, style = VortixMonoStyle, color = colors.textMuted)
+                                        }
+                                        Row {
+                                            IconButton(onClick = { onToggleCatPin(cat) }) {
+                                                Icon(Icons.Default.PushPin, contentDescription = "Pin", tint = if (cat.isPinned) colors.accentGlow else colors.textMuted)
+                                            }
+                                            IconButton(onClick = { onToggleCatHide(cat) }) {
+                                                Icon(Icons.Default.VisibilityOff, contentDescription = "Hide", tint = if (cat.isHidden) RatingGold else colors.textMuted)
+                                            }
+                                            IconButton(onClick = { onToggleCatLock(cat) }) {
+                                                Icon(Icons.Default.Lock, contentDescription = "Lock", tint = if (cat.isLocked) DrmEmerald else colors.textMuted)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.BACKUP -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("On-Device Storage", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                Text("Offline Downloads", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                                Text(String.format(Locale.US, "%.1f MB", offlineStorageMb), style = VortixMonoStyle, color = Color.White)
+                            }
+                            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                Text("DVR Recordings", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                                Text(String.format(Locale.US, "%.1f MB", dvrStorageMb), style = VortixMonoStyle, color = Color.White)
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Backup & Restore", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text("Export or restore all playlists, profiles, favorites, group pins/locks, and TiviMate preferences.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                VortixTvButton(
+                                    label = "Export JSON",
+                                    leadingIcon = Icons.Default.Backup,
+                                    primary = true,
+                                    compact = true,
+                                    onClick = onTriggerExport,
+                                    modifier = Modifier.testTag("export_backup_button")
+                                )
+                                VortixTvButton(
+                                    label = "Restore JSON",
+                                    leadingIcon = Icons.Default.Restore,
+                                    compact = true,
+                                    onClick = onTriggerImport,
+                                    modifier = Modifier.testTag("import_backup_button")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.UPDATES -> {
+                item {
+                    val statusTint = when (appUpdateState.stage) {
+                        UpdateStage.UPDATE_AVAILABLE, UpdateStage.READY_TO_INSTALL -> DrmEmerald
+                        UpdateStage.DOWNLOADING, UpdateStage.CHECKING -> colors.accentGlow
+                        UpdateStage.PERMISSION_REQUIRED -> RatingGold
+                        UpdateStage.ERROR -> LiveRed
+                        else -> colors.textMuted
+                    }
+                    val statusLabel = when (appUpdateState.stage) {
+                        UpdateStage.IDLE -> "READY"
+                        UpdateStage.CHECKING -> "CHECKING"
+                        UpdateStage.UP_TO_DATE -> "UP TO DATE"
+                        UpdateStage.UPDATE_AVAILABLE -> "UPDATE AVAILABLE"
+                        UpdateStage.DOWNLOADING -> "DOWNLOADING"
+                        UpdateStage.READY_TO_INSTALL -> "READY TO INSTALL"
+                        UpdateStage.PERMISSION_REQUIRED -> "PERMISSION NEEDED"
+                        UpdateStage.ERROR -> "ERROR"
+                    }
+
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text("App Updates", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                        VortixStatusBadge(statusLabel, statusTint)
+                                    }
+                                    Text(
+                                        text = "Installed: v${appUpdateState.currentVersion} (Build ${appUpdateState.currentVersionCode}) • ${if (appUpdateState.isDebugBuild) "Debug" else "Release"} APK",
+                                        style = VortixMonoStyle,
+                                        color = colors.textMuted
+                                    )
+                                }
+                                VortixTvButton(
+                                    label = if (appUpdateState.stage == UpdateStage.CHECKING) "Checking…" else "Check for Updates",
+                                    leadingIcon = Icons.Default.Refresh,
+                                    primary = appUpdateState.stage != UpdateStage.UPDATE_AVAILABLE && appUpdateState.stage != UpdateStage.READY_TO_INSTALL,
+                                    compact = true,
+                                    enabled = appUpdateState.stage != UpdateStage.CHECKING && appUpdateState.stage != UpdateStage.DOWNLOADING,
+                                    onClick = onCheckForUpdates,
+                                    modifier = Modifier.testTag("settings_check_updates_button")
+                                )
+                            }
+
+                            if (appUpdateState.stage == UpdateStage.CHECKING) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = colors.accentGlow,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text("Contacting GitHub Releases (Rusty24h/VortixTV-Android)…", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                                }
+                            } else {
+                                Text(
+                                    text = appUpdateState.message.ifBlank {
+                                        "Check GitHub Releases to download and install the latest VortixTV APK directly on this device."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (appUpdateState.stage == UpdateStage.ERROR) LiveRed else Color.White.copy(alpha = 0.88f),
+                                    modifier = Modifier.testTag("settings_update_status_text")
+                                )
+                            }
+
+                            if (appUpdateState.stage == UpdateStage.DOWNLOADING) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LinearProgressIndicator(
+                                        progress = { appUpdateState.downloadProgress.coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                    )
+                                    val pct = (appUpdateState.downloadProgress * 100f).toInt()
+                                    val progressLabel = if (appUpdateState.totalBytes > 0L) {
+                                        "${AppUpdateManager.formatSizeMb(appUpdateState.downloadedBytes)} / ${AppUpdateManager.formatSizeMb(appUpdateState.totalBytes)} ($pct%)"
+                                    } else {
+                                        AppUpdateManager.formatSizeMb(appUpdateState.downloadedBytes)
+                                    }
+                                    Text(progressLabel, style = VortixMonoStyle, color = colors.accentGlow)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val release = appUpdateState.latestRelease
+                if (release != null) {
+                    item {
+                        VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(release.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                    VortixStatusBadge(release.tagName, DrmEmerald)
+                                    if (release.publishedAt.isNotBlank()) {
+                                        Text(release.publishedAt, style = VortixMonoStyle, color = colors.textMuted)
+                                    }
+                                }
+                                if (release.apkName.isNotBlank()) {
+                                    Text(
+                                        text = "APK Package: ${release.apkName} (${AppUpdateManager.formatSizeMb(release.apkSizeBytes)})",
+                                        style = VortixMonoStyle,
+                                        color = colors.accentGlow
+                                    )
+                                }
+                                if (release.releaseNotes.isNotBlank()) {
+                                    Text(
+                                        text = release.releaseNotes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textMuted,
+                                        maxLines = 8,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (appUpdateState.stage == UpdateStage.READY_TO_INSTALL || appUpdateState.stage == UpdateStage.PERMISSION_REQUIRED) {
+                                        VortixTvButton(
+                                            label = "Install Downloaded APK",
+                                            leadingIcon = Icons.Default.InstallMobile,
+                                            primary = true,
+                                            compact = true,
+                                            onClick = onInstallDownloadedUpdate,
+                                            modifier = Modifier.testTag("settings_install_update_button")
+                                        )
+                                        if (appUpdateState.stage == UpdateStage.PERMISSION_REQUIRED) {
+                                            VortixTvButton(
+                                                label = "Allow Unknown Sources",
+                                                leadingIcon = Icons.Default.Security,
+                                                compact = true,
+                                                onClick = onOpenUnknownSourcesSettings,
+                                                modifier = Modifier.testTag("settings_unknown_sources_button")
+                                            )
+                                        }
+                                    } else if (release.apkDownloadUrl.isNotBlank()) {
+                                        val isNewer = appUpdateState.stage == UpdateStage.UPDATE_AVAILABLE
+                                        VortixTvButton(
+                                            label = if (isNewer) "Download & Install Update" else "Reinstall Latest APK",
+                                            leadingIcon = Icons.Default.Download,
+                                            primary = isNewer,
+                                            compact = true,
+                                            enabled = appUpdateState.stage != UpdateStage.DOWNLOADING,
+                                            onClick = onDownloadAndInstallUpdate,
+                                            modifier = Modifier.testTag("settings_download_update_button")
+                                        )
+                                    }
+                                    VortixTvButton(
+                                        label = "Open Release Page",
+                                        leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                                        compact = true,
+                                        onClick = { onOpenExternalUrl(release.htmlUrl) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Release Channel & Automation", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            SettingsToggleRow(
+                                label = "Check for Updates Automatically (24h)",
+                                subtitle = "Quietly check GitHub Releases on launch and show a subtle badge when a new APK is ready",
+                                checked = settings.autoCheckUpdates,
+                                onCheckedChange = onSetAutoCheckUpdates,
+                                testTag = "settings_auto_updates_switch"
+                            )
+                            RemoteShortcutRow("Repository", "Rusty24h/VortixTV-Android")
+                            RemoteShortcutRow("Installer", "Native Android FileProvider APK Self-Updater")
+                            RemoteShortcutRow("Releases URL", AppUpdateManager.GITHUB_RELEASES_URL)
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.ABOUT -> {
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.weight(1f).padding(end = 12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "VortixTV",
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White
+                                    )
+                                    VortixStatusBadge("v${appUpdateState.currentVersion} • BUILD ${appUpdateState.currentVersionCode}", colors.accentGlow)
+                                }
+                                Text(
+                                    text = "Created by Rusty24h • IPTV & Hardware-DRM Player for Android TV, Tablet & Phone",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted
+                                )
+                            }
+                            VortixTvButton(
+                                label = "Check Updates",
+                                leadingIcon = Icons.Default.SystemUpdate,
+                                primary = true,
+                                compact = true,
+                                onClick = onJumpToUpdates,
+                                modifier = Modifier.testTag("about_check_updates_button")
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    val githubQr = remember {
+                        runCatching { LanRemoteSetupServer.encodeQrMatrix(AppUpdateManager.GITHUB_REPO_URL, 37) }.getOrNull()
+                    }
+                    val kofiQr = remember {
+                        runCatching { LanRemoteSetupServer.encodeQrMatrix(AppUpdateManager.KOFI_URL, 37) }.getOrNull()
+                    }
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val sideBySide = maxWidth >= 560.dp
+                        if (sideBySide) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                AboutQrLinkCard(
+                                    title = "GitHub Repository",
+                                    subtitle = "Source code, releases & issue tracker",
+                                    url = AppUpdateManager.GITHUB_REPO_URL,
+                                    buttonLabel = "Open GitHub",
+                                    icon = Icons.Default.Code,
+                                    accentColor = colors.accentGlow,
+                                    qrMatrix = githubQr,
+                                    onOpen = { onOpenExternalUrl(AppUpdateManager.GITHUB_REPO_URL) },
+                                    cardTag = "about_github_card",
+                                    buttonTag = "about_open_github_button",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AboutQrLinkCard(
+                                    title = "Support on Ko-fi",
+                                    subtitle = "Support VortixTV development",
+                                    url = AppUpdateManager.KOFI_URL,
+                                    buttonLabel = "Open Ko-fi",
+                                    icon = Icons.Default.Favorite,
+                                    accentColor = Color(0xFFFF5E5B),
+                                    qrMatrix = kofiQr,
+                                    onOpen = { onOpenExternalUrl(AppUpdateManager.KOFI_URL) },
+                                    cardTag = "about_kofi_card",
+                                    buttonTag = "about_open_kofi_button",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                AboutQrLinkCard(
+                                    title = "GitHub Repository",
+                                    subtitle = "Source code, releases & issue tracker",
+                                    url = AppUpdateManager.GITHUB_REPO_URL,
+                                    buttonLabel = "Open GitHub",
+                                    icon = Icons.Default.Code,
+                                    accentColor = colors.accentGlow,
+                                    qrMatrix = githubQr,
+                                    onOpen = { onOpenExternalUrl(AppUpdateManager.GITHUB_REPO_URL) },
+                                    cardTag = "about_github_card",
+                                    buttonTag = "about_open_github_button",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                AboutQrLinkCard(
+                                    title = "Support on Ko-fi",
+                                    subtitle = "Support VortixTV development",
+                                    url = AppUpdateManager.KOFI_URL,
+                                    buttonLabel = "Open Ko-fi",
+                                    icon = Icons.Default.Favorite,
+                                    accentColor = Color(0xFFFF5E5B),
+                                    qrMatrix = kofiQr,
+                                    onOpen = { onOpenExternalUrl(AppUpdateManager.KOFI_URL) },
+                                    cardTag = "about_kofi_card",
+                                    buttonTag = "about_open_kofi_button",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Technical Stack", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            RemoteShortcutRow("Protocols", "M3U / DASH / HLS • Xtream Codes • Stalker MAG")
+                            RemoteShortcutRow("DRM Engine", "Widevine • PlayReady • ClearKey • HLS AES-128")
+                            RemoteShortcutRow("Media Core", "AndroidX Media3 + FFmpeg Audio • OkHttp • Room WAL")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutQrLinkCard(
+    title: String,
+    subtitle: String,
+    url: String,
+    buttonLabel: String,
+    icon: ImageVector,
+    accentColor: Color,
+    qrMatrix: Array<BooleanArray>?,
+    onOpen: () -> Unit,
+    cardTag: String,
+    buttonTag: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalVortixColors.current
+    VortixGlassPanel(
+        modifier = modifier.testTag(cardTag)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            QrCodeBox(qrMatrix = qrMatrix, sizeDp = 152)
+
+            Text(
+                text = url,
+                style = VortixMonoStyle.copy(fontSize = 11.sp),
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            VortixTvButton(
+                label = buttonLabel,
+                leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                compact = true,
+                onClick = onOpen,
+                modifier = Modifier.fillMaxWidth().testTag(buttonTag)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemoteShortcutRow(keys: String, action: String) {
+    val colors = LocalVortixColors.current
+    Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+    ) {
+        Text(keys, style = VortixMonoStyle, color = colors.accentGlow)
+        Text(action, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    label: String,
+    subtitle: String = "",
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    val colors = LocalVortixColors.current
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (isFocused) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = if (isFocused) Color.White else Color.Transparent,
+                shape = shape
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .testTag(testTag)
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = Color.White)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null
+        )
+    }
+}
+
+@Composable
+private fun EditProviderDialog(
+    provider: ProviderEntity,
+    onDismiss: () -> Unit,
+    onSave: (ProviderEntity, Boolean) -> Unit
+) {
+    val colors = LocalVortixColors.current
+    var name by remember(provider.id) { mutableStateOf(provider.name) }
+    var url by remember(provider.id) { mutableStateOf(provider.url) }
+    var username by remember(provider.id) { mutableStateOf(provider.username) }
+    var password by remember(provider.id) { mutableStateOf(provider.password) }
+    var mac by remember(provider.id) { mutableStateOf(provider.macAddress) }
+    var stbModel by remember(provider.id) { mutableStateOf(provider.stbModel) }
+    var epgUrl by remember(provider.id) { mutableStateOf(provider.epgUrl) }
+    var customUa by remember(provider.id) { mutableStateOf(provider.customUserAgent) }
+
+    fun buildUpdated(): ProviderEntity = provider.copy(
+        name = name.trim().ifBlank { provider.name },
+        url = url.trim().ifBlank { provider.url },
+        username = username.trim(),
+        password = password.trim(),
+        macAddress = mac.trim().uppercase(),
+        stbModel = stbModel,
+        epgUrl = epgUrl.trim(),
+        customUserAgent = customUa.trim()
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.glassSurfaceElevated,
+        titleContentColor = Color.White,
+        textContentColor = Color.White,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Edit Playlist", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                VortixStatusBadge(provider.type.name, colors.accentGlow)
+            }
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag("edit_provider_dialog")
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Playlist Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_provider_name")
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text(if (provider.type == ProviderType.M3U) "Playlist URL" else "Portal / Server URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_provider_url")
+                )
+                if (provider.type == ProviderType.XTREAM) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("edit_provider_username")
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("edit_provider_password")
+                    )
+                }
+                if (provider.type == ProviderType.STALKER) {
+                    OutlinedTextField(
+                        value = mac,
+                        onValueChange = { mac = it },
+                        label = { Text("MAC Address") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("edit_provider_mac")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StbModel.entries.forEach { m ->
+                            VortixPillChip(
+                                label = m.label,
+                                selected = stbModel == m,
+                                compact = true,
+                                onClick = { stbModel = m }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = epgUrl,
+                    onValueChange = { epgUrl = it },
+                    label = { Text("Custom EPG XMLTV URL (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_provider_epg")
+                )
+                OutlinedTextField(
+                    value = customUa,
+                    onValueChange = { customUa = it },
+                    label = { Text("Per-Playlist User-Agent (Optional)") },
+                    placeholder = { Text("Leave blank to use global preset") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_provider_ua")
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VortixTvButton(
+                    label = "Save",
+                    compact = true,
+                    onClick = { onSave(buildUpdated(), false) },
+                    modifier = Modifier.testTag("edit_provider_save_button")
+                )
+                VortixTvButton(
+                    label = "Save & Sync",
+                    leadingIcon = Icons.Default.Refresh,
+                    primary = true,
+                    compact = true,
+                    onClick = { onSave(buildUpdated(), true) },
+                    modifier = Modifier.testTag("edit_provider_save_sync_button")
+                )
+            }
+        },
+        dismissButton = {
+            VortixTvButton(label = "Cancel", compact = true, onClick = onDismiss)
+        }
+    )
+}

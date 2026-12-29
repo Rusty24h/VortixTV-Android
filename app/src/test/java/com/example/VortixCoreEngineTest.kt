@@ -1,0 +1,944 @@
+package com.example
+
+import com.example.data.model.DrmScheme
+import com.example.data.parser.M3uPlaylistParser
+import com.example.data.remote.StalkerPortalClient
+import com.example.player.VortixDrmEngine
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class VortixCoreEngineTest {
+
+    @Test
+    fun parsesWidevinePlayReadyAndClearKeyM3uDirectives() {
+        val sampleM3u = """
+            #EXTM3U url-tvg="https://epg.example.com/guide.xml.gz"
+            #EXTINF:-1 tvg-id="ch.wv" tvg-chno="101" group-title="Sports UHD" catchup="default" catchup-days="5" catchup-source="https://cdn.example.com/archive/{utc}.m3u8",Sports 4K Widevine
+            #KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+            #KODIPROP:inputstream.adaptive.license_key=https://license.example.com/wv|Authorization=Bearer123
+            #EXTVLCOPT:http-user-agent=VortixTestUA/2.0
+            https://cdn.example.com/live/sports.mpd|Referer=https://portal.example.com
+            #EXTINF:-1 tvg-id="ch.ck" group-title="DRM Lab",Cinema ClearKey
+            #KODIPROP:inputstream.adaptive.license_type=clearkey
+            #KODIPROP:inputstream.adaptive.license_key=4d97930a3d7b55fa81d0028653f5e499:429ec76475e7a952d224d8ef867f12b6
+            https://cdn.example.com/live/clearkey.mpd
+            #EXTINF:-1 tvg-id="ch.pr" group-title="DRM Lab",Broadcast PlayReady
+            #KODIPROP:inputstream.adaptive.license_type=com.microsoft.playready
+            #KODIPROP:inputstream.adaptive.license_key=https://license.example.com/pr
+            https://cdn.example.com/live/playready.ism/manifest
+        """.trimIndent()
+
+        val result = M3uPlaylistParser.parse(ByteArrayInputStream(sampleM3u.toByteArray()), providerId = 1L)
+
+        assertEquals("https://epg.example.com/guide.xml.gz", result.detectedEpgUrl)
+        assertEquals(3, result.items.size)
+
+        val wv = result.items[0]
+        assertEquals(DrmScheme.WIDEVINE, wv.drmScheme)
+        assertEquals("https://license.example.com/wv", wv.drmLicenseUri)
+        val drmHeaders = VortixDrmEngine.parseJsonMap(wv.drmHeadersJson)
+        val httpHeaders = VortixDrmEngine.parseJsonMap(wv.httpHeadersJson)
+        assertEquals("Bearer123", drmHeaders["Authorization"])
+        assertEquals("VortixTestUA/2.0", httpHeaders["User-Agent"])
+        assertEquals("https://portal.example.com", httpHeaders["Referer"])
+        assertEquals(5, wv.catchupDays)
+
+        val ck = result.items[1]
+        assertEquals(DrmScheme.CLEARKEY, ck.drmScheme)
+        val jwk = VortixDrmEngine.buildClearKeyJwkJson(ck.drmClearKeyJson)
+        assertTrue(jwk.contains("\"kty\":\"oct\""))
+        assertTrue(jwk.contains("\"type\":\"temporary\""))
+
+        val pr = result.items[2]
+        assertEquals(DrmScheme.PLAYREADY, pr.drmScheme)
+        assertEquals("https://license.example.com/pr", pr.drmLicenseUri)
+    }
+
+    @Test
+    fun parsesAllSixteenDrmAndFailoverCasesFromDemoPlaylist() {
+        val stream = javaClass.classLoader?.getResourceAsStream("demo-drm.m3u") ?: return
+        val parsed = stream.use { M3uPlaylistParser.parse(it, providerId = 1L) }
+
+        // 17 raw entries -> Entry 15 has 2 links merged into 1 channel with 2 failover candidates
+        assertEquals(16, parsed.items.size)
+
+        // Entry 01: ClearKey hex
+        assertEquals(DrmScheme.CLEARKEY, parsed.items[0].drmScheme)
+        assertTrue(VortixDrmEngine.buildClearKeyJwkJson(parsed.items[0].drmClearKeyJson).contains("QGCoZYh4Qmecv5GuW64ecg"))
+
+        // Entry 02: Multi-Key 3 pairs
+        val multiJwk = VortixDrmEngine.buildClearKeyJwkJson(parsed.items[1].drmClearKeyJson)
+        assertEquals(3, JSONObject(multiJwk).getJSONArray("keys").length())
+
+        // Entry 03: Inline W3C JWK
+        assertEquals(DrmScheme.CLEARKEY, parsed.items[2].drmScheme)
+        assertTrue(VortixDrmEngine.buildClearKeyJwkJson(parsed.items[2].drmClearKeyJson).contains("_DU0CDcxDMD7U96X4ipp4A"))
+
+        // Entry 04: Kodi 21 drm_legacy ClearKey
+        assertEquals(DrmScheme.CLEARKEY, parsed.items[3].drmScheme)
+        assertTrue(VortixDrmEngine.buildClearKeyJwkJson(parsed.items[3].drmClearKeyJson).contains("\"kty\":\"oct\""))
+
+        // Entry 05: Remote ClearKey License Server
+        assertEquals(DrmScheme.CLEARKEY, parsed.items[4].drmScheme)
+        assertTrue(parsed.items[4].drmLicenseUri.startsWith("https://cwip-shaka-proxy.appspot.com/clearkey"))
+
+        // Entry 06: Manifest + Pipe Headers
+        val hdr6 = VortixDrmEngine.parseJsonMap(parsed.items[5].httpHeadersJson)
+        assertEquals("https://demo.axinom.com/", hdr6["Referer"])
+        assertTrue(hdr6["User-Agent"]?.contains("Tizen") == true)
+
+        // Entry 10: Widevine custom JWT header X-AxDRM-Message
+        assertEquals(DrmScheme.WIDEVINE, parsed.items[9].drmScheme)
+        assertTrue(VortixDrmEngine.parseJsonMap(parsed.items[9].drmHeadersJson)["X-AxDRM-Message"]?.startsWith("eyJ") == true)
+
+        // Entry 11: Kodi 21 drm_legacy Widevine + license_headers
+        assertEquals(DrmScheme.WIDEVINE, parsed.items[10].drmScheme)
+        assertEquals("https://drm-widevine-licensing.axtest.net/AcquireLicense", parsed.items[10].drmLicenseUri)
+        assertTrue(VortixDrmEngine.parseJsonMap(parsed.items[10].drmHeadersJson)["X-AxDRM-Message"]?.startsWith("eyJ") == true)
+
+        // Entry 12: PlayReady with X-AxDRM-Message
+        assertEquals(DrmScheme.PLAYREADY, parsed.items[11].drmScheme)
+        assertTrue(VortixDrmEngine.parseJsonMap(parsed.items[11].drmHeadersJson)["X-AxDRM-Message"]?.startsWith("eyJ") == true)
+
+        // Entry 15: Multi-Link Failover grouped (Dead Link 1 -> Working Axinom ClearKey Link 2)
+        val candidates = VortixDrmEngine.extractFailoverCandidates(parsed.items[14])
+        assertEquals(2, candidates.size)
+        assertTrue(candidates[0].streamUrl.contains("invalid.example.invalid"))
+        assertTrue(candidates[1].streamUrl.contains("media.axprod.net"))
+        assertEquals(DrmScheme.CLEARKEY, candidates[1].drmScheme)
+    }
+
+    @Test
+    fun togglesStalkerHlsTsFailoverCorrectly() {
+        assertEquals(
+            "http://iptv.example.com/live/123.ts",
+            StalkerPortalClient.toggleHlsTsFailover("http://iptv.example.com/live/123.m3u8")
+        )
+        assertEquals(
+            "http://iptv.example.com/live/123.m3u8",
+            StalkerPortalClient.toggleHlsTsFailover("http://iptv.example.com/live/123.ts")
+        )
+    }
+
+    @Test
+    fun encodesQrMatrixAndInfersLocalSubtitleMimeTypes() {
+        val matrix = com.example.data.remote.LanRemoteSetupServer.encodeQrMatrix("http://192.168.1.50:8765/", 33)
+        assertTrue(matrix.isNotEmpty())
+        assertTrue(matrix.any { row -> row.any { it } })
+
+        assertEquals(androidx.media3.common.MimeTypes.APPLICATION_SUBRIP, VortixDrmEngine.inferSubtitleMimeType("content://docs/movie.srt"))
+        assertEquals(androidx.media3.common.MimeTypes.TEXT_VTT, VortixDrmEngine.inferSubtitleMimeType("content://docs/movie.vtt"))
+        assertEquals(androidx.media3.common.MimeTypes.TEXT_SSA, VortixDrmEngine.inferSubtitleMimeType("content://docs/anime.ass"))
+        assertEquals(androidx.media3.common.MimeTypes.APPLICATION_TTML, VortixDrmEngine.inferSubtitleMimeType("content://docs/caption.ttml"))
+    }
+
+    @Test
+    fun lanRemoteSetupServerEnforcesPinAndReceivesPayload() {
+        var received: com.example.data.remote.RemoteSourcePayload? = null
+        val receivedLatch = java.util.concurrent.CountDownLatch(1)
+        val server = com.example.data.remote.LanRemoteSetupServer(onSourceReceived = { payload ->
+            received = payload
+            receivedLatch.countDown()
+        })
+        server.start(preferredPort = 0)
+        try {
+            var waited = 0
+            while (!server.state.value.isRunning && waited < 40) {
+                Thread.sleep(50)
+                waited++
+            }
+            val state = server.state.value
+            assertTrue(state.isRunning)
+            assertEquals(4, state.sessionPin.length)
+
+            val port = state.portalUrl.substringAfterLast(':').substringBefore('/').toInt()
+            val client = okhttp3.OkHttpClient()
+
+            // GET / returns mobile setup HTML
+            val htmlResp = client.newCall(okhttp3.Request.Builder().url("http://127.0.0.1:$port/").build()).execute()
+            assertEquals(200, htmlResp.code)
+            assertTrue(htmlResp.body?.string()?.contains("VORTIX TV") == true)
+            htmlResp.close()
+
+            // Wrong PIN is rejected with 403
+            val jsonMedia = okhttp3.MediaType.Companion.run { "application/json".toMediaType() }
+            val badPinCode = if (state.sessionPin == "0000") "9999" else "0000"
+            val badReq = okhttp3.Request.Builder()
+                .url("http://127.0.0.1:$port/api/source")
+                .post(
+                    okhttp3.RequestBody.Companion.run {
+                        """{"pin":"$badPinCode","type":"M3U","name":"Test","url":"https://example.com/list.m3u"}""".toRequestBody(jsonMedia)
+                    }
+                ).build()
+            val badResp = client.newCall(badReq).execute()
+            assertEquals(403, badResp.code)
+            badResp.close()
+
+            // Valid PIN succeeds and invokes callback
+            val okReq = okhttp3.Request.Builder()
+                .url("http://127.0.0.1:$port/api/source")
+                .post(
+                    okhttp3.RequestBody.Companion.run {
+                        """{"pin":"${state.sessionPin}","type":"XTREAM","name":"LivingRoom","url":"http://demo.test","username":"u1","password":"p1"}""".toRequestBody(jsonMedia)
+                    }
+                ).build()
+            val okResp = client.newCall(okReq).execute()
+            assertEquals(200, okResp.code)
+            okResp.close()
+            assertTrue(receivedLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("LivingRoom", received?.name)
+            assertEquals("u1", received?.username)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun stripsUtf8BomAndRejectsNonUrlGarbageLinesInM3uParser() {
+        val dirtyM3u = "\uFEFF#EXTM3U url-tvg=\"https://epg.test/guide.xml\"\n" +
+            "not-a-valid-url-line\n" +
+            "{\"value\":\"bad-json-wrapper\"}\n" +
+            "#EXTINF:-1 tvg-id=\"ch.valid\" group-title=\"News\",Valid Channel\n" +
+            "https://cdn.test/live/news.m3u8\n"
+
+        val parsed = M3uPlaylistParser.parse(ByteArrayInputStream(dirtyM3u.toByteArray(Charsets.UTF_8)), providerId = 2L)
+        assertEquals("https://epg.test/guide.xml", parsed.detectedEpgUrl)
+        assertEquals(1, parsed.items.size)
+        assertEquals("Valid Channel", parsed.items.first().title)
+        assertEquals("https://cdn.test/live/news.m3u8", parsed.items.first().streamUrl)
+    }
+
+    @Test
+    fun cyclesVideoAspectModesCleanly() {
+        val fit = com.example.player.VideoAspectMode.FIT
+        val fill = fit.next()
+        val zoom = fill.next()
+        val backToFit = zoom.next()
+        assertEquals(com.example.player.VideoAspectMode.FILL, fill)
+        assertEquals(com.example.player.VideoAspectMode.ZOOM, zoom)
+        assertEquals(fit, backToFit)
+    }
+
+    @Test
+    fun detectsSeparatorBannerTitlesCleanly() {
+        assertTrue(com.example.ui.viewmodel.VortixViewModel.isSeparatorBanner("##### FRANCE 4K #####"))
+        assertTrue(com.example.ui.viewmodel.VortixViewModel.isSeparatorBanner("===== SPORTS UHD ====="))
+        assertTrue(com.example.ui.viewmodel.VortixViewModel.isSeparatorBanner("***** VIP CINEMA *****"))
+        assertTrue(!com.example.ui.viewmodel.VortixViewModel.isSeparatorBanner("BBC One HD"))
+        assertTrue(!com.example.ui.viewmodel.VortixViewModel.isSeparatorBanner("TF1 4K"))
+        assertTrue(!com.example.ui.viewmodel.VortixViewModel.isSeparatorBanner("#1 News Live"))
+    }
+
+    @Test
+    fun stalkerToggleHlsTsHandlesQueryExtensionParam() {
+        assertEquals(
+            "http://portal.test/play/live.php?stream=123&extension=m3u8&token=abc",
+            StalkerPortalClient.toggleHlsTsFailover("http://portal.test/play/live.php?stream=123&extension=ts&token=abc")
+        )
+        assertEquals(
+            "http://portal.test/play/live.php?stream=123&extension=ts&token=abc",
+            StalkerPortalClient.toggleHlsTsFailover("http://portal.test/play/live.php?stream=123&extension=m3u8&token=abc")
+        )
+    }
+
+    @Test
+    fun drmEngineForcesDefaultLicenseUriForRemoteServers() {
+        val wvItem = com.example.data.model.StreamItemEntity(
+            id = 10L,
+            providerId = 1L,
+            externalId = "wv_test",
+            categoryExternalId = "drm",
+            contentType = com.example.data.model.ContentType.LIVE,
+            title = "Axinom Widevine",
+            streamUrl = "https://media.axprod.net/TestVectors/v7-MultiDRM-SingleKey/Manifest.mpd",
+            drmScheme = DrmScheme.WIDEVINE,
+            drmLicenseUri = "https://drm-widevine-licensing.axtest.net/AcquireLicense",
+            drmHeadersJson = """{"X-AxDRM-Message":"token123"}"""
+        )
+        val mediaItem = VortixDrmEngine.buildMediaItem(wvItem, wvItem.streamUrl)
+        val drmCfg = mediaItem.localConfiguration?.drmConfiguration
+        assertTrue(drmCfg != null)
+        assertEquals(true, drmCfg?.forceDefaultLicenseUri)
+        assertEquals("token123", drmCfg?.licenseRequestHeaders?.get("X-AxDRM-Message"))
+    }
+
+    @Test
+    fun pipeHeadersPreserveAmpersandInRefererPlusInTokensAndEncodedPipeInQuery() {
+        // 1. Preserves & inside Referer URL and + inside Base64 Cookie & Authorization
+        val parsed = M3uPlaylistParser.splitM3uPipeHeaders(
+            "https://cdn.example.com/live/index.mpd|Referer=https://portal.example.com/watch?id=10&token=abc+def&Cookie=__hdnea__=st=1~hmac=ab+cd/ef==&Authorization=Bearer tok+en=="
+        )
+        assertEquals("https://cdn.example.com/live/index.mpd", parsed.url)
+        assertEquals("https://portal.example.com/watch?id=10&token=abc+def", parsed.headers["Referer"])
+        assertEquals("__hdnea__=st=1~hmac=ab+cd/ef==", parsed.headers["Cookie"])
+        assertEquals("Bearer tok+en==", parsed.headers["Authorization"])
+
+        // 2. Preserves %7C inside CDN query token (MUST NOT truncate manifest URL)
+        val tokenUrl = "https://cdn.example/live/manifest.mpd?token=abc%7Cdef%7C999&exp=1799999999"
+        val resToken = M3uPlaylistParser.splitM3uPipeHeaders(tokenUrl)
+        assertEquals(tokenUrl, resToken.url)
+        assertTrue(resToken.headers.isEmpty())
+
+        // 3. Splits %7C when followed by a known header key
+        val encodedPipe = "https://cdn.example/live/manifest.mpd%7CUser-Agent=ExoPlayerLib%2F2.18.1&Cookie=hdnts=123"
+        val resEnc = M3uPlaylistParser.splitM3uPipeHeaders(encodedPipe)
+        assertEquals("https://cdn.example/live/manifest.mpd", resEnc.url)
+        assertEquals("ExoPlayerLib/2.18.1", resEnc.headers["User-Agent"])
+        assertEquals("hdnts=123", resEnc.headers["Cookie"])
+
+        // 4. Re-attaches edge-* params to clean URL and parses inline drmScheme/drmLicense
+        val edgeInline = "https://cdn.example/live/ch.mpd|edge-token=xyz&drmScheme=clearkey&drmLicense=00112233445566778899aabbccddeeff:ffeeddccbbaa99887766554433221100"
+        val resEdge = M3uPlaylistParser.splitM3uPipeHeaders(edgeInline)
+        assertEquals("https://cdn.example/live/ch.mpd?edge-token=xyz", resEdge.url)
+        assertEquals(DrmScheme.CLEARKEY, resEdge.inlineDrmScheme)
+        assertTrue(resEdge.inlineDrmLicense.contains(":"))
+    }
+
+    @Test
+    fun parsesKodi21LegacyServerCertCustomDataWrappedClearKeyAndPreservesEncodedCookies() {
+        val sampleCertB64 = android.util.Base64.encodeToString(
+            "ANDROID-WV-CERT-01".toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP
+        )
+        val kidHex = "0123456789abcdef0123456789abcdef"
+        val keyHex = "fedcba9876543210fedcba9876543210"
+        val kidB64Url = VortixDrmEngine.hexToBase64Url(kidHex)
+        val keyB64Url = VortixDrmEngine.hexToBase64Url(keyHex)
+
+        val m3u = """
+            #EXTM3U
+            x-tvg-url="https://epg1.example/feed.xml.gz?cats=1,2,3,https://epg2.example/epg.xml"
+            #KODIPROP:inputstream.adaptive.license_type=clearkey
+            #KODIPROP:inputstream.adaptive.license_key=00112233445566778899aabbccddeeff:ffeeddccbbaa99887766554433221100
+            #EXTINF:-1 group-title="Sports",Abandoned Broken Channel
+            # https://broken.example/disabled.mpd
+            #EXTINF:-1 group-title="Sports",Clean Plain Channel
+            https://cdn.example/live/clean.m3u8
+            #KODIPROP:inputstream.adaptive.manifest_type=dash
+            #KODIPROP:inputstream.adaptive.license_type=clearkey
+            #KODIPROP:inputstream.adaptive.license_key={"base64":{"keys":[{"kty":"oct","kid":"$kidB64Url","k":"$keyB64Url"}],"type":"temporary"}}
+            #EXTINF:-1 tvg-id="156" group-title="Movies",Star Gold HD
+            #EXTHTTP:{"Origin":"https://www.hotstar.com","Cookie":"hdntl=exp=1796779342~acl=%2f*~hmac=abc"}
+            #EXTVLCOPT:http-cookie=hdntl=exp=1796779342~acl=/*~hmac=abc
+            #KODIPROP:http-cookie=hdntl=exp=1796779342~acl=/*~hmac=abc
+            #EXTVLCOPT:http-extra-headers=Referer: https://www.hotstar.com/; X-Platform: AndroidTV
+            #EXTVLCOPT:http-authorization=Bearer secretToken+123==
+            https://livetv.hotstar.com/stream/index?id=55
+            #EXTINF:-1 group-title="DRM Lab",Kodi21 Widevine Cert
+            #KODIPROP:inputstream.adaptive.drm_legacy=com.widevine.alpha|https://lic.example/wv|X-AxDRM-Message=tok1|r{SSM}|
+            #KODIPROP:inputstream.adaptive.license_headers=X-Lic-Auth=secret+1
+            #KODIPROP:inputstream.adaptive.server_certificate=$sampleCertB64
+            #KODIPROP:inputstream.adaptive.license_data=custom_auth_blob
+            https://cdn.example/wv/stream.mpd?sig=a%7Cb
+            #EXTINF:-1 group-title="DRM Lab",Quoted Single JWK
+            #KODIPROP:inputstream.adaptive.license_type=clearkey
+            #KODIPROP:inputstream.adaptive.license_key='{"kid":"$kidB64Url","k":"$keyB64Url"}'
+            https://cdn.example/ck/quoted.mpd
+            #EXTINF:-1 group-title="DRM Lab",Inferred ClearKey Server
+            #KODIPROP:inputstream.adaptive.license_key=https://relay.example/api/clearkey/get?id=5|X-App=TV|B{SSM}|
+            https://cdn.example/ck/inferred.mpd
+            #EXTINF:-1 group-title="Movies",Inception (2010)
+            http://provider.example/movie/user/pass/999.mp4
+        """.trimIndent()
+
+        val parsed = M3uPlaylistParser.parse(ByteArrayInputStream(m3u.toByteArray(Charsets.UTF_8)), providerId = 7L)
+
+        // Multi-URL bare x-tvg-url with comma inside query string
+        assertEquals(
+            listOf("https://epg1.example/feed.xml.gz?cats=1,2,3", "https://epg2.example/epg.xml"),
+            parsed.detectedEpgUrls
+        )
+        assertEquals(6, parsed.items.size)
+
+        // 1. Abandoned DRM did NOT leak to Clean Plain Channel
+        val clean = parsed.items[0]
+        assertEquals("Clean Plain Channel", clean.title)
+        assertEquals(DrmScheme.NONE, clean.drmScheme)
+        assertEquals("", clean.drmClearKeyJson)
+
+        // 2. Pre-#EXTINF #KODIPROP + manifest_type=dash + wrapped base64.keys + Hotstar percent-encoded Cookie preserved + Movies group stays LIVE!
+        val star = parsed.items[1]
+        assertEquals("Star Gold HD", star.title)
+        assertEquals(com.example.data.model.ContentType.LIVE, star.contentType)
+        assertEquals("mpd", star.containerExt)
+        assertEquals(DrmScheme.CLEARKEY, star.drmScheme)
+        assertTrue(star.drmClearKeyJson.contains(kidB64Url))
+        val starHdrs = VortixDrmEngine.parseJsonMap(star.httpHeadersJson)
+        assertEquals("hdntl=exp=1796779342~acl=%2f*~hmac=abc", starHdrs["Cookie"])
+        assertEquals("https://www.hotstar.com", starHdrs["Origin"])
+        assertEquals("https://www.hotstar.com/", starHdrs["Referer"])
+        assertEquals("AndroidTV", starHdrs["X-Platform"])
+        assertEquals("Bearer secretToken+123==", starHdrs["Authorization"])
+
+        // 3. Kodi 21 drm_legacy Widevine + r{SSM} ignored + license_data -> drmCustomData + server_certificate + %7C preserved in URL
+        val wv = parsed.items[2]
+        assertEquals(DrmScheme.WIDEVINE, wv.drmScheme)
+        assertEquals("https://lic.example/wv", wv.drmLicenseUri)
+        assertEquals("https://cdn.example/wv/stream.mpd?sig=a%7Cb", wv.streamUrl)
+        val wvDrmHdrs = VortixDrmEngine.parseJsonMap(wv.drmHeadersJson)
+        assertEquals("tok1", wvDrmHdrs["X-AxDRM-Message"])
+        assertEquals("secret+1", wvDrmHdrs["X-Lic-Auth"])
+        assertEquals("custom_auth_blob", wv.drmCustomData)
+        assertEquals(sampleCertB64, wv.drmServerCert)
+        assertEquals("ANDROID-WV-CERT-01", VortixDrmEngine.decodeServerCertificateBytes(wv.drmServerCert)?.toString(Charsets.UTF_8))
+
+        // 4. Quoted single JWK object
+        val quoted = parsed.items[3]
+        assertEquals(DrmScheme.CLEARKEY, quoted.drmScheme)
+        assertTrue(quoted.drmClearKeyJson.contains(keyB64Url))
+
+        // 5. Inferred ClearKey license server + B{SSM} ignored
+        val inferred = parsed.items[4]
+        assertEquals(DrmScheme.CLEARKEY, inferred.drmScheme)
+        assertEquals("https://relay.example/api/clearkey/get?id=5", inferred.drmLicenseUri)
+        assertEquals("", inferred.drmCustomData)
+        assertEquals("TV", VortixDrmEngine.parseJsonMap(inferred.drmHeadersJson)["X-App"])
+
+        // 6. Actual VOD .mp4 movie stays ContentType.VOD
+        val vod = parsed.items[5]
+        assertEquals(com.example.data.model.ContentType.VOD, vod.contentType)
+    }
+
+    @Test
+    fun parsesDirectHlsMasterAndMediaManifestsWithRelativePaths() {
+        val hlsMaster = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360
+            url_2/360p.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720
+            /hd/720p/index.m3u8
+        """.trimIndent()
+        val masterRes = M3uPlaylistParser.parse(
+            ByteArrayInputStream(hlsMaster.toByteArray(Charsets.UTF_8)),
+            providerId = 1L,
+            sourceUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+        )
+        assertEquals(3, masterRes.items.size)
+        assertEquals("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", masterRes.items[0].streamUrl)
+        assertEquals("https://test-streams.mux.dev/x36xhzz/url_2/360p.m3u8", masterRes.items[1].streamUrl)
+        assertEquals("https://test-streams.mux.dev/hd/720p/index.m3u8", masterRes.items[2].streamUrl)
+
+        val hlsMedia = """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:6
+            #EXTINF:6.006,
+            seg_100.ts
+        """.trimIndent()
+        val mediaRes = M3uPlaylistParser.parse(
+            ByteArrayInputStream(hlsMedia.toByteArray(Charsets.UTF_8)),
+            providerId = 1L,
+            sourceUrl = "https://cdn.example.com/live/sports_hd/chunklist.m3u8"
+        )
+        assertEquals(1, mediaRes.items.size)
+        assertEquals("https://cdn.example.com/live/sports_hd/chunklist.m3u8", mediaRes.items[0].streamUrl)
+    }
+
+    @Test
+    fun normalizesAllClearKeyFormatsAndDetectsDummyPayloads() {
+        val kidHex = "00112233445566778899aabbccddeeff"
+        val keyHex = "ffeeddccbbaa99887766554433221100"
+        val kidB64 = VortixDrmEngine.hexToBase64Url(kidHex)
+        val keyB64 = VortixDrmEngine.hexToBase64Url(keyHex)
+
+        // 1. UUID with hyphens + Base64URL pair
+        val uuidNorm = VortixDrmEngine.normalizeClearKeyLicenseJson("00112233-4455-6677-8899-aabbccddeeff:$keyB64")
+        assertTrue(uuidNorm != null && uuidNorm.contains(kidB64) && uuidNorm.contains(keyB64))
+
+        // 2. PlayIndia wrapped base64.keys with extra expire field
+        val playIndia = """{"base64":{"keys":[{"kty":"oct","k":"snl85eQD7iLY42xtXytmMA","kid":"6xkRPBHOXPuAyJaWdloBhw"}],"type":"temporary"},"expire":1795642057}"""
+        val unwrapped = JSONObject(VortixDrmEngine.normalizeClearKeyLicenseJson(playIndia)!!)
+        assertEquals("temporary", unwrapped.getString("type"))
+        assertEquals("6xkRPBHOXPuAyJaWdloBhw", unwrapped.getJSONArray("keys").getJSONObject(0).getString("kid"))
+        assertEquals("snl85eQD7iLY42xtXytmMA", unwrapped.getJSONArray("keys").getJSONObject(0).getString("k"))
+
+        // 3. Flat hex JSON map
+        val flat = VortixDrmEngine.normalizeClearKeyLicenseJson("""{"$kidHex":"$keyHex"}""")
+        assertTrue(flat != null && flat.contains(kidB64) && flat.contains(keyB64))
+
+        // 4. Dummy placeholder AAA:AAA detected and NOT treated as valid ClearKey
+        val dummy = """{"base64":{"keys":[{"kty":"oct","k":"AAA","kid":"AAA"}],"type":"temporary"}}"""
+        assertEquals(null, VortixDrmEngine.normalizeClearKeyLicenseJson(dummy))
+        assertTrue(VortixDrmEngine.isDummyClearKeyPayload(dummy))
+    }
+
+    @Test
+    fun authQueryAndCookieRulesMatchHotstarJioAndRedirectCapture() {
+        val jioRedir = "https://jiotvpllive.cdn.jio.com/bpk-tv/DD_News_BTS/WDVLive/index.mpd?__hdnea__=st=1~exp=2~hmac=abc&__hdnea__=dup&foo=bar"
+        val authQ = VortixDrmEngine.extractAuthQueryFromUrl(jioRedir)
+        assertEquals("__hdnea__=st=1~exp=2~hmac=abc", authQ)
+
+        // Appends when missing, skips when already present
+        assertEquals(
+            "https://jiotvpllive.cdn.jio.com/seg_1.m4s?__hdnea__=st=1~exp=2~hmac=abc",
+            VortixDrmEngine.appendAuthQueryIfMissing("https://jiotvpllive.cdn.jio.com/seg_1.m4s", authQ)
+        )
+        assertEquals(
+            "https://jiotvpllive.cdn.jio.com/seg_1.m4s?__hdnea__=already",
+            VortixDrmEngine.appendAuthQueryIfMissing("https://jiotvpllive.cdn.jio.com/seg_1.m4s?__hdnea__=already", authQ)
+        )
+
+        // Hotstar rule: never append duplicate &hdntl= when URL already has ?cookie=hdntl%3D...
+        val hotstarUrl = "https://jcevents.hotstar.com/bpk-tv/abc/index.m3u8?cookie=hdntl%3Dexp%3D1796995408~hmac%3Dabc123"
+        assertEquals(
+            hotstarUrl,
+            VortixDrmEngine.appendAuthQueryIfMissing(hotstarUrl, "hdntl=exp=1796995408~hmac=abc123")
+        )
+
+        // Cookie merge: fresh Set-Cookie overrides stale cookie while preserving other pairs
+        val mergedCookies = VortixDrmEngine.mergeCookieStrings(
+            "hdntl=old; other=keep",
+            "HDNTL=fresh; extra=1"
+        )
+        assertEquals("HDNTL=fresh; other=keep; extra=1", mergedCookies)
+
+        // Live OkHttp interceptor test: redirect captures auth query & Set-Cookie and propagates to subsequent segment
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        var capturedSegQuery = ""
+        var capturedSegCookie = ""
+        server.createContext("/start.mpd") { ex ->
+            ex.responseHeaders.add("Set-Cookie", "cdn_tok=fresh_cookie; Path=/")
+            ex.responseHeaders.add("Location", "/cdn/index.mpd?__hdnea__=st=1~exp=9~hmac=redir")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        server.createContext("/cdn/index.mpd") { ex ->
+            val body = "<MPD/>".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/cdn/seg1.m4s") { ex ->
+            capturedSegQuery = ex.requestURI.rawQuery.orEmpty()
+            capturedSegCookie = ex.requestHeaders.getFirst("Cookie").orEmpty()
+            val body = byteArrayOf(1, 2, 3, 4)
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val port = server.address.port
+            val session = com.example.player.StreamSessionState()
+            val client = VortixDrmEngine.buildStreamOkHttpClient(okhttp3.OkHttpClient(), session, propagateAuthQuery = true)
+
+            client.newCall(
+                okhttp3.Request.Builder()
+                    .url("http://127.0.0.1:$port/start.mpd")
+                    .header("Cookie", "cdn_tok=stale; explicit=yes")
+                    .build()
+            ).execute().close()
+
+            client.newCall(
+                okhttp3.Request.Builder()
+                    .url("http://127.0.0.1:$port/cdn/seg1.m4s")
+                    .header("Cookie", "cdn_tok=stale; explicit=yes")
+                    .build()
+            ).execute().close()
+
+            assertEquals("__hdnea__=st=1~exp=9~hmac=redir", capturedSegQuery)
+            assertTrue(capturedSegCookie.contains("cdn_tok=fresh_cookie"))
+            assertTrue(capturedSegCookie.contains("explicit=yes"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun clearKeyCallbackRetriesGetOn405AndUnwrapsPlayIndiaResponse() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        var sawPostUa = ""
+        var sawGetHeader = ""
+        server.createContext("/ck") { ex ->
+            if (ex.requestMethod == "POST") {
+                sawPostUa = ex.requestHeaders.getFirst("User-Agent").orEmpty()
+                ex.sendResponseHeaders(405, -1)
+                ex.close()
+            } else {
+                sawGetHeader = ex.requestHeaders.getFirst("X-Custom-Data").orEmpty()
+                val respJson = """{"base64":{"keys":[{"kty":"oct","k":"snl85eQD7iLY42xtXytmMA","kid":"6xkRPBHOXPuAyJaWdloBhw"}],"type":"temporary"}}"""
+                val bytes = respJson.toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(200, bytes.size.toLong())
+                ex.responseBody.use { it.write(bytes) }
+            }
+        }
+        server.start()
+        try {
+            val port = server.address.port
+            val cb = com.example.player.VortixClearKeyDrmCallback(
+                defaultLicenseUrl = "http://127.0.0.1:$port/ck",
+                okHttpClient = okhttp3.OkHttpClient(),
+                headers = mapOf("X-Custom-Data" to "tok+abc==")
+            )
+            val keyReq = androidx.media3.exoplayer.drm.ExoMediaDrm.KeyRequest(
+                """{"kids":["6xkRPBHOXPuAyJaWdloBhw"],"type":"temporary"}""".toByteArray(Charsets.UTF_8),
+                ""
+            )
+            val respBytes = cb.executeKeyRequest(androidx.media3.common.C.CLEARKEY_UUID, keyReq)
+            val parsed = JSONObject(respBytes.toString(Charsets.UTF_8))
+            assertEquals("ExoPlayerLib/2.18.1", sawPostUa)
+            assertEquals("tok+abc==", sawGetHeader)
+            assertEquals("6xkRPBHOXPuAyJaWdloBhw", parsed.getJSONArray("keys").getJSONObject(0).getString("kid"))
+            assertEquals("snl85eQD7iLY42xtXytmMA", parsed.getJSONArray("keys").getJSONObject(0).getString("k"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun sanitizesUnquotedHlsKeyAndMapUrisForMedia3() {
+        val raw = """
+            #EXTM3U
+            #EXT-X-VERSION:7
+            #EXT-X-KEY:METHOD=AES-128,URI=key0.bin,IV=0x0001
+            #EXT-X-MAP:URI=init.mp4
+            #EXT-X-KEY:METHOD=AES-128,URI="already_quoted.key"
+            seg0.m4s
+        """.trimIndent()
+        val fixed = VortixDrmEngine.sanitizeHlsManifestText(raw)
+        assertTrue(fixed.contains("""#EXT-X-KEY:METHOD=AES-128,URI="key0.bin",IV=0x0001"""))
+        assertTrue(fixed.contains("""#EXT-X-MAP:URI="init.mp4""""))
+        assertTrue(fixed.contains("""#EXT-X-KEY:METHOD=AES-128,URI="already_quoted.key""""))
+    }
+
+    @Test
+    fun appUpdateManagerComparesVersionsPicksMatchingApkAndDownloadsSafely() = kotlinx.coroutines.runBlocking {
+        val mgr = com.example.data.remote.AppUpdateManager
+        assertTrue(mgr.isNewerVersion("v1.1.0", "1.0"))
+        assertTrue(mgr.isNewerVersion("2.0", "1.9.9"))
+        assertTrue(!mgr.isNewerVersion("v1.0.0", "1.0"))
+        assertTrue(!mgr.isNewerVersion("v0.9.5", "1.0"))
+
+        val sampleRelease = """
+            {
+              "tag_name": "v2.1.0",
+              "name": "VortixTV v2.1.0",
+              "body": "DRM engine upgrades & TiviMate UX",
+              "html_url": "https://github.com/Rusty24h/VortixTV-Android/releases/tag/v2.1.0",
+              "published_at": "2026-12-28T10:00:00Z",
+              "assets": [
+                {"name": "VortixTV-debug.apk", "size": 123456, "browser_download_url": "https://example.com/VortixTV-debug.apk"},
+                {"name": "VortixTV-release.apk", "size": 234567, "browser_download_url": "https://example.com/VortixTV-release.apk"}
+              ]
+            }
+        """.trimIndent()
+        val relInfo = mgr.parseReleaseJson(sampleRelease, preferDebug = false)
+        assertEquals("VortixTV-release.apk", relInfo?.apkName)
+        assertEquals("2026-12-28", relInfo?.publishedAt)
+        val dbgInfo = mgr.parseReleaseJson(sampleRelease, preferDebug = true)
+        assertEquals("VortixTV-debug.apk", dbgInfo?.apkName)
+
+        // End-to-end loopback HTTP check + PKZIP APK download + invalid HTML rejection
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+        val fakeApkBytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00) + ByteArray(256) { 0x41 }
+        server.createContext("/releases/latest") { ex ->
+            val json = """
+                {
+                  "tag_name": "v2.5.0",
+                  "name": "VortixTV v2.5.0",
+                  "body": "Live self-update verification build",
+                  "html_url": "https://github.com/Rusty24h/VortixTV-Android/releases/tag/v2.5.0",
+                  "published_at": "2026-12-29T00:00:00Z",
+                  "assets": [
+                    {"name": "VortixTV-debug.apk", "size": ${fakeApkBytes.size}, "browser_download_url": "http://127.0.0.1:$port/VortixTV-debug.apk"}
+                  ]
+                }
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, json.size.toLong())
+            ex.responseBody.use { it.write(json) }
+        }
+        server.createContext("/VortixTV-debug.apk") { ex ->
+            ex.responseHeaders.add("Content-Type", "application/vnd.android.package-archive")
+            ex.sendResponseHeaders(200, fakeApkBytes.size.toLong())
+            ex.responseBody.use { it.write(fakeApkBytes) }
+        }
+        server.createContext("/bad.apk") { ex ->
+            val html = "<html>Not an APK</html>".toByteArray(Charsets.UTF_8)
+            ex.sendResponseHeaders(200, html.size.toLong())
+            ex.responseBody.use { it.write(html) }
+        }
+        server.start()
+        try {
+            val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            val updater = com.example.data.remote.AppUpdateManager(ctx, okhttp3.OkHttpClient())
+            val found = updater.checkForUpdates(
+                latestApiUrl = "http://127.0.0.1:$port/releases/latest",
+                listApiUrl = "",
+                currentVersionOverride = "1.0",
+                preferDebug = true
+            ).getOrThrow()
+            assertEquals("v2.5.0", found?.tagName)
+            assertEquals(com.example.data.remote.UpdateStage.UPDATE_AVAILABLE, updater.state.value.stage)
+
+            val apkFile = updater.downloadUpdate(found!!).getOrThrow()
+            assertTrue(apkFile.exists())
+            assertEquals(fakeApkBytes.size.toLong(), apkFile.length())
+            assertEquals(com.example.data.remote.UpdateStage.READY_TO_INSTALL, updater.state.value.stage)
+
+            // Non-PKZIP file must be rejected cleanly
+            val badRes = updater.downloadUpdate(found.copy(apkDownloadUrl = "http://127.0.0.1:$port/bad.apk"))
+            assertTrue(badRes.isFailure)
+            assertEquals(com.example.data.remote.UpdateStage.ERROR, updater.state.value.stage)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun xmltvFuzzyAliasMatcherResolvesCountryPrefixesQualityBadgesAndUtcOffsets() {
+        val nowMs = System.currentTimeMillis()
+        val utcFmt = java.text.SimpleDateFormat("yyyyMMddHHmmss", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val startStr = utcFmt.format(java.util.Date(nowMs - 600_000L)) + " +0000"
+        val stopStr = utcFmt.format(java.util.Date(nowMs + 3_000_000L)) + " +0000"
+
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tv>
+              <channel id="StarPlus.in">
+                <display-name>Star Plus HD</display-name>
+              </channel>
+              <channel id="ts24.tataplay">
+                <display-name>Sony Sab</display-name>
+              </channel>
+              <programme channel="StarPlus.in" start="$startStr" stop="$stopStr">
+                <title>Evening Drama Special</title>
+                <desc>Live prime time episode</desc>
+              </programme>
+              <programme channel="ts24.tataplay" start="$startStr" stop="$stopStr">
+                <title>Comedy Night</title>
+              </programme>
+            </tv>
+        """.trimIndent()
+
+        val parsed = com.example.data.parser.XmltvEpgParser.parseWithAliases(
+            ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)),
+            providerId = 1L
+        )
+        assertEquals(2, parsed.programs.size)
+        assertTrue(parsed.aliases.isNotEmpty())
+
+        val epgByChannel = parsed.programs.groupBy { it.epgChannelId }
+        val aliasMap = parsed.aliases.associate { it.aliasKey to it.epgChannelId }
+        val runtimeMap = com.example.data.parser.XmltvEpgParser.buildRuntimeAliasMap(epgByChannel, aliasMap)
+
+        // Match via country prefix + quality suffix stripping ("[IN] Star Plus FHD" -> "StarPlus.in")
+        val chStar = com.example.data.model.StreamItemEntity(
+            id = 1L, providerId = 1L, externalId = "1", categoryExternalId = "in",
+            contentType = com.example.data.model.ContentType.LIVE,
+            title = "[IN] Star Plus FHD", streamUrl = "https://example.com/1.m3u8", epgChannelId = ""
+        )
+        val starProgs = com.example.data.parser.XmltvEpgParser.resolveChannelPrograms(chStar, epgByChannel, runtimeMap)
+        assertEquals(1, starProgs.size)
+        assertEquals("Evening Drama Special", starProgs.first().title)
+
+        // Match via numeric prefix ("ts24.tataplay" -> tvg-id="24")
+        val chTs24 = com.example.data.model.StreamItemEntity(
+            id = 2L, providerId = 1L, externalId = "2", categoryExternalId = "in",
+            contentType = com.example.data.model.ContentType.LIVE,
+            title = "Channel 24", streamUrl = "https://example.com/2.m3u8", epgChannelId = "24"
+        )
+        val ts24Progs = com.example.data.parser.XmltvEpgParser.resolveChannelPrograms(chTs24, epgByChannel, runtimeMap)
+        assertEquals(1, ts24Progs.size)
+        assertEquals("Comedy Night", ts24Progs.first().title)
+
+        // Verify UTC+0530 & GMT-04:00 offset parsing
+        val tPlus = com.example.data.parser.XmltvEpgParser.parseXmltvTime("20260715120000 UTC+0530")
+        val tMinus = com.example.data.parser.XmltvEpgParser.parseXmltvTime("20260715120000 GMT-04:00")
+        assertTrue(tPlus > 0L && tMinus > tPlus)
+        assertEquals(9L * 3_600_000L + 30L * 60_000L, tMinus - tPlus)
+    }
+
+    @Test
+    fun globalSearchScoresExactPrefixWordAndSecondaryMatchesCorrectly() {
+        val scorer = com.example.data.repository.GlobalSearchEngine
+        assertEquals(1000, scorer.scoreMatch("HBO", "HBO"))
+        assertEquals(800, scorer.scoreMatch("HBO", "HBO Max HD"))
+        assertEquals(650, scorer.scoreMatch("HBO", "US | HBO | 4K"))
+        assertEquals(500, scorer.scoreMatch("port", "beIN Sports 1"))
+        assertEquals(220, scorer.scoreMatch("nolan", "Inception", "Christopher Nolan Sci-Fi"))
+        assertEquals(0, scorer.scoreMatch("zzzz", "BBC One HD", "News"))
+    }
+
+    @Test
+    fun onlineSubtitleClientCleansTitlesParsesSchemasAndDecodesBomCharsets() {
+        val cls = com.example.data.remote.OnlineSubtitleClient
+        assertEquals("Inception", cls.cleanMediaTitleForSearch("EN | Inception (2010) [4K] WEB-DL"))
+        assertEquals("Breaking Bad", cls.cleanMediaTitleForSearch("Breaking Bad • S01E01 Pilot [1080p]"))
+
+        val osJson = """[{"IDSubtitleFile":"991","SubFileName":"Inception.2010.srt","ISO639":"en","LanguageName":"English","SubFormat":"srt","SubDownloadLink":"https://sub.test/991.gz","SubHearingImpaired":"0"}]"""
+        val osList = cls.parseSearchResultsJson(osJson, "OpenSubtitles")
+        assertEquals(1, osList.size)
+        assertEquals("en", osList.first().languageCode)
+        assertEquals("https://sub.test/991.gz", osList.first().downloadUrl)
+
+        val wyzieJson = """[{"id":"w1","fileName":"Sintel.ar.vtt","language":"ar","display":"Arabic","format":"vtt","url":"https://sub.wyzie.ru/dl/w1.vtt"}]"""
+        val wyzieList = cls.parseSearchResultsJson(wyzieJson, "Wyzie")
+        assertEquals(1, wyzieList.size)
+        assertEquals("ar", wyzieList.first().languageCode)
+        assertEquals("vtt", wyzieList.first().format)
+
+        val bomUtf8 = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "1\n00:00:01,000 --> 00:00:03,000\nHello".toByteArray(Charsets.UTF_8)
+        assertTrue(cls.decodeSubtitleBytes(bomUtf8).startsWith("1\n"))
+    }
+
+    @Test
+    fun lanCompanionServerHandlesRemoteKeysSearchAndBackupRestoreWithPin() {
+        val keyLatch = java.util.concurrent.CountDownLatch(1)
+        val searchLatch = java.util.concurrent.CountDownLatch(1)
+        var capturedKey = ""
+        var capturedSearch = ""
+        var restoredRaw = ""
+
+        val server = com.example.data.remote.LanRemoteSetupServer(
+            onSourceReceived = {},
+            onRemoteCommand = { cmd ->
+                when (cmd) {
+                    is com.example.data.remote.LanRemoteCommand.KeyPress -> {
+                        capturedKey = cmd.key
+                        keyLatch.countDown()
+                    }
+                    is com.example.data.remote.LanRemoteCommand.SearchText -> {
+                        capturedSearch = cmd.query
+                        searchLatch.countDown()
+                    }
+                }
+            },
+            onExportBackupJson = { """{"schemaVersion":3,"app":"VortixTV-Android"}""" },
+            onRestoreBackupJson = { raw ->
+                restoredRaw = raw
+                true to "Restored OK"
+            }
+        )
+        server.start(preferredPort = 0)
+        try {
+            var waited = 0
+            while (!server.state.value.isRunning && waited < 40) {
+                Thread.sleep(50)
+                waited++
+            }
+            val st = server.state.value
+            val port = st.portalUrl.substringAfterLast(':').substringBefore('/').toInt()
+            val client = okhttp3.OkHttpClient()
+            val jsonType = okhttp3.MediaType.Companion.run { "application/json".toMediaType() }
+
+            // 1. Remote key press
+            val keyResp = client.newCall(
+                okhttp3.Request.Builder()
+                    .url("http://127.0.0.1:$port/api/remote")
+                    .post(okhttp3.RequestBody.Companion.run { """{"pin":"${st.sessionPin}","action":"key","key":"ch_up"}""".toRequestBody(jsonType) })
+                    .build()
+            ).execute()
+            assertEquals(200, keyResp.code)
+            keyResp.close()
+            assertTrue(keyLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("ch_up", capturedKey)
+
+            // 2. Phone search keyboard
+            val searchResp = client.newCall(
+                okhttp3.Request.Builder()
+                    .url("http://127.0.0.1:$port/api/remote")
+                    .post(okhttp3.RequestBody.Companion.run { """{"pin":"${st.sessionPin}","action":"search","query":"Champions League"}""".toRequestBody(jsonType) })
+                    .build()
+            ).execute()
+            assertEquals(200, searchResp.code)
+            searchResp.close()
+            assertTrue(searchLatch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("Champions League", capturedSearch)
+
+            // 3. Backup download rejects bad PIN, allows valid PIN
+            val badPin = if (st.sessionPin == "0000") "9999" else "0000"
+            val badBackup = client.newCall(okhttp3.Request.Builder().url("http://127.0.0.1:$port/api/backup?pin=$badPin").build()).execute()
+            assertEquals(403, badBackup.code)
+            badBackup.close()
+
+            val okBackup = client.newCall(okhttp3.Request.Builder().url("http://127.0.0.1:$port/api/backup?pin=${st.sessionPin}").build()).execute()
+            assertEquals(200, okBackup.code)
+            assertTrue(okBackup.body?.string()?.contains("VortixTV-Android") == true)
+            okBackup.close()
+
+            // 4. Restore upload
+            val restoreResp = client.newCall(
+                okhttp3.Request.Builder()
+                    .url("http://127.0.0.1:$port/api/restore")
+                    .post(okhttp3.RequestBody.Companion.run { """{"pin":"${st.sessionPin}","backupJson":"{\"schemaVersion\":3}"}""".toRequestBody(jsonType) })
+                    .build()
+            ).execute()
+            assertEquals(200, restoreResp.code)
+            restoreResp.close()
+            assertTrue(restoredRaw.contains("schemaVersion"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun roomMigration6To7PreservesProvidersAndCreatesEpgAliasesTable() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbFile = ctx.getDatabasePath("migration_test_v6_v7.db")
+        if (dbFile.exists()) dbFile.delete()
+        try {
+            val helper = object : android.database.sqlite.SQLiteOpenHelper(ctx, dbFile.name, null, 6) {
+                override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE providers (" +
+                            "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "name TEXT NOT NULL, type TEXT NOT NULL, url TEXT NOT NULL, " +
+                            "username TEXT NOT NULL, password TEXT NOT NULL, macAddress TEXT NOT NULL, " +
+                            "stbModel TEXT NOT NULL, epgUrl TEXT NOT NULL, stalkerToken TEXT NOT NULL, " +
+                            "portalEndpoint TEXT NOT NULL, accountStatus TEXT NOT NULL, expiryDate TEXT NOT NULL, " +
+                            "maxConnections TEXT NOT NULL, isActive INTEGER NOT NULL, lastSyncedAt INTEGER NOT NULL, " +
+                            "channelCount INTEGER NOT NULL, vodCount INTEGER NOT NULL, seriesCount INTEGER NOT NULL)"
+                    )
+                    db.execSQL(
+                        "INSERT INTO providers (name,type,url,username,password,macAddress,stbModel,epgUrl,stalkerToken,portalEndpoint,accountStatus,expiryDate,maxConnections,isActive,lastSyncedAt,channelCount,vodCount,seriesCount) " +
+                            "VALUES ('My Live IPTV','M3U','https://example.com/list.m3u','','','','MAG254','','','','Active','','',1,1000,42,0,0)"
+                    )
+                }
+                override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }
+            val rawDb = helper.writableDatabase
+            val supportDb = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+            rawDb.close()
+            helper.close()
+
+            val cfg = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbFile.name)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(7) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        com.example.data.local.VortixDatabase.MIGRATION_6_7.migrate(db)
+                    }
+                })
+                .build()
+            val migrated = supportDb.create(cfg).writableDatabase
+            migrated.query("SELECT name, customUserAgent, channelCount FROM providers").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("My Live IPTV", c.getString(0))
+                assertEquals("", c.getString(1))
+                assertEquals(42, c.getInt(2))
+            }
+            migrated.execSQL("INSERT INTO epg_channel_aliases (providerId, aliasKey, epgChannelId) VALUES (1, 'starplus', 'StarPlus.in')")
+            migrated.query("SELECT epgChannelId FROM epg_channel_aliases WHERE aliasKey = 'starplus'").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("StarPlus.in", c.getString(0))
+            }
+            migrated.close()
+        } finally {
+            dbFile.delete()
+        }
+    }
+}

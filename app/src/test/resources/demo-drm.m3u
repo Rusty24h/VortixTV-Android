@@ -1,0 +1,80 @@
+#EXTM3U
+
+#EXTINF:-1 tvg-id="drm.ck.hex" group-title="ClearKey DRM",01. ClearKey - Inline Hex Single Key (Axinom 1080p)
+#KODIPROP:inputstream.adaptive.license_type=clearkey
+#KODIPROP:inputstream.adaptive.license_key=4060a865887842679cbf91ae5bae1e72:fc35340837310cc0fb53de97e22a69e0
+https://media.axprod.net/TestVectors/Dash/protected_dash_1080p_h264_singlekey/manifest.mpd
+
+#EXTINF:-1 tvg-id="drm.ck.multi" group-title="ClearKey DRM",02. ClearKey - Inline Multi-Key 3 Pairs (Axinom 1080p)
+#KODIPROP:inputstream.adaptive.license_type=org.w3.clearkey
+#KODIPROP:inputstream.adaptive.license_key=426d1a3278fd4f22873068db3974dda9:36bd3359241d4ba6f9cba62c1e041e01,9dc8e80acbfa41c3984fb6043440391a:495a038c79dd5af4290f0850435832e5,41baa59969054fc0a8c6355dcd1ab39f:02ee51601e6cd506846de4468f22ad7f
+https://media.axprod.net/TestVectors/MultiKey/Dash_h264_1080p_cenc/manifest.mpd
+
+#EXTINF:-1 tvg-id="drm.ck.jwk" group-title="ClearKey DRM",03. ClearKey - Inline W3C JWK JSON (Axinom 1080p)
+#KODIPROP:inputstream.adaptive.license_type=clearkey
+#KODIPROP:inputstream.adaptive.license_key={"keys":[{"kty":"oct","kid":"QGCoZYh4Qmecv5GuW64ecg","k":"_DU0CDcxDMD7U96X4ipp4A"}],"type":"temporary"}
+https://media.axprod.net/TestVectors/Dash/protected_dash_1080p_h264_singlekey/manifest.mpd
+
+#EXTINF:-1 tvg-id="drm.ck.legacy" group-title="ClearKey DRM",04. ClearKey - Kodi 21 drm_legacy Format (Angel One)
+#KODIPROP:inputstream.adaptive.drm_legacy=org.w3.clearkey|feedf00deedeadbeeff0baadf00dd00d:00112233445566778899aabbccddeeff
+https://storage.googleapis.com/shaka-demo-assets/angel-one-clearkey/dash.mpd
+
+#EXTINF:-1 tvg-id="drm.ck.server" group-title="ClearKey DRM",05. ClearKey - Remote License Server (Shaka CWIP Proxy)
+#KODIPROP:inputstream.adaptive.license_type=org.w3.clearkey
+#KODIPROP:inputstream.adaptive.license_key=https://cwip-shaka-proxy.appspot.com/clearkey?_u3wDe7erb7v8Lqt8A3QDQ=ABEiM0RVZneImaq7zN3u_w
+https://storage.googleapis.com/shaka-demo-assets/angel-one-clearkey/dash.mpd
+
+#EXTINF:-1 tvg-id="drm.ck.headers" group-title="ClearKey DRM",06. ClearKey - Pipe & Manifest Headers Test (Axinom)
+#KODIPROP:inputstream.adaptive.license_type=clearkey
+#KODIPROP:inputstream.adaptive.license_key=4060a865887842679cbf91ae5bae1e72:fc35340837310cc0fb53de97e22a69e0
+#KODIPROP:inputstream.adaptive.manifest_headers=Referer=https://demo.axinom.com/
+https://media.axprod.net/TestVectors/Dash/protected_dash_1080p_h264_singlekey/manifest.mpd|User-Agent=Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36
+
+#EXTINF:-1 tvg-id="drm.wv.angel" group-title="Widevine DRM",07. Widevine - DASH CENC (Google Angel One)
+#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+#KODIPROP:inputstream.adaptive.license_key=https://proxy.uat.widevine.com/proxy
+https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd
+
+#EXTINF:-1 tvg-id="drm.wv.sintel" group-title="Widevine DRM",08. Widevine - DASH 1080p (Google Sintel)
+#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+#KODIPROP:inputstream.adaptive.license_key=https://proxy.uat.widevine.com/proxy
+https://storage.googleapis.com/shaka-demo-assets/sintel-widevine/dash.mpd
+
+#EXTINF:-1 tvg-id="drm.wv.hls" group-title="Widevine DRM",09. Widevine - HLS fMP4 (Google Angel One)
+#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+#KODIPROP:inputstream.adaptive.license_key=https://proxy.uat.widevine.com/proxy
+https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine-hls/hls.m3u8
+
+#EXTINF:-1 tvg-id="drm.wv.axinom" group-title="Widevine DRM",10. Widevine - Custom Auth Header X-AxDRM-Message (Axinom)
+#KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+#KODIPROP:inputstream.adaptive.license_key=https://drm-widevine-licensing.axtest.net/AcquireLicense|X-AxDRM-Message=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ2ZXJzaW9uIjoxLCJjb21fa2V5X2lkIjoiYjMzNjRlYjUtNTFmNi00YWUzLThjOTgtMzNjZWQ1ZTMxYzc4IiwibWVzc2FnZSI6eyJ0eXBlIjoiZW50aXRsZW1lbnRfbWVzc2FnZSIsImtleXMiOlt7ImlkIjoiOWViNDA1MGQtZTQ0Yi00ODAyLTkzMmUtMjdkNzUwODNlMjY2IiwiZW5jcnlwdGVkX2tleSI6ImxLM09qSExZVzI0Y3Iya3RSNzRmbnc9PSJ9XX19.4lWwW46k-oWcah8oN18LPj5OLS5ZU-_AQv7fe0JhNjA|R{SSM}|
+https://media.axprod.net/TestVectors/v7-MultiDRM-SingleKey/Manifest.mpd
+
+#EXTINF:-1 tvg-id="drm.wv.legacy" group-title="Widevine DRM",11. Widevine - Kodi 21 drm_legacy + license_headers (Axinom)
+#KODIPROP:inputstream.adaptive.drm_legacy=com.widevine.alpha|https://drm-widevine-licensing.axtest.net/AcquireLicense
+#KODIPROP:inputstream.adaptive.license_headers=X-AxDRM-Message=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ2ZXJzaW9uIjoxLCJjb21fa2V5X2lkIjoiYjMzNjRlYjUtNTFmNi00YWUzLThjOTgtMzNjZWQ1ZTMxYzc4IiwibWVzc2FnZSI6eyJ0eXBlIjoiZW50aXRsZW1lbnRfbWVzc2FnZSIsImtleXMiOlt7ImlkIjoiOWViNDA1MGQtZTQ0Yi00ODAyLTkzMmUtMjdkNzUwODNlMjY2IiwiZW5jcnlwdGVkX2tleSI6ImxLM09qSExZVzI0Y3Iya3RSNzRmbnc9PSJ9XX19.4lWwW46k-oWcah8oN18LPj5OLS5ZU-_AQv7fe0JhNjA
+https://media.axprod.net/TestVectors/v7-MultiDRM-SingleKey/Manifest.mpd
+
+#EXTINF:-1 tvg-id="drm.pr.axinom" group-title="PlayReady DRM",12. PlayReady - DASH with X-AxDRM-Message (Axinom)
+#KODIPROP:inputstream.adaptive.license_type=com.microsoft.playready
+#KODIPROP:inputstream.adaptive.license_key=https://drm-playready-licensing.axtest.net/AcquireLicense|X-AxDRM-Message=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ2ZXJzaW9uIjoxLCJjb21fa2V5X2lkIjoiYjMzNjRlYjUtNTFmNi00YWUzLThjOTgtMzNjZWQ1ZTMxYzc4IiwibWVzc2FnZSI6eyJ0eXBlIjoiZW50aXRsZW1lbnRfbWVzc2FnZSIsImtleXMiOlt7ImlkIjoiOWViNDA1MGQtZTQ0Yi00ODAyLTkzMmUtMjdkNzUwODNlMjY2IiwiZW5jcnlwdGVkX2tleSI6ImxLM09qSExZVzI0Y3Iya3RSNzRmbnc9PSJ9XX19.4lWwW46k-oWcah8oN18LPj5OLS5ZU-_AQv7fe0JhNjA|R{SSM}|
+https://media.axprod.net/TestVectors/v7-MultiDRM-SingleKey/Manifest.mpd
+
+#EXTINF:-1 tvg-id="drm.hls.aes.ts" group-title="HLS Encrypted",13. HLS AES-128 Key Rotation - TS (Google Sintel)
+https://storage.googleapis.com/shaka-demo-assets/sintel-ts-aes-key-rotation/master.m3u8
+
+#EXTINF:-1 tvg-id="drm.hls.aes.fmp4" group-title="HLS Encrypted",14. HLS AES-128 Encrypted - fMP4 (Google Sintel)
+https://storage.googleapis.com/shaka-demo-assets/sintel-fmp4-aes/master.m3u8
+
+#EXTINF:-1 tvg-id="drm.failover" group-title="DRM Failover & Control",15. Multi-Link DRM Failover Test (Link 1 Dead -> Link 2 ClearKey)
+#KODIPROP:inputstream.adaptive.license_type=clearkey
+#KODIPROP:inputstream.adaptive.license_key=deadbeefdeadbeefdeadbeefdeadbeef:deadbeefdeadbeefdeadbeefdeadbeef
+https://invalid.example.invalid/dead-link-1.mpd
+
+#EXTINF:-1 tvg-id="drm.failover" group-title="DRM Failover & Control",15. Multi-Link DRM Failover Test (Link 1 Dead -> Link 2 ClearKey)
+#KODIPROP:inputstream.adaptive.license_type=clearkey
+#KODIPROP:inputstream.adaptive.license_key=4060a865887842679cbf91ae5bae1e72:fc35340837310cc0fb53de97e22a69e0
+https://media.axprod.net/TestVectors/Dash/protected_dash_1080p_h264_singlekey/manifest.mpd
+
+#EXTINF:-1 tvg-id="drm.control.live" group-title="DRM Failover & Control",16. Live DASH Control - Unencrypted (DASH-IF 2s Live)
+https://livesim2.dashif.org/livesim2/utc_head/testpic_2s/Manifest.mpd

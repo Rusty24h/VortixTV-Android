@@ -1,0 +1,436 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.model.CategoryEntity
+import com.example.data.model.ContentType
+import com.example.data.model.DownloadStatus
+import com.example.data.model.DrmScheme
+import com.example.data.model.DvrRecordingEntity
+import com.example.data.model.DvrStatus
+import com.example.data.model.EpgChannelAliasEntity
+import com.example.data.model.EpgProgramEntity
+import com.example.data.model.EpisodeEntity
+import com.example.data.model.OfflineDownloadEntity
+import com.example.data.model.ProfileStreamStateEntity
+import com.example.data.model.ProviderEntity
+import com.example.data.model.ProviderType
+import com.example.data.model.StbModel
+import com.example.data.model.StreamItemEntity
+import com.example.data.model.UserProfileEntity
+import kotlinx.coroutines.flow.Flow
+
+class VortixTypeConverters {
+    @TypeConverter fun fromProviderType(v: ProviderType): String = v.name
+    @TypeConverter fun toProviderType(v: String): ProviderType = runCatching { ProviderType.valueOf(v) }.getOrDefault(ProviderType.M3U)
+    @TypeConverter fun fromContentType(v: ContentType): String = v.name
+    @TypeConverter fun toContentType(v: String): ContentType = runCatching { ContentType.valueOf(v) }.getOrDefault(ContentType.LIVE)
+    @TypeConverter fun fromStbModel(v: StbModel): String = v.name
+    @TypeConverter fun toStbModel(v: String): StbModel = runCatching { StbModel.valueOf(v) }.getOrDefault(StbModel.MAG254)
+    @TypeConverter fun fromDrmScheme(v: DrmScheme): String = v.name
+    @TypeConverter fun toDrmScheme(v: String): DrmScheme = runCatching { DrmScheme.valueOf(v) }.getOrDefault(DrmScheme.NONE)
+    @TypeConverter fun fromDvrStatus(v: DvrStatus): String = v.name
+    @TypeConverter fun toDvrStatus(v: String): DvrStatus = runCatching { DvrStatus.valueOf(v) }.getOrDefault(DvrStatus.COMPLETED)
+    @TypeConverter fun fromDownloadStatus(v: DownloadStatus): String = v.name
+    @TypeConverter fun toDownloadStatus(v: String): DownloadStatus = runCatching { DownloadStatus.valueOf(v) }.getOrDefault(DownloadStatus.QUEUED)
+}
+
+@Dao
+interface UserProfileDao {
+    @Query("SELECT * FROM user_profiles ORDER BY isDefault DESC, id ASC")
+    fun observeAll(): Flow<List<UserProfileEntity>>
+
+    @Query("SELECT * FROM user_profiles ORDER BY isDefault DESC, id ASC")
+    suspend fun getAll(): List<UserProfileEntity>
+
+    @Query("SELECT * FROM user_profiles WHERE id = :id")
+    suspend fun getById(id: Long): UserProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(profile: UserProfileEntity): Long
+
+    @Update
+    suspend fun update(profile: UserProfileEntity)
+
+    @Query("DELETE FROM user_profiles WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface ProfileStreamStateDao {
+    @Query(
+        "SELECT s.* FROM stream_items s " +
+            "INNER JOIN profile_stream_state p ON s.id = p.streamId " +
+            "WHERE p.profileId = :profileId AND p.isFavorite = 1 " +
+            "ORDER BY s.contentType ASC, s.title ASC LIMIT 200"
+    )
+    fun observeFavoritesForProfile(profileId: Long): Flow<List<StreamItemEntity>>
+
+    @Query(
+        "SELECT s.* FROM stream_items s " +
+            "INNER JOIN profile_stream_state p ON s.id = p.streamId " +
+            "WHERE p.profileId = :profileId AND p.lastWatchedAt > 0 " +
+            "ORDER BY p.lastWatchedAt DESC LIMIT 30"
+    )
+    fun observeContinueWatchingForProfile(profileId: Long): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT streamId FROM profile_stream_state WHERE profileId = :profileId AND isFavorite = 1")
+    fun observeFavoriteIds(profileId: Long): Flow<List<Long>>
+
+    @Query("SELECT * FROM profile_stream_state WHERE profileId = :profileId AND streamId = :streamId")
+    suspend fun getState(profileId: Long, streamId: Long): ProfileStreamStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(state: ProfileStreamStateEntity)
+
+    @Query("DELETE FROM profile_stream_state WHERE profileId = :profileId")
+    suspend fun deleteForProfile(profileId: Long)
+}
+
+@Dao
+interface OfflineDownloadDao {
+    @Query("SELECT * FROM offline_downloads ORDER BY createdAtMs DESC")
+    fun observeAll(): Flow<List<OfflineDownloadEntity>>
+
+    @Query("SELECT * FROM offline_downloads WHERE id = :id")
+    suspend fun getById(id: Long): OfflineDownloadEntity?
+
+    @Query("SELECT * FROM offline_downloads WHERE streamId = :streamId AND episodeId = :episodeId LIMIT 1")
+    suspend fun findExisting(streamId: Long, episodeId: Long = 0L): OfflineDownloadEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: OfflineDownloadEntity): Long
+
+    @Update
+    suspend fun update(entity: OfflineDownloadEntity)
+
+    @Query("UPDATE offline_downloads SET bytesDownloaded = :bytes, totalBytes = :total, status = :status WHERE id = :id")
+    suspend fun updateProgress(id: Long, bytes: Long, total: Long, status: DownloadStatus)
+
+    @Query("DELETE FROM offline_downloads WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface ProviderDao {
+    @Query("SELECT * FROM providers ORDER BY id DESC")
+    fun observeAll(): Flow<List<ProviderEntity>>
+
+    @Query("SELECT * FROM providers ORDER BY id DESC")
+    suspend fun getAll(): List<ProviderEntity>
+
+    @Query("SELECT * FROM providers WHERE id = :id")
+    suspend fun getById(id: Long): ProviderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(provider: ProviderEntity): Long
+
+    @Update
+    suspend fun update(provider: ProviderEntity)
+
+    @Query("DELETE FROM providers WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface CategoryDao {
+    @Query(
+        "SELECT * FROM categories WHERE contentType = :type AND (:includeHidden = 1 OR isHidden = 0) " +
+            "ORDER BY isPinned DESC, sortOrder ASC, name ASC"
+    )
+    fun observeByType(type: ContentType, includeHidden: Boolean = false): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY contentType ASC, isPinned DESC, sortOrder ASC, name ASC")
+    fun observeAll(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories")
+    suspend fun getAll(): List<CategoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(categories: List<CategoryEntity>)
+
+    @Query("UPDATE categories SET isPinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: Long, pinned: Boolean)
+
+    @Query("UPDATE categories SET isHidden = :hidden WHERE id = :id")
+    suspend fun setHidden(id: Long, hidden: Boolean)
+
+    @Query("UPDATE categories SET isLocked = :locked WHERE id = :id")
+    suspend fun setLocked(id: Long, locked: Boolean)
+
+    @Query("SELECT * FROM categories WHERE providerId = :providerId AND contentType = :type ORDER BY sortOrder ASC")
+    suspend fun getForProviderAndType(providerId: Long, type: ContentType): List<CategoryEntity>
+
+    @Query("SELECT * FROM categories WHERE externalId = :externalId AND contentType = :type LIMIT 1")
+    suspend fun findByExternalId(externalId: String, type: ContentType): CategoryEntity?
+
+    @Query("SELECT * FROM categories WHERE isHidden = 0 AND name LIKE '%' || :query || '%' ORDER BY isPinned DESC, name ASC LIMIT :limit")
+    suspend fun searchByName(query: String, limit: Int = 40): List<CategoryEntity>
+
+    @Query("DELETE FROM categories WHERE providerId = :providerId")
+    suspend fun deleteForProvider(providerId: Long)
+}
+
+data class CategoryStreamCount(
+    val categoryExternalId: String,
+    val count: Int
+)
+
+@Dao
+interface StreamDao {
+    @Query(
+        "SELECT * FROM stream_items WHERE contentType = :type " +
+            "AND (:providerId = 0 OR providerId = :providerId) " +
+            "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
+    )
+    fun observeByType(type: ContentType, providerId: Long = 0L, limit: Int = 800): Flow<List<StreamItemEntity>>
+
+    @Query(
+        "SELECT * FROM stream_items WHERE contentType = :type AND categoryExternalId = :categoryExtId " +
+            "AND (:providerId = 0 OR providerId = :providerId) " +
+            "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
+    )
+    fun observeByTypeAndCategory(type: ContentType, categoryExtId: String, providerId: Long = 0L, limit: Int = 1500): Flow<List<StreamItemEntity>>
+
+    @Query(
+        "SELECT * FROM stream_items WHERE contentType = :type " +
+            "AND (:providerId = 0 OR providerId = :providerId) " +
+            "AND (title LIKE '%' || :query || '%' OR categoryName LIKE '%' || :query || '%' OR genres LIKE '%' || :query || '%') " +
+            "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
+    )
+    fun searchByType(type: ContentType, query: String, providerId: Long = 0L, limit: Int = 300): Flow<List<StreamItemEntity>>
+
+    @Query(
+        "SELECT * FROM stream_items WHERE contentType = :type AND categoryExternalId = :categoryExtId " +
+            "AND (:providerId = 0 OR providerId = :providerId) " +
+            "AND (title LIKE '%' || :query || '%' OR genres LIKE '%' || :query || '%') " +
+            "ORDER BY sortOrder ASC, id ASC LIMIT :limit"
+    )
+    fun searchByTypeAndCategory(type: ContentType, categoryExtId: String, query: String, providerId: Long = 0L, limit: Int = 300): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT categoryExternalId, COUNT(*) as count FROM stream_items WHERE contentType = :type GROUP BY categoryExternalId")
+    fun observeCategoryCounts(type: ContentType): Flow<List<CategoryStreamCount>>
+
+    @Query("SELECT COUNT(*) FROM stream_items WHERE contentType = :type AND categoryExternalId = :categoryExtId")
+    suspend fun countInCategory(type: ContentType, categoryExtId: String): Int
+
+    @Query("SELECT * FROM stream_items WHERE contentType = :type AND channelNumber = :channelNumber LIMIT 1")
+    suspend fun findByChannelNumber(type: ContentType, channelNumber: Int): StreamItemEntity?
+
+    @Query("DELETE FROM stream_items WHERE providerId = :providerId AND contentType = :type AND categoryExternalId = :categoryExtId")
+    suspend fun deleteForCategory(providerId: Long, type: ContentType, categoryExtId: String)
+
+    @Query("SELECT * FROM stream_items WHERE isFavorite = 1 ORDER BY contentType ASC, title ASC LIMIT 200")
+    fun observeFavorites(): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT * FROM stream_items WHERE lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT 30")
+    fun observeContinueWatching(): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT * FROM stream_items WHERE contentType = 'LIVE' AND drmScheme != 'NONE' ORDER BY sortOrder ASC LIMIT 100")
+    fun observeDrmChannels(): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT * FROM stream_items WHERE id = :id")
+    suspend fun getById(id: Long): StreamItemEntity?
+
+    @Query("SELECT * FROM stream_items WHERE contentType = :type ORDER BY sortOrder ASC, id ASC LIMIT :limit")
+    suspend fun getByType(type: ContentType, limit: Int = 500): List<StreamItemEntity>
+
+    @Query("SELECT * FROM stream_items WHERE isFavorite = 1")
+    suspend fun getFavorites(): List<StreamItemEntity>
+
+    @Query(
+        "SELECT * FROM stream_items WHERE " +
+            "(title LIKE '%' || :query || '%' OR categoryName LIKE '%' || :query || '%' " +
+            "OR genres LIKE '%' || :query || '%' OR `cast` LIKE '%' || :query || '%' OR director LIKE '%' || :query || '%') " +
+            "ORDER BY contentType ASC, sortOrder ASC LIMIT :limit"
+    )
+    suspend fun searchAllContent(query: String, limit: Int = 250): List<StreamItemEntity>
+
+    @Query("SELECT * FROM stream_items WHERE contentType = 'LIVE' AND epgChannelId IN (:epgIds) LIMIT 200")
+    suspend fun findLiveByEpgChannelIds(epgIds: List<String>): List<StreamItemEntity>
+
+    @Query("SELECT COUNT(*) FROM stream_items WHERE contentType = :type")
+    fun observeCount(type: ContentType): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<StreamItemEntity>)
+
+    @Query("UPDATE stream_items SET isFavorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: Long, favorite: Boolean)
+
+    @Query("UPDATE stream_items SET lastWatchedAt = :timestamp, resumePositionMs = :positionMs, durationMs = :durationMs WHERE id = :id")
+    suspend fun updateWatchProgress(id: Long, timestamp: Long, positionMs: Long, durationMs: Long)
+
+    @Query("DELETE FROM stream_items WHERE providerId = :providerId")
+    suspend fun deleteForProvider(providerId: Long)
+
+    @Transaction
+    suspend fun insertChunked(items: List<StreamItemEntity>, chunkSize: Int = 1000) {
+        items.chunked(chunkSize).forEach { insertAll(it) }
+    }
+}
+
+@Dao
+interface EpisodeDao {
+    @Query("SELECT * FROM episodes WHERE providerId = :providerId AND seriesExternalId = :seriesExternalId ORDER BY seasonNumber ASC, episodeNumber ASC")
+    fun observeForSeries(providerId: Long, seriesExternalId: String): Flow<List<EpisodeEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(episodes: List<EpisodeEntity>)
+
+    @Query("UPDATE episodes SET resumePositionMs = :positionMs, isCompleted = :completed WHERE id = :id")
+    suspend fun updateProgress(id: Long, positionMs: Long, completed: Boolean)
+
+    @Query("DELETE FROM episodes WHERE providerId = :providerId AND seriesExternalId = :seriesExternalId")
+    suspend fun deleteForSeries(providerId: Long, seriesExternalId: String)
+
+    @Query("DELETE FROM episodes WHERE providerId = :providerId")
+    suspend fun deleteForProvider(providerId: Long)
+}
+
+@Dao
+interface EpgDao {
+    @Query("SELECT * FROM epg_programs WHERE startTimeMs <= :windowEndMs AND endTimeMs >= :windowStartMs ORDER BY epgChannelId ASC, startTimeMs ASC LIMIT 12000")
+    fun observeWindow(windowStartMs: Long, windowEndMs: Long): Flow<List<EpgProgramEntity>>
+
+    @Query("SELECT * FROM epg_programs WHERE epgChannelId = :epgChannelId ORDER BY startTimeMs ASC")
+    fun observeForChannel(epgChannelId: String): Flow<List<EpgProgramEntity>>
+
+    @Query("SELECT * FROM epg_programs WHERE hasArchive = 1 AND endTimeMs <= :nowMs ORDER BY startTimeMs DESC LIMIT 120")
+    fun observeCatchUpPrograms(nowMs: Long): Flow<List<EpgProgramEntity>>
+
+    @Query(
+        "SELECT * FROM epg_programs WHERE endTimeMs >= :nowMs " +
+            "AND (title LIKE '%' || :query || '%' OR description LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%') " +
+            "ORDER BY startTimeMs ASC LIMIT :limit"
+    )
+    suspend fun searchPrograms(query: String, nowMs: Long, limit: Int = 120): List<EpgProgramEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(programs: List<EpgProgramEntity>)
+
+    @Query("DELETE FROM epg_programs WHERE providerId = :providerId")
+    suspend fun deleteForProvider(providerId: Long)
+
+    @Query("DELETE FROM epg_programs")
+    suspend fun clearAll()
+
+    @Transaction
+    suspend fun insertChunked(programs: List<EpgProgramEntity>, chunkSize: Int = 2000) {
+        programs.chunked(chunkSize).forEach { insertAll(it) }
+    }
+}
+
+@Dao
+interface EpgAliasDao {
+    @Query("SELECT * FROM epg_channel_aliases")
+    fun observeAll(): Flow<List<EpgChannelAliasEntity>>
+
+    @Query("SELECT * FROM epg_channel_aliases")
+    suspend fun getAll(): List<EpgChannelAliasEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(aliases: List<EpgChannelAliasEntity>)
+
+    @Query("DELETE FROM epg_channel_aliases WHERE providerId = :providerId")
+    suspend fun deleteForProvider(providerId: Long)
+
+    @Query("DELETE FROM epg_channel_aliases")
+    suspend fun clearAll()
+
+    @Transaction
+    suspend fun insertChunked(aliases: List<EpgChannelAliasEntity>, chunkSize: Int = 2000) {
+        aliases.chunked(chunkSize).forEach { insertAll(it) }
+    }
+}
+
+@Dao
+interface DvrDao {
+    @Query("SELECT * FROM dvr_recordings ORDER BY startedAtMs DESC")
+    fun observeAll(): Flow<List<DvrRecordingEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(recording: DvrRecordingEntity): Long
+
+    @Update
+    suspend fun update(recording: DvrRecordingEntity)
+
+    @Query("DELETE FROM dvr_recordings WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Database(
+    entities = [
+        UserProfileEntity::class,
+        ProfileStreamStateEntity::class,
+        OfflineDownloadEntity::class,
+        ProviderEntity::class,
+        CategoryEntity::class,
+        StreamItemEntity::class,
+        EpisodeEntity::class,
+        EpgProgramEntity::class,
+        EpgChannelAliasEntity::class,
+        DvrRecordingEntity::class
+    ],
+    version = 7,
+    exportSchema = false
+)
+@TypeConverters(VortixTypeConverters::class)
+abstract class VortixDatabase : RoomDatabase() {
+    abstract fun userProfileDao(): UserProfileDao
+    abstract fun profileStreamStateDao(): ProfileStreamStateDao
+    abstract fun offlineDownloadDao(): OfflineDownloadDao
+    abstract fun providerDao(): ProviderDao
+    abstract fun categoryDao(): CategoryDao
+    abstract fun streamDao(): StreamDao
+    abstract fun episodeDao(): EpisodeDao
+    abstract fun epgDao(): EpgDao
+    abstract fun epgAliasDao(): EpgAliasDao
+    abstract fun dvrDao(): DvrDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: VortixDatabase? = null
+
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE providers ADD COLUMN customUserAgent TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `epg_channel_aliases` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`providerId` INTEGER NOT NULL, " +
+                        "`aliasKey` TEXT NOT NULL, " +
+                        "`epgChannelId` TEXT NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_epg_channel_aliases_aliasKey` ON `epg_channel_aliases` (`aliasKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_epg_channel_aliases_providerId` ON `epg_channel_aliases` (`providerId`)")
+            }
+        }
+
+        fun getInstance(context: Context): VortixDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    VortixDatabase::class.java,
+                    "vortix_tv.db"
+                ).setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                    .addMigrations(MIGRATION_6_7)
+                    .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2, 3, 4, 5)
+                    .build()
+                    .also { INSTANCE = it }
+            }
+        }
+    }
+}
