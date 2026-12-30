@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -89,21 +91,60 @@ jobs:
             echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Build release notes
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          tag = os.environ["RELEASE_TAG"]
+          body = ""
+          if os.path.isfile("CHANGELOG.md"):
+              with open("CHANGELOG.md", encoding="utf-8") as f:
+                  md = f.read()
+              m = re.search(
+                  rf"^##\s+\[{re.escape(tag)}\][^\n]*\n(.*?)(?=^##\s+\[|\Z)",
+                  md,
+                  flags=re.MULTILINE | re.DOTALL,
+              )
+              if m and m.group(1).strip():
+                  body = m.group(1).strip()
+
+          if not body:
+              prev = subprocess.run(
+                  ["git", "describe", "--tags", "--abbrev=0", f"{tag}^"],
+                  capture_output=True, text=True
+              ).stdout.strip()
+              rev_range = f"{prev}..{tag}" if prev else tag
+              commits = subprocess.run(
+                  ["git", "log", rev_range, "--no-merges", "--pretty=format:- %s"],
+                  capture_output=True, text=True
+              ).stdout.strip()
+              body = commits or "- Maintenance and stability improvements."
+
+          out = (
+              f"## 📺 VortixTV for Android TV, Tablet & Phone ({tag})\n\n"
+              "Native Android TV, Google TV, Tablet, and Phone IPTV & cinema player powered by "
+              "Jetpack Compose, AndroidX Media3 (ExoPlayer + FFmpeg Audio), OkHttp, and Room SQLite.\n\n"
+              f"### ✨ What's New in {tag}\n"
+              f"{body}\n\n"
+              "### 🛠️ Installation\n"
+              "1. Download **`VortixTV-release.apk`** (recommended, signed release build) or **`VortixTV-debug.apk`** below — "
+              "or update directly in-app via **Settings → Updates**.\n"
+              "2. **Android TV / Google TV**: Transfer via USB drive, local network transfer, or `adb install -r VortixTV-release.apk`, "
+              "and allow **Install unknown apps** when prompted to enable built-in one-click updates.\n"
+              "3. **Android Phone / Tablet**: Tap the downloaded `.apk` to install.\n"
+          )
+          with open("release_notes.md", "w", encoding="utf-8") as f:
+              f.write(out)
+          PY
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.name }}
+
       - name: Publish GitHub Release with APKs
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           name: VortixTV ${{ steps.tag.outputs.name }}
           generate_release_notes: true
-          body: |
-            ## VortixTV for Android TV, Tablet & Phone (${{ steps.tag.outputs.name }})
-
-            Native Android TV, Google TV, Tablet, and Phone IPTV & cinema player powered by Jetpack Compose, AndroidX Media3 (ExoPlayer + FFmpeg Audio), OkHttp, and Room SQLite.
-
-            ### Installation
-            1. Download **`VortixTV-release.apk`** (recommended, signed release build) or **`VortixTV-debug.apk`** below.
-            2. **Android TV / Google TV**: Transfer via USB drive, local network transfer, or `adb install -r VortixTV-release.apk`, and allow **Install unknown apps** when prompted to enable built-in updates via **Settings → Updates**.
-            3. **Android Phone / Tablet**: Tap the downloaded `.apk` to install.
-
-            ---
+          body_path: release_notes.md
           files: dist-apks/*.apk
