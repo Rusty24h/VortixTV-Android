@@ -82,6 +82,7 @@ class PreferencesRepository(private val context: Context) {
         val WEBDAV_PASSWORD = stringPreferencesKey("webdav_password")
         val WEBDAV_AUTO_SYNC = booleanPreferencesKey("webdav_auto_sync")
         val WEBDAV_LAST_SYNC_MS = longPreferencesKey("webdav_last_sync_ms")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
     }
 
     val settingsFlow: Flow<VortixSettings> = context.vortixDataStore.data.map { prefs ->
@@ -147,7 +148,8 @@ class PreferencesRepository(private val context: Context) {
             webdavUsername = prefs[Keys.WEBDAV_USERNAME] ?: "",
             webdavPassword = prefs[Keys.WEBDAV_PASSWORD] ?: "",
             webdavAutoSyncEnabled = prefs[Keys.WEBDAV_AUTO_SYNC] ?: false,
-            webdavLastSyncMs = prefs[Keys.WEBDAV_LAST_SYNC_MS] ?: 0L
+            webdavLastSyncMs = prefs[Keys.WEBDAV_LAST_SYNC_MS] ?: 0L,
+            appLanguage = prefs[Keys.APP_LANGUAGE] ?: "system"
         )
     }
 
@@ -215,6 +217,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.WEBDAV_PASSWORD] = settings.webdavPassword
             prefs[Keys.WEBDAV_AUTO_SYNC] = settings.webdavAutoSyncEnabled
             prefs[Keys.WEBDAV_LAST_SYNC_MS] = settings.webdavLastSyncMs
+            prefs[Keys.APP_LANGUAGE] = settings.appLanguage
         }
     }
 }

@@ -51,11 +51,13 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.CategoryEntity
+import com.example.data.model.ContentType
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.VortixSettings
 import com.example.data.remote.ChannelLogoResolver
 import com.example.data.repository.EpgSearchHit
 import com.example.data.repository.GlobalSearchResults
+import com.example.i18n.tr
 import com.example.ui.components.VortixChannelLogoBox
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
@@ -74,13 +76,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class GlobalSearchScope(val label: String) {
-    ALL("All"),
-    LIVE("Live TV"),
-    EPG("EPG Shows"),
-    MOVIES("Movies"),
-    SERIES("Series"),
-    GROUPS("Groups")
+private enum class GlobalSearchScope(val labelKey: String) {
+    ALL("scope_all"),
+    LIVE("mode_live"),
+    EPG("and_scope_epg_shows"),
+    MOVIES("mode_vod"),
+    SERIES("mode_series"),
+    GROUPS("and_groups")
 }
 
 @Composable
@@ -114,12 +116,12 @@ fun GlobalSearchScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Global Search",
+                text = tr("and_global_search"),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = Color.White
             )
             if (query.trim().length >= 2) {
-                VortixStatusBadge("${results.totalCount} HITS", colors.accentGlow)
+                VortixStatusBadge(tr("and_n_hits", "n" to results.totalCount), colors.accentGlow)
             }
             if (results.isSearching || results.isSearchingRemote) {
                 CircularProgressIndicator(
@@ -140,7 +142,7 @@ fun GlobalSearchScreen(
                     onValueChange = onQueryChange,
                     placeholder = {
                         Text(
-                            text = "Search channels, shows, movies…",
+                            text = tr("and_search_compact_ph"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -150,7 +152,7 @@ fun GlobalSearchScreen(
                         if (query.isNotEmpty()) {
                             VortixTvIconButton(
                                 icon = Icons.Default.Close,
-                                contentDescription = "Clear search",
+                                contentDescription = tr("btn_clear"),
                                 onClick = { onQueryChange("") },
                                 size = 34.dp,
                                 iconSize = 18.dp
@@ -164,7 +166,7 @@ fun GlobalSearchScreen(
                         .testTag("global_search_input")
                 )
                 VortixTvButton(
-                    label = if (results.isSearchingRemote) "Scanning Remote Catalog…" else "Scan Remote Catalog",
+                    label = if (results.isSearchingRemote) tr("and_scanning_remote") else tr("and_scan_remote_catalog"),
                     leadingIcon = Icons.Default.CloudDownload,
                     compact = true,
                     enabled = query.trim().length >= 2 && !results.isSearchingRemote,
@@ -185,7 +187,7 @@ fun GlobalSearchScreen(
                     onValueChange = onQueryChange,
                     placeholder = {
                         Text(
-                            text = "Search Live channels, EPG shows, Movies, Series, or Groups…",
+                            text = tr("and_search_scope_ph"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -195,7 +197,7 @@ fun GlobalSearchScreen(
                         if (query.isNotEmpty()) {
                             VortixTvIconButton(
                                 icon = Icons.Default.Close,
-                                contentDescription = "Clear search",
+                                contentDescription = tr("btn_clear"),
                                 onClick = { onQueryChange("") },
                                 size = 34.dp,
                                 iconSize = 18.dp
@@ -210,7 +212,7 @@ fun GlobalSearchScreen(
                 )
 
                 VortixTvButton(
-                    label = if (results.isSearchingRemote) "Scanning…" else "Scan Remote Catalog",
+                    label = if (results.isSearchingRemote) tr("and_scanning_short") else tr("and_scan_remote_catalog"),
                     leadingIcon = Icons.Default.CloudDownload,
                     compact = true,
                     enabled = query.trim().length >= 2 && !results.isSearchingRemote,
@@ -242,7 +244,8 @@ fun GlobalSearchScreen(
                     GlobalSearchScope.SERIES -> results.series.size
                     GlobalSearchScope.GROUPS -> results.categories.size
                 }
-                val label = if (query.trim().length >= 2) "${s.label} ($count)" else s.label
+                val scopeLabel = tr(s.labelKey)
+                val label = if (query.trim().length >= 2) "$scopeLabel ($count)" else scopeLabel
                 VortixPillChip(
                     label = label,
                     selected = scope == s,
@@ -264,7 +267,7 @@ fun GlobalSearchScreen(
 
         if (query.trim().length < 2) {
             Text(
-                text = "Type 2+ characters — tap Scan Remote Catalog for server-wide search.",
+                text = tr("and_search_hint_2chars"),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.textMuted,
                 modifier = Modifier.padding(top = 4.dp)
@@ -281,12 +284,12 @@ fun GlobalSearchScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "No local matches for \"$query\"",
+                        text = tr("and_no_local_matches", "query" to query),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textMuted
                     )
                     VortixTvButton(
-                        label = if (results.isSearchingRemote) "Scanning Remote Catalog…" else "Scan Remote Xtream / Stalker Catalog",
+                        label = if (results.isSearchingRemote) tr("and_scanning_remote") else tr("and_scan_remote_full"),
                         leadingIcon = Icons.Default.CloudDownload,
                         primary = true,
                         enabled = !results.isSearchingRemote,
@@ -310,17 +313,17 @@ fun GlobalSearchScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "No results in ${scope.label}",
+                            text = tr("and_no_results_in_scope", "scope" to tr(scope.labelKey)),
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White
                         )
                         Text(
-                            text = "${results.totalCount} total hits available across other categories.",
+                            text = tr("and_hits_in_other_cats", "n" to results.totalCount),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textMuted
                         )
                         VortixTvButton(
-                            label = "Show All Results",
+                            label = tr("and_show_all_results"),
                             compact = true,
                             primary = true,
                             onClick = { scope = GlobalSearchScope.ALL }
@@ -339,7 +342,7 @@ fun GlobalSearchScreen(
                 // 1. Groups / Categories
                 if ((scope == GlobalSearchScope.ALL || scope == GlobalSearchScope.GROUPS) && results.categories.isNotEmpty()) {
                     item(key = "hdr_groups") {
-                        SearchSectionHeader("Groups (${results.categories.size})", Icons.Default.Folder)
+                        SearchSectionHeader("${tr("and_groups")} (${results.categories.size})", Icons.Default.Folder)
                     }
                     item(key = "row_groups") {
                         LazyRow(
@@ -347,6 +350,12 @@ fun GlobalSearchScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(results.categories, key = { "gcat_${it.id}" }) { cat ->
+                                val catTypeBadge = when (cat.contentType) {
+                                    ContentType.LIVE -> tr("mode_live")
+                                    ContentType.VOD -> tr("mode_vod")
+                                    ContentType.SERIES -> tr("mode_series")
+                                    ContentType.RADIO -> tr("and_nav_radio")
+                                }.uppercase()
                                 VortixGlassCard(
                                     onClick = { onOpenCategory(cat) },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -361,7 +370,7 @@ fun GlobalSearchScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.widthIn(max = 220.dp)
                                         )
-                                        VortixStatusBadge(cat.contentType.label.uppercase(), colors.accentGlow)
+                                        VortixStatusBadge(catTypeBadge, colors.accentGlow)
                                     }
                                 }
                             }
@@ -372,7 +381,7 @@ fun GlobalSearchScreen(
                 // 2. Live TV Channels
                 if ((scope == GlobalSearchScope.ALL || scope == GlobalSearchScope.LIVE) && results.liveChannels.isNotEmpty()) {
                     item(key = "hdr_live") {
-                        SearchSectionHeader("Live TV (${results.liveChannels.size})", Icons.Default.LiveTv)
+                        SearchSectionHeader("${tr("mode_live")} (${results.liveChannels.size})", Icons.Default.LiveTv)
                     }
                     items(results.liveChannels, key = { "slive_${it.id}" }) { ch ->
                         val resolvedLogo = remember(ch.id, ch.customLogoUrl, ch.logoUrl) {
@@ -409,7 +418,7 @@ fun GlobalSearchScreen(
                                     }
                                 }
                                 VortixDrmBadge(ch.drmScheme)
-                                VortixStatusBadge("LIVE", DrmEmerald)
+                                VortixStatusBadge(tr("osd_live"), DrmEmerald)
                             }
                         }
                     }
@@ -418,7 +427,7 @@ fun GlobalSearchScreen(
                 // 3. EPG Programs (On Now & Upcoming)
                 if ((scope == GlobalSearchScope.ALL || scope == GlobalSearchScope.EPG) && results.epgPrograms.isNotEmpty()) {
                     item(key = "hdr_epg") {
-                        SearchSectionHeader("EPG Shows (${results.epgPrograms.size})", Icons.Default.Schedule)
+                        SearchSectionHeader("${tr("and_scope_epg_shows")} (${results.epgPrograms.size})", Icons.Default.Schedule)
                     }
                     items(results.epgPrograms, key = { "sepg_${it.program.id}" }) { hit ->
                         EpgSearchResultCard(
@@ -433,13 +442,14 @@ fun GlobalSearchScreen(
                 // 4. Movies
                 if ((scope == GlobalSearchScope.ALL || scope == GlobalSearchScope.MOVIES) && results.movies.isNotEmpty()) {
                     item(key = "hdr_movies") {
-                        SearchSectionHeader("Movies (${results.movies.size})", Icons.Default.Movie)
+                        SearchSectionHeader("${tr("mode_vod")} (${results.movies.size})", Icons.Default.Movie)
                     }
                     items(results.movies, key = { "svod_${it.id}" }) { movie ->
                         CinemaSearchResultCard(
                             item = movie,
-                            badgeText = "MOVIE",
+                            badgeText = tr("vod_type_movie").uppercase(),
                             badgeColor = CatchUpSky,
+                            isSeries = false,
                             onClick = { onOpenCinema(movie) }
                         )
                     }
@@ -448,13 +458,14 @@ fun GlobalSearchScreen(
                 // 5. Series
                 if ((scope == GlobalSearchScope.ALL || scope == GlobalSearchScope.SERIES) && results.series.isNotEmpty()) {
                     item(key = "hdr_series") {
-                        SearchSectionHeader("Series (${results.series.size})", Icons.Default.Tv)
+                        SearchSectionHeader("${tr("mode_series")} (${results.series.size})", Icons.Default.Tv)
                     }
                     items(results.series, key = { "sser_${it.id}" }) { ser ->
                         CinemaSearchResultCard(
                             item = ser,
-                            badgeText = "SERIES",
+                            badgeText = tr("mode_series").uppercase(),
                             badgeColor = RatingGold,
+                            isSeries = true,
                             onClick = { onOpenCinema(ser) }
                         )
                     }
@@ -508,7 +519,7 @@ private fun EpgSearchResultCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             VortixStatusBadge(
-                text = if (hit.isNow) "ON NOW" else startStr,
+                text = if (hit.isNow) tr("and_on_now") else startStr,
                 tint = if (hit.isNow) DrmEmerald else colors.accentGlow
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -524,7 +535,7 @@ private fun EpgSearchResultCard(
             }
             if (hit.channel == null) {
                 VortixStatusBadge(
-                    text = "Channel unmapped",
+                    text = tr("and_channel_unmapped"),
                     tint = colors.textMuted
                 )
             }
@@ -537,6 +548,7 @@ private fun CinemaSearchResultCard(
     item: StreamItemEntity,
     badgeText: String,
     badgeColor: Color,
+    isSeries: Boolean,
     onClick: () -> Unit
 ) {
     val colors = LocalVortixColors.current
@@ -581,7 +593,7 @@ private fun CinemaSearchResultCard(
                             )
                     ) {
                         Icon(
-                            imageVector = if (badgeText == "SERIES") Icons.Default.Tv else Icons.Default.Movie,
+                            imageVector = if (isSeries) Icons.Default.Tv else Icons.Default.Movie,
                             contentDescription = null,
                             tint = colors.textMuted.copy(alpha = 0.55f),
                             modifier = Modifier.size(20.dp)

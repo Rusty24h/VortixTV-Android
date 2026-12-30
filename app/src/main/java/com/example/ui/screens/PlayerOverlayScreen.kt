@@ -144,6 +144,8 @@ import com.example.data.model.VortixSettings
 import com.example.data.parser.XmltvEpgParser
 import com.example.data.remote.OnlineSubtitleResult
 import com.example.data.remote.StalkerPortalClient
+import com.example.i18n.VortixI18n
+import com.example.i18n.tr
 import com.example.player.AudioSyncOffsetProcessor
 import com.example.player.ChapterSkipDetector
 import com.example.player.ExternalPlayerLauncher
@@ -183,6 +185,19 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun VideoAspectMode.localizedLabelNonComposable(): String = when (this) {
+    VideoAspectMode.FIT -> VortixI18n.t("osd_aspect_fit")
+    VideoAspectMode.FILL -> VortixI18n.t("osd_aspect_fill")
+    VideoAspectMode.ZOOM -> label
+}
+
+@Composable
+private fun VideoAspectMode.localizedLabel(): String = when (this) {
+    VideoAspectMode.FIT -> tr("osd_aspect_fit")
+    VideoAspectMode.FILL -> tr("osd_aspect_fill")
+    VideoAspectMode.ZOOM -> label
+}
+
 @OptIn(UnstableApi::class)
 private fun formatPlaybackError(error: PlaybackException): Pair<String, String> {
     var cause: Throwable? = error.cause
@@ -196,23 +211,21 @@ private fun formatPlaybackError(error: PlaybackException): Pair<String, String> 
     }
     return when {
         httpCode == 458 ->
-            "Provider Connection Limit (HTTP 458)" to
-                "The portal rejected playback (HTTP 458). Another device may be using this MAC/account or your IP is restricted. Close other active sessions or tap Refresh Link."
+            VortixI18n.t("and_err_458_title") to VortixI18n.t("and_err_458_msg")
         httpCode == 401 || httpCode == 403 ->
-            "Authorization Rejected (HTTP $httpCode)" to
-                "Your stream token or subscription credentials were rejected. Tap Refresh Link or re-sync this playlist in Settings."
+            VortixI18n.t("and_err_auth_title", "code" to httpCode) to VortixI18n.t("and_err_auth_msg")
         httpCode == 404 || httpCode == 410 ->
-            "Channel Stream Offline (HTTP $httpCode)" to
-                "This stream URL is unavailable or expired on the provider server. Try Refresh Link or toggle HLS ↔ TS."
+            VortixI18n.t("and_err_offline_title", "code" to httpCode) to VortixI18n.t("and_err_offline_msg")
         httpCode >= 500 ->
-            "Provider Server Error (HTTP $httpCode)" to
-                "The upstream IPTV server returned HTTP $httpCode. Retry shortly or switch HLS ↔ TS."
-        error.errorCode in PlaybackException.ERROR_CODE_DRM_UNSPECIFIED..PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED ->
-            "DRM License / Decryption Error" to
-                "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: "Check DRM capabilities in Settings → Playback."}"
+            VortixI18n.t("and_err_server_title", "code" to httpCode) to VortixI18n.t("and_err_server_msg", "code" to httpCode)
+        error.errorCode in PlaybackException.ERROR_CODE_DRM_UNSPECIFIED..PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED -> {
+            val fallback = "${VortixI18n.t("and_check_drm")} (${VortixI18n.t("settings_title")} → ${VortixI18n.t("settings_cat_playback")})"
+            VortixI18n.t("and_err_drm_title") to
+                "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: fallback}"
+        }
         else ->
-            "Playback Interrupted" to
-                "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: "Stream unavailable"}"
+            VortixI18n.t("and_err_interrupted_title") to
+                "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage ?: VortixI18n.t("and_mv_stream_failed")}"
     }
 }
 
@@ -556,15 +569,15 @@ fun FullscreenPlayerScreen(
         ) {
             if (candidateIndex + 1 < failoverCandidates.size) {
                 candidateIndex += 1
-                failoverNotice = "PlayReady unsupported — trying backup ${candidateIndex + 1}/${failoverCandidates.size}"
+                failoverNotice = "PlayReady — ${VortixI18n.t("and_backup_stream_n", "cur" to (candidateIndex + 1), "total" to failoverCandidates.size)}"
                 return@LaunchedEffect
             }
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             isBuffering = false
             showControls = true
-            playbackErrorTitle = "PlayReady DRM Unsupported on This Device"
-            playbackErrorDetail = "This Android TV device does not include a Microsoft PlayReady CDM. Widevine and ClearKey streams are fully supported."
+            playbackErrorTitle = VortixI18n.t("and_err_playready_title")
+            playbackErrorDetail = VortixI18n.t("and_err_playready_msg")
             return@LaunchedEffect
         }
         isBuffering = true
@@ -671,7 +684,7 @@ fun FullscreenPlayerScreen(
                     val nextIdx = candidateIndex + 1
                     manualUrlOverride = null
                     candidateIndex = nextIdx
-                    failoverNotice = "Backup stream ${nextIdx + 1}/${failoverCandidates.size}"
+                    failoverNotice = VortixI18n.t("and_backup_stream_n", "cur" to (nextIdx + 1), "total" to failoverCandidates.size)
                     isBuffering = true
                     playbackErrorTitle = null
                     playbackErrorDetail = null
@@ -681,7 +694,7 @@ fun FullscreenPlayerScreen(
                     error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
                 if (isCodecFailure && settings.preferHardwareDecoding && !softwareDecoderFallback) {
                     softwareDecoderFallback = true
-                    failoverNotice = "Switching to software decoder…"
+                    failoverNotice = VortixI18n.t("and_switching_sw_decoder")
                     isBuffering = true
                     playbackErrorTitle = null
                     playbackErrorDetail = null
@@ -694,7 +707,7 @@ fun FullscreenPlayerScreen(
                 )
                 if (settings.autoReconnectStream && isTransientIo && !autoReconnectAttempted) {
                     autoReconnectAttempted = true
-                    failoverNotice = "Reconnecting stream…"
+                    failoverNotice = VortixI18n.t("and_reconnecting_stream")
                     isBuffering = true
                     coroutineScope.launch {
                         delay(1800L)
@@ -777,11 +790,11 @@ fun FullscreenPlayerScreen(
         val dur = exoPlayer.duration.coerceAtLeast(0L)
         if (session.stream.contentType == ContentType.LIVE && !session.isCatchUp) {
             if (!exoPlayer.isCurrentMediaItemSeekable && dur <= 0L) {
-                quickToast = "Stream not seekable"
+                quickToast = VortixI18n.t("and_stream_not_seekable")
                 return
             }
             if (timeshiftMinutes <= 0 && !exoPlayer.isCurrentMediaItemSeekable) {
-                quickToast = "Stream not seekable"
+                quickToast = VortixI18n.t("and_stream_not_seekable")
                 return
             }
             val cur = exoPlayer.currentPosition.coerceAtLeast(0L)
@@ -790,7 +803,8 @@ fun FullscreenPlayerScreen(
             exoPlayer.seekTo(target)
             currentPosMs = target
             val secs = deltaMs / 1000L
-            quickToast = if (secs > 0) "Timeshift +${secs}s" else "Timeshift ${secs}s"
+            val secText = if (secs > 0) "+${VortixI18n.t("and_n_seconds", "n" to secs)}" else VortixI18n.t("and_n_seconds", "n" to secs)
+            quickToast = "${VortixI18n.t("osd_timeshift")} $secText"
             interactionNonce++
             return
         }
@@ -799,7 +813,7 @@ fun FullscreenPlayerScreen(
         exoPlayer.seekTo(target)
         currentPosMs = target
         val secs = deltaMs / 1000L
-        quickToast = if (secs > 0) "+${secs}s" else "${secs}s"
+        quickToast = if (secs > 0) "+${VortixI18n.t("and_n_seconds", "n" to secs)}" else VortixI18n.t("and_n_seconds", "n" to secs)
         interactionNonce++
     }
 
@@ -843,12 +857,12 @@ fun FullscreenPlayerScreen(
         }
         RemoteActionTarget.TOGGLE_FAVORITE -> {
             onToggleFavorite(session.stream)
-            quickToast = if (isFavorite) "Removed Favorite" else "Added Favorite"
+            quickToast = if (isFavorite) VortixI18n.t("and_removed_favorite") else VortixI18n.t("and_added_favorite")
             true
         }
         RemoteActionTarget.ASPECT_MODE -> {
             aspectMode = aspectMode.next()
-            quickToast = "Aspect: ${aspectMode.label}"
+            quickToast = "${VortixI18n.t("osd_qa_aspect")}: ${aspectMode.localizedLabelNonComposable()}"
             true
         }
         RemoteActionTarget.TIMESHIFT_REWIND -> {
@@ -1118,10 +1132,10 @@ fun FullscreenPlayerScreen(
                                 else -> {
                                     if (exoPlayer.isPlaying) {
                                         exoPlayer.pause()
-                                        quickToast = "Paused"
+                                        quickToast = VortixI18n.t("and_paused")
                                     } else {
                                         exoPlayer.play()
-                                        quickToast = "Playing"
+                                        quickToast = VortixI18n.t("and_playing")
                                     }
                                 }
                             }
@@ -1155,13 +1169,13 @@ fun FullscreenPlayerScreen(
                                 val lp = actWindow.attributes
                                 lp.screenBrightness = nextB
                                 actWindow.attributes = lp
-                                quickToast = "Brightness ${(nextB * 100).toInt()}%"
+                                quickToast = VortixI18n.t("and_brightness_pct", "pct" to (nextB * 100).toInt())
                             } else if (!dragIsLeft && audioMgr != null) {
                                 val maxVol = audioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                 val nextFrac = (startVolFraction + deltaFraction).coerceIn(0f, 1f)
                                 val targetVol = (nextFrac * maxVol).toInt().coerceIn(0, maxVol)
                                 audioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
-                                quickToast = "Volume ${(nextFrac * 100).toInt()}%"
+                                quickToast = VortixI18n.t("and_volume_pct", "pct" to (nextFrac * 100).toInt())
                             }
                         }
                     )
@@ -1171,7 +1185,7 @@ fun FullscreenPlayerScreen(
         // Unlock Pill when Phone Touch Lock is active
         if (!effectiveInPip && isScreenLocked && showUnlockPill) {
             VortixTvButton(
-                label = "Unlock Screen",
+                label = tr("and_unlock_screen"),
                 leadingIcon = Icons.Default.LockOpen,
                 primary = true,
                 compact = true,
@@ -1280,19 +1294,24 @@ fun FullscreenPlayerScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text("TELEMETRY", style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                        Text(tr("and_telemetry").uppercase(), style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                        val healthDisplay = when (telemetry.healthLabel) {
+                            "Excellent" -> tr("and_telemetry_excellent")
+                            "Good" -> tr("and_telemetry_good")
+                            else -> telemetry.healthLabel
+                        }
                         VortixStatusBadge(
-                            text = telemetry.healthLabel.uppercase(),
+                            text = healthDisplay.uppercase(),
                             tint = if (telemetry.healthLabel == "Excellent" || telemetry.healthLabel == "Good") DrmEmerald else RatingGold
                         )
                     }
-                    TelemetryRow("Video", "${telemetry.resolution} • ${telemetry.fps}")
-                    TelemetryRow("Codec", "${telemetry.videoCodec} (${telemetry.hdrMode})")
-                    TelemetryRow("Audio", "${telemetry.audioCodec} (${telemetry.audioChannels})")
-                    TelemetryRow("Bitrate", if (telemetry.videoBitrateKbps > 0) "${telemetry.videoBitrateKbps} kbps" else "Adaptive")
-                    TelemetryRow("Buffer", String.format(Locale.US, "%.1fs (Drop %d)", telemetry.bufferSeconds, telemetry.droppedFrames))
+                    TelemetryRow(tr("and_telemetry_video"), "${telemetry.resolution} • ${telemetry.fps}")
+                    TelemetryRow(tr("and_telemetry_codec"), "${telemetry.videoCodec} (${telemetry.hdrMode})")
+                    TelemetryRow(tr("and_telemetry_audio"), "${telemetry.audioCodec} (${telemetry.audioChannels})")
+                    TelemetryRow(tr("and_telemetry_bitrate"), if (telemetry.videoBitrateKbps > 0) "${telemetry.videoBitrateKbps} kbps" else tr("and_telemetry_adaptive"))
+                    TelemetryRow(tr("and_telemetry_buffer"), String.format(Locale.US, "%.1fs (Drop %d)", telemetry.bufferSeconds, telemetry.droppedFrames))
                     if (failoverCandidates.size > 1) {
-                        TelemetryRow("Source", "${candidateIndex + 1} / ${failoverCandidates.size}")
+                        TelemetryRow(tr("and_telemetry_source"), "${candidateIndex + 1} / ${failoverCandidates.size}")
                     }
                 }
             }
@@ -1316,7 +1335,7 @@ fun FullscreenPlayerScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         VortixTvButton(
-                            label = "Retry",
+                            label = tr("and_retry"),
                             leadingIcon = Icons.Default.Refresh,
                             primary = true,
                             compact = true,
@@ -1331,14 +1350,14 @@ fun FullscreenPlayerScreen(
                                 .testTag("player_retry_button")
                         )
                         VortixTvButton(
-                            label = "Refresh Link",
+                            label = tr("and_refresh_link"),
                             leadingIcon = Icons.Default.Link,
                             compact = true,
                             onClick = {
                                 playbackErrorTitle = null
                                 playbackErrorDetail = null
                                 isBuffering = true
-                                failoverNotice = "Refreshing token…"
+                                failoverNotice = VortixI18n.t("and_refreshing_token")
                                 coroutineScope.launch {
                                     val fresh = runCatching { resolvePlayableUrl(activeCandidate) }.getOrDefault(activeUrl)
                                     manualUrlOverride = fresh
@@ -1360,7 +1379,7 @@ fun FullscreenPlayerScreen(
                         )
                         if (session.stream.contentType == ContentType.LIVE) {
                             VortixTvButton(
-                                label = "Hide Dead Channel",
+                                label = tr("and_hide_dead_channel"),
                                 leadingIcon = Icons.Default.VisibilityOff,
                                 compact = true,
                                 onClick = {
@@ -1390,7 +1409,7 @@ fun FullscreenPlayerScreen(
                             )
                         }
                         VortixTvButton(
-                            label = "External Player",
+                            label = tr("and_external_player"),
                             leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                             compact = true,
                             onClick = {
@@ -1403,7 +1422,7 @@ fun FullscreenPlayerScreen(
                                     headers = headers,
                                     positionMs = currentPosMs
                                 )
-                                if (!opened) quickToast = "No external video player installed"
+                                if (!opened) quickToast = VortixI18n.t("and_no_external_player")
                             },
                             modifier = Modifier.testTag("player_error_external_button")
                         )
@@ -1429,9 +1448,9 @@ fun FullscreenPlayerScreen(
             (inChapterIntro || inFallbackIntro)
         ) {
             val skipBtnLabel = if (inChapterIntro) {
-                detectedSkipWindows.introLabel.ifBlank { "Skip Intro" }
+                detectedSkipWindows.introLabel.ifBlank { tr("skip_intro_label") }
             } else {
-                "Skip Intro (+${settings.skipIntroSeconds}s)"
+                tr("and_skip_intro_sec", "sec" to settings.skipIntroSeconds)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1456,13 +1475,17 @@ fun FullscreenPlayerScreen(
                         exoPlayer.seekTo(jumpTarget)
                         currentPosMs = jumpTarget
                         skipIntroDismissed = true
-                        quickToast = if (inChapterIntro) "Skipped to ${formatMillis(jumpTarget)}" else "Skipped Intro (+${settings.skipIntroSeconds}s)"
+                        quickToast = if (inChapterIntro) {
+                            "${VortixI18n.t("skip_intro_done")} (${formatMillis(jumpTarget)})"
+                        } else {
+                            "${VortixI18n.t("skip_intro_done")} (+${VortixI18n.t("and_n_seconds", "n" to settings.skipIntroSeconds)})"
+                        }
                     },
                     modifier = Modifier.testTag("skip_intro_button")
                 )
                 VortixTvIconButton(
                     icon = Icons.Default.Close,
-                    contentDescription = "Dismiss skip intro",
+                    contentDescription = tr("and_dismiss"),
                     onClick = { skipIntroDismissed = true },
                     size = 40.dp,
                     iconSize = 18.dp,
@@ -1486,8 +1509,8 @@ fun FullscreenPlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        VortixStatusBadge("UP NEXT", colors.accentGlow)
-                        Text("Starting in ${upNextCountdownSec}s", style = VortixMonoStyle, color = colors.textMuted)
+                        VortixStatusBadge(tr("and_up_next"), colors.accentGlow)
+                        Text(tr("and_starting_in_sec", "sec" to upNextCountdownSec), style = VortixMonoStyle, color = colors.textMuted)
                     }
                     Text(
                         text = nextUpLabel,
@@ -1498,7 +1521,7 @@ fun FullscreenPlayerScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         VortixTvButton(
-                            label = "Play Next",
+                            label = tr("and_play_next"),
                             leadingIcon = Icons.Default.SkipNext,
                             primary = true,
                             compact = true,
@@ -1509,7 +1532,7 @@ fun FullscreenPlayerScreen(
                             modifier = Modifier.testTag("play_next_confirm_button")
                         )
                         VortixTvButton(
-                            label = "Cancel",
+                            label = tr("btn_cancel"),
                             compact = true,
                             onClick = {
                                 upNextCountdownSec = -1
@@ -1555,7 +1578,7 @@ fun FullscreenPlayerScreen(
                 ) {
                     VortixTvIconButton(
                         icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Close player",
+                        contentDescription = tr("btn_close"),
                         size = topBtnSize,
                         iconSize = topBtnIconSize,
                         onClick = { onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L)) },
@@ -1564,7 +1587,7 @@ fun FullscreenPlayerScreen(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (isCompactPhonePlayer) 6.dp else 8.dp)) {
                             if (session.isCatchUp) {
-                                VortixStatusBadge("CATCH-UP", CatchUpSky)
+                                VortixStatusBadge(tr("and_catchup_badge"), CatchUpSky)
                             } else if (session.stream.contentType == ContentType.LIVE) {
                                 VortixLiveDotBadge(isRecording = isRecordingActive)
                             }
@@ -1602,7 +1625,7 @@ fun FullscreenPlayerScreen(
                                 )
                                 if (nextStreamEpg != null && !isCompactPhonePlayer) {
                                     Text(
-                                        text = "• Next: ${nextStreamEpg.title}",
+                                        text = "• ${tr("osd_next")}: ${nextStreamEpg.title}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.textMuted,
                                         maxLines = 1,
@@ -1618,7 +1641,10 @@ fun FullscreenPlayerScreen(
                     }
 
                     if (sleepTimerMinutesLeft > 0) {
-                        VortixStatusBadge("SLEEP ${sleepTimerMinutesLeft}M", RatingGold)
+                        VortixStatusBadge(
+                            "${tr("osd_qa_sleep").uppercase()} ${tr("and_n_minutes", "n" to sleepTimerMinutesLeft).uppercase()}",
+                            RatingGold
+                        )
                     }
                     if (settings.showPlayerClock) {
                         Text(
@@ -1631,7 +1657,7 @@ fun FullscreenPlayerScreen(
                         if (!isCompactPhonePlayer) {
                             VortixTvIconButton(
                                 icon = Icons.Default.Cast,
-                                contentDescription = "Cast or Share",
+                                contentDescription = tr("and_cast_share"),
                                 tint = Color.White,
                                 size = topBtnSize,
                                 iconSize = topBtnIconSize,
@@ -1641,19 +1667,19 @@ fun FullscreenPlayerScreen(
                         }
                         VortixTvIconButton(
                             icon = Icons.Default.ScreenRotation,
-                            contentDescription = "Rotate screen",
+                            contentDescription = tr("and_auto_rotate"),
                             tint = Color.White,
                             size = topBtnSize,
                             iconSize = topBtnIconSize,
                             onClick = {
                                 forceLandscapeOverride = !forceLandscapeOverride
-                                quickToast = if (forceLandscapeOverride) "Landscape" else "Auto Rotate"
+                                quickToast = if (forceLandscapeOverride) VortixI18n.t("and_landscape") else VortixI18n.t("and_auto_rotate")
                             },
                             modifier = Modifier.testTag("player_rotate_button")
                         )
                         VortixTvIconButton(
                             icon = Icons.Default.Lock,
-                            contentDescription = "Lock screen",
+                            contentDescription = tr("and_lock_screen"),
                             tint = Color.White,
                             size = topBtnSize,
                             iconSize = topBtnIconSize,
@@ -1667,7 +1693,7 @@ fun FullscreenPlayerScreen(
                     }
                     VortixTvIconButton(
                         icon = if (isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
-                        contentDescription = "Favorite",
+                        contentDescription = tr("help_favorite"),
                         tint = if (isFavorite) RatingGold else Color.White,
                         selected = isFavorite,
                         size = topBtnSize,
@@ -1678,7 +1704,7 @@ fun FullscreenPlayerScreen(
                     if (!isCompactPhonePlayer) {
                         VortixTvIconButton(
                             icon = Icons.Default.Info,
-                            contentDescription = "Telemetry",
+                            contentDescription = tr("and_telemetry"),
                             tint = if (showTelemetry) colors.accentGlow else Color.White,
                             selected = showTelemetry,
                             size = topBtnSize,
@@ -1709,7 +1735,7 @@ fun FullscreenPlayerScreen(
                             ) {
                                 item {
                                     Text(
-                                        text = "RECENT",
+                                        text = tr("and_recent").uppercase(),
                                         style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold),
                                         color = Color.White.copy(alpha = 0.85f),
                                         modifier = Modifier
@@ -1759,7 +1785,7 @@ fun FullscreenPlayerScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     VortixTvIconButton(
                                         icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        contentDescription = "Play or pause",
+                                        contentDescription = tr("help_play"),
                                         onClick = {
                                             if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                                             interactionNonce++
@@ -1788,7 +1814,7 @@ fun FullscreenPlayerScreen(
                                         if (timeshiftMinutes > 0) {
                                             VortixTvIconButton(
                                                 icon = Icons.Default.Replay10,
-                                                contentDescription = "Timeshift rewind 10 seconds",
+                                                contentDescription = tr("and_act_rewind10"),
                                                 onClick = { seekByDelta(-10_000L) },
                                                 size = 40.dp,
                                                 iconSize = 20.dp,
@@ -1797,14 +1823,14 @@ fun FullscreenPlayerScreen(
                                         }
                                         if (liveBehindMs > 8_000L) {
                                             VortixTvButton(
-                                                label = "−${formatMillis(liveBehindMs)} • Live",
+                                                label = "−${formatMillis(liveBehindMs)} • ${tr("and_nav_live_short")}",
                                                 primary = true,
                                                 compact = true,
                                                 onClick = {
                                                     exoPlayer.seekToDefaultPosition()
                                                     exoPlayer.play()
                                                     liveBehindMs = 0L
-                                                    quickToast = "Jumped to Live"
+                                                    quickToast = VortixI18n.t("and_jumped_to_live")
                                                     interactionNonce++
                                                 },
                                                 modifier = Modifier.testTag("player_jump_to_live_button")
@@ -1813,7 +1839,7 @@ fun FullscreenPlayerScreen(
                                     } else if (session.channelList.isEmpty()) {
                                         VortixTvIconButton(
                                             icon = Icons.Default.Replay10,
-                                            contentDescription = "Rewind 10 seconds",
+                                            contentDescription = "-${tr("and_n_seconds", "n" to 10)}",
                                             onClick = { seekByDelta(-10_000L) },
                                             size = 40.dp,
                                             iconSize = 20.dp,
@@ -1821,7 +1847,7 @@ fun FullscreenPlayerScreen(
                                         )
                                         VortixTvIconButton(
                                             icon = Icons.Default.Forward10,
-                                            contentDescription = "Forward 10 seconds",
+                                            contentDescription = "+${tr("and_n_seconds", "n" to 10)}",
                                             onClick = { seekByDelta(10_000L) },
                                             size = 40.dp,
                                             iconSize = 20.dp,
@@ -1829,7 +1855,7 @@ fun FullscreenPlayerScreen(
                                         )
                                         if (hasNextUpItem) {
                                             VortixTvButton(
-                                                label = "Next",
+                                                label = tr("and_play_next"),
                                                 leadingIcon = Icons.Default.SkipNext,
                                                 compact = true,
                                                 onClick = { onPlayNextEpisode() },
@@ -1839,12 +1865,12 @@ fun FullscreenPlayerScreen(
                                     }
                                 }
                                 VortixTvButton(
-                                    label = aspectMode.label,
+                                    label = aspectMode.localizedLabel(),
                                     leadingIcon = Icons.Default.AspectRatio,
                                     compact = true,
                                     onClick = {
                                         aspectMode = aspectMode.next()
-                                        quickToast = "Aspect: ${aspectMode.label}"
+                                        quickToast = "${VortixI18n.t("osd_qa_aspect")}: ${aspectMode.localizedLabelNonComposable()}"
                                         interactionNonce++
                                     },
                                     modifier = Modifier.testTag("player_aspect_button")
@@ -1858,7 +1884,7 @@ fun FullscreenPlayerScreen(
                                 if (guideChannels.isNotEmpty()) {
                                     VortixTvIconButton(
                                         icon = Icons.AutoMirrored.Filled.List,
-                                        contentDescription = "Channels and Groups",
+                                        contentDescription = tr("and_act_groups_ov"),
                                         selected = showMiniZap,
                                         onClick = {
                                             val next = !showMiniZap
@@ -1871,7 +1897,7 @@ fun FullscreenPlayerScreen(
                                 }
                                 VortixTvIconButton(
                                     icon = Icons.Default.ClosedCaption,
-                                    contentDescription = "Tracks, Speed and Sleep Timer",
+                                    contentDescription = tr("and_tracks_and_tools"),
                                     selected = showTrackPanel,
                                     onClick = {
                                         val next = !showTrackPanel
@@ -1884,7 +1910,7 @@ fun FullscreenPlayerScreen(
                                 if (onMinimizeToMiniPlayer != null) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Minimize to Mini-Player",
+                                        contentDescription = tr("and_minimize_mini_player"),
                                         tint = Color.White,
                                         onClick = {
                                             onMinimizeToMiniPlayer(
@@ -1898,7 +1924,7 @@ fun FullscreenPlayerScreen(
                                 if (canEnterPip) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.PictureInPictureAlt,
-                                        contentDescription = "Picture in Picture",
+                                        contentDescription = tr("and_pip_mode"),
                                         tint = Color.White,
                                         onClick = onEnterPip,
                                         modifier = Modifier.testTag("player_pip_button")
@@ -1907,7 +1933,7 @@ fun FullscreenPlayerScreen(
                                 if (session.stream.contentType == ContentType.LIVE) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.FiberManualRecord,
-                                        contentDescription = "Record",
+                                        contentDescription = tr("and_record"),
                                         tint = if (isRecordingActive) RecordingRose else Color.White,
                                         selected = isRecordingActive,
                                         onClick = {
@@ -1921,7 +1947,7 @@ fun FullscreenPlayerScreen(
                                     )
                                     VortixTvIconButton(
                                         icon = Icons.Default.GridView,
-                                        contentDescription = "Multi-View",
+                                        contentDescription = tr("qa_multiview"),
                                         tint = CatchUpSky,
                                         onClick = { onAddToMultiView(session.stream) },
                                         modifier = Modifier.testTag("player_multiview_button")
@@ -1938,7 +1964,7 @@ fun FullscreenPlayerScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 VortixTvIconButton(
                                     icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = "Play or pause",
+                                    contentDescription = tr("help_play"),
                                     onClick = {
                                         if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                                         interactionNonce++
@@ -1967,7 +1993,7 @@ fun FullscreenPlayerScreen(
                                     if (timeshiftMinutes > 0) {
                                         VortixTvIconButton(
                                             icon = Icons.Default.Replay10,
-                                            contentDescription = "Timeshift rewind 10 seconds",
+                                            contentDescription = tr("and_act_rewind10"),
                                             onClick = { seekByDelta(-10_000L) },
                                             size = 42.dp,
                                             iconSize = 22.dp,
@@ -1976,14 +2002,14 @@ fun FullscreenPlayerScreen(
                                     }
                                     if (liveBehindMs > 8_000L) {
                                         VortixTvButton(
-                                            label = "TIMESHIFT −${formatMillis(liveBehindMs)} • Jump to Live",
+                                            label = tr("and_timeshift_behind", "time" to formatMillis(liveBehindMs)),
                                             primary = true,
                                             compact = true,
                                             onClick = {
                                                 exoPlayer.seekToDefaultPosition()
                                                 exoPlayer.play()
                                                 liveBehindMs = 0L
-                                                quickToast = "Jumped to Live"
+                                                quickToast = VortixI18n.t("and_jumped_to_live")
                                                 interactionNonce++
                                             },
                                             modifier = Modifier.testTag("player_jump_to_live_button")
@@ -1992,7 +2018,7 @@ fun FullscreenPlayerScreen(
                                 } else if (session.channelList.isEmpty()) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.Replay10,
-                                        contentDescription = "Rewind 10 seconds",
+                                        contentDescription = "-${tr("and_n_seconds", "n" to 10)}",
                                         onClick = { seekByDelta(-10_000L) },
                                         size = 42.dp,
                                         iconSize = 22.dp,
@@ -2000,7 +2026,7 @@ fun FullscreenPlayerScreen(
                                     )
                                     VortixTvIconButton(
                                         icon = Icons.Default.Forward10,
-                                        contentDescription = "Forward 10 seconds",
+                                        contentDescription = "+${tr("and_n_seconds", "n" to 10)}",
                                         onClick = { seekByDelta(10_000L) },
                                         size = 42.dp,
                                         iconSize = 22.dp,
@@ -2008,7 +2034,7 @@ fun FullscreenPlayerScreen(
                                     )
                                     if (!session.isCatchUp && (inChapterIntro || (durationMs > 120_000L && currentPosMs < 240_000L))) {
                                         VortixTvButton(
-                                            label = if (inChapterIntro) detectedSkipWindows.introLabel.ifBlank { "Skip Intro" } else "Skip Intro",
+                                            label = if (inChapterIntro) detectedSkipWindows.introLabel.ifBlank { tr("skip_intro_label") } else tr("skip_intro_label"),
                                             leadingIcon = Icons.Default.FastForward,
                                             compact = true,
                                             onClick = {
@@ -2021,14 +2047,18 @@ fun FullscreenPlayerScreen(
                                                 exoPlayer.seekTo(jumpTarget)
                                                 currentPosMs = jumpTarget
                                                 skipIntroDismissed = true
-                                                quickToast = if (inChapterIntro) "Skipped to ${formatMillis(jumpTarget)}" else "Skipped Intro (+${settings.skipIntroSeconds}s)"
+                                                quickToast = if (inChapterIntro) {
+                                                    "${VortixI18n.t("skip_intro_done")} (${formatMillis(jumpTarget)})"
+                                                } else {
+                                                    "${VortixI18n.t("skip_intro_done")} (+${VortixI18n.t("and_n_seconds", "n" to settings.skipIntroSeconds)})"
+                                                }
                                             },
                                             modifier = Modifier.testTag("player_osd_skip_intro_button")
                                         )
                                     }
                                     if (hasNextUpItem) {
                                         VortixTvButton(
-                                            label = "Play Next",
+                                            label = tr("and_play_next"),
                                             leadingIcon = Icons.Default.SkipNext,
                                             compact = true,
                                             onClick = { onPlayNextEpisode() },
@@ -2040,12 +2070,12 @@ fun FullscreenPlayerScreen(
 
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 VortixTvButton(
-                                    label = aspectMode.label,
+                                    label = aspectMode.localizedLabel(),
                                     leadingIcon = Icons.Default.AspectRatio,
                                     compact = true,
                                     onClick = {
                                         aspectMode = aspectMode.next()
-                                        quickToast = "Aspect: ${aspectMode.label}"
+                                        quickToast = "${VortixI18n.t("osd_qa_aspect")}: ${aspectMode.localizedLabelNonComposable()}"
                                         interactionNonce++
                                     },
                                     modifier = Modifier.testTag("player_aspect_button")
@@ -2053,7 +2083,7 @@ fun FullscreenPlayerScreen(
                                 if (guideChannels.isNotEmpty()) {
                                     VortixTvIconButton(
                                         icon = Icons.AutoMirrored.Filled.List,
-                                        contentDescription = "Channels and Groups",
+                                        contentDescription = tr("and_act_groups_ov"),
                                         selected = showMiniZap,
                                         onClick = {
                                             val next = !showMiniZap
@@ -2066,7 +2096,7 @@ fun FullscreenPlayerScreen(
                                 }
                                 VortixTvIconButton(
                                     icon = Icons.Default.ClosedCaption,
-                                    contentDescription = "Tracks, Speed and Sleep Timer",
+                                    contentDescription = tr("and_tracks_and_tools"),
                                     selected = showTrackPanel,
                                     onClick = {
                                         val next = !showTrackPanel
@@ -2079,7 +2109,7 @@ fun FullscreenPlayerScreen(
                                 if (onMinimizeToMiniPlayer != null) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Minimize to Mini-Player",
+                                        contentDescription = tr("and_minimize_mini_player"),
                                         tint = Color.White,
                                         onClick = {
                                             onMinimizeToMiniPlayer(
@@ -2093,7 +2123,7 @@ fun FullscreenPlayerScreen(
                                 if (canEnterPip) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.PictureInPictureAlt,
-                                        contentDescription = "Picture in Picture",
+                                        contentDescription = tr("and_pip_mode"),
                                         tint = Color.White,
                                         onClick = onEnterPip,
                                         modifier = Modifier.testTag("player_pip_button")
@@ -2102,7 +2132,7 @@ fun FullscreenPlayerScreen(
                                 if (session.stream.contentType == ContentType.LIVE) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.FiberManualRecord,
-                                        contentDescription = "Record",
+                                        contentDescription = tr("and_record"),
                                         tint = if (isRecordingActive) RecordingRose else Color.White,
                                         selected = isRecordingActive,
                                         onClick = {
@@ -2116,7 +2146,7 @@ fun FullscreenPlayerScreen(
                                     )
                                     VortixTvIconButton(
                                         icon = Icons.Default.GridView,
-                                        contentDescription = "Multi-View",
+                                        contentDescription = tr("qa_multiview"),
                                         tint = CatchUpSky,
                                         onClick = { onAddToMultiView(session.stream) },
                                         modifier = Modifier.testTag("player_multiview_button")
@@ -2156,14 +2186,14 @@ fun FullscreenPlayerScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.width(if (isCompactPhonePlayer) 120.dp else 184.dp).fillMaxHeight()
                         ) {
-                            Text("Groups", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(tr("and_groups"), style = MaterialTheme.typography.titleMedium, color = Color.White)
                             LazyColumn(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 item(key = "ov_all") {
                                     OverlayGroupItem(
-                                        label = "All Channels",
+                                        label = tr("vcat_all_channels"),
                                         selected = selectedCategoryExtId.isEmpty(),
                                         onClick = { onSelectCategory(null) },
                                         modifier = Modifier.focusRequester(miniZapFocusRequester)
@@ -2189,7 +2219,7 @@ fun FullscreenPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Channels", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(tr("channels"), style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text("${guideChannels.size}", style = VortixMonoStyle, color = colors.textMuted)
                         }
                         LazyColumn(
@@ -2273,7 +2303,7 @@ fun FullscreenPlayerScreen(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item { Text("Tracks & Tools", style = MaterialTheme.typography.titleLarge) }
+                    item { Text(tr("and_tracks_and_tools"), style = MaterialTheme.typography.titleLarge) }
 
                     // Compact phone quick actions moved from top OSD bar so title never gets crushed
                     if (isCompactPhonePlayer) {
@@ -2284,7 +2314,7 @@ fun FullscreenPlayerScreen(
                             ) {
                                 if (!isTelevision) {
                                     VortixTvButton(
-                                        label = "Cast / Share",
+                                        label = tr("and_cast_share"),
                                         leadingIcon = Icons.Default.Cast,
                                         compact = true,
                                         onClick = {
@@ -2295,7 +2325,7 @@ fun FullscreenPlayerScreen(
                                     )
                                 }
                                 VortixTvButton(
-                                    label = if (showTelemetry) "Hide Info" else "Telemetry",
+                                    label = if (showTelemetry) tr("and_hide_info") else tr("and_telemetry"),
                                     leadingIcon = Icons.Default.Info,
                                     primary = showTelemetry,
                                     compact = true,
@@ -2315,7 +2345,7 @@ fun FullscreenPlayerScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Default.Bedtime, contentDescription = null, tint = RatingGold, modifier = Modifier.size(16.dp))
                             Text(
-                                text = if (sleepTimerMinutesLeft > 0) "Sleep Timer (${sleepTimerMinutesLeft}m left)" else "Sleep Timer",
+                                text = if (sleepTimerMinutesLeft > 0) tr("and_sleep_left", "n" to sleepTimerMinutesLeft) else tr("qa_sleep_timer"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.textMuted
                             )
@@ -2327,13 +2357,17 @@ fun FullscreenPlayerScreen(
                         ) {
                             items(listOf(0, 15, 30, 60, 90, 120)) { mins ->
                                 VortixPillChip(
-                                    label = if (mins == 0) "Off" else "${mins}m",
+                                    label = if (mins == 0) tr("and_off") else tr("and_n_minutes", "n" to mins),
                                     selected = if (mins == 0) sleepTimerMinutesLeft == 0 else (sleepTimerMinutesLeft > 0 && selectedSleepPreset == mins),
                                     compact = true,
                                     onClick = {
                                         selectedSleepPreset = mins
                                         sleepTimerMinutesLeft = mins
-                                        quickToast = if (mins == 0) "Sleep Timer Off" else "Sleep Timer: ${mins}m"
+                                        quickToast = if (mins == 0) {
+                                            VortixI18n.t("and_sleep_off")
+                                        } else {
+                                            "${VortixI18n.t("qa_sleep_timer")}: ${VortixI18n.t("and_n_minutes", "n" to mins)}"
+                                        }
                                     },
                                     modifier = if (mins == 0) Modifier.focusRequester(trackPanelFocusRequester) else Modifier
                                 )
@@ -2344,7 +2378,7 @@ fun FullscreenPlayerScreen(
                     // Playback Speed (VOD / Catch-Up)
                     if (session.stream.contentType != ContentType.LIVE || session.isCatchUp) {
                         item {
-                            Text("Playback Speed", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("tracks_row_speed"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             Spacer(Modifier.height(6.dp))
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
@@ -2358,7 +2392,7 @@ fun FullscreenPlayerScreen(
                                         onClick = {
                                             playbackSpeed = spd
                                             exoPlayer.setPlaybackSpeed(spd)
-                                            quickToast = "Speed: ${spd}×"
+                                            quickToast = "${VortixI18n.t("osd_qa_speed")}: ${spd}×"
                                         }
                                     )
                                 }
@@ -2368,7 +2402,7 @@ fun FullscreenPlayerScreen(
 
                     item {
                         VortixTvStepperRow(
-                            label = "Audio Sync",
+                            label = tr("and_audio_sync"),
                             valueText = "${if (settings.audioSyncOffsetMs > 0) "+" else ""}${settings.audioSyncOffsetMs} ms",
                             onDecrement = { onUpdateAudioSyncOffset((settings.audioSyncOffsetMs - 25L).coerceAtLeast(-500L)) },
                             onIncrement = { onUpdateAudioSyncOffset((settings.audioSyncOffsetMs + 25L).coerceAtMost(500L)) },
@@ -2381,7 +2415,7 @@ fun FullscreenPlayerScreen(
 
                     item {
                         VortixTvButton(
-                            label = "Open in External Player (VLC / MX)",
+                            label = tr("and_open_external_player"),
                             leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                             compact = true,
                             onClick = {
@@ -2394,7 +2428,7 @@ fun FullscreenPlayerScreen(
                                     headers = headers,
                                     positionMs = currentPosMs
                                 )
-                                if (!opened) quickToast = "No external video player installed"
+                                if (!opened) quickToast = VortixI18n.t("and_no_external_player")
                             },
                             modifier = Modifier.fillMaxWidth().testTag("player_external_player_button")
                         )
@@ -2403,10 +2437,10 @@ fun FullscreenPlayerScreen(
                     item { HorizontalDivider(color = Color.White.copy(alpha = 0.08f)) }
 
                     if (videoQualities.isNotEmpty()) {
-                        item { Text("Video Quality", style = MaterialTheme.typography.labelLarge, color = colors.textMuted) }
+                        item { Text(tr("and_video_quality"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted) }
                         item {
                             VortixPillChip(
-                                label = "Auto (Adaptive)",
+                                label = tr("and_auto_adaptive"),
                                 selected = isAutoQuality,
                                 compact = true,
                                 onClick = {
@@ -2430,9 +2464,9 @@ fun FullscreenPlayerScreen(
                         }
                     }
 
-                    item { Text("Audio", style = MaterialTheme.typography.labelLarge, color = colors.textMuted) }
+                    item { Text(tr("tracks_tab_audio"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted) }
                     if (audioTracks.isEmpty()) {
-                        item { Text("Default", style = MaterialTheme.typography.bodySmall, color = colors.textMuted) }
+                        item { Text(tr("and_sort_default"), style = MaterialTheme.typography.bodySmall, color = colors.textMuted) }
                     } else {
                         items(audioTracks, key = { it.id }) { track ->
                             VortixPillChip(
@@ -2445,13 +2479,13 @@ fun FullscreenPlayerScreen(
                         }
                     }
 
-                    item { Text("Subtitles", style = MaterialTheme.typography.labelLarge, color = colors.textMuted) }
+                    item { Text(tr("tracks_tab_sub"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted) }
                     item {
                         VortixTvButton(
                             label = if (session.localSubtitleUri != null) {
-                                "Loaded: ${session.localSubtitleLabel.ifBlank { "Local" }}"
+                                "${tr("and_file_picked")}: ${session.localSubtitleLabel.ifBlank { tr("and_local_file") }}"
                             } else {
-                                "Load Local (.srt / .vtt / .ass)"
+                                tr("and_load_local_sub")
                             },
                             leadingIcon = Icons.Default.FolderOpen,
                             compact = true,
@@ -2461,7 +2495,7 @@ fun FullscreenPlayerScreen(
                     }
                     item {
                         VortixTvButton(
-                            label = if (isSearchingOnlineSubtitles) "Searching Online Subtitles…" else "Search Online Subtitles",
+                            label = if (isSearchingOnlineSubtitles) tr("and_searching_online_subs") else tr("and_search_online_subs"),
                             leadingIcon = Icons.Default.CloudDownload,
                             compact = true,
                             enabled = !isSearchingOnlineSubtitles,
@@ -2492,7 +2526,7 @@ fun FullscreenPlayerScreen(
                     }
                     item {
                         VortixPillChip(
-                            label = "Off",
+                            label = tr("and_off"),
                             selected = subtitleTracks.none { it.isSelected },
                             compact = true,
                             onClick = { VortixPlayerFactory.disableSubtitles(exoPlayer) },
@@ -2510,7 +2544,7 @@ fun FullscreenPlayerScreen(
                     }
 
                     item {
-                        Text("Encoding", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                        Text(tr("and_encoding"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                         Spacer(Modifier.height(6.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SubtitleEncoding.entries.forEach { enc ->
@@ -2527,7 +2561,7 @@ fun FullscreenPlayerScreen(
 
                     item {
                         VortixTvStepperRow(
-                            label = "Subtitle Size",
+                            label = tr("and_subtitle_size"),
                             valueText = "${settings.subtitleFontSizeSp}sp",
                             onDecrement = { onUpdateSubtitleSize((settings.subtitleFontSizeSp - 2).coerceAtLeast(12)) },
                             onIncrement = { onUpdateSubtitleSize((settings.subtitleFontSizeSp + 2).coerceAtMost(32)) },
@@ -2539,7 +2573,7 @@ fun FullscreenPlayerScreen(
 
                     item {
                         VortixTvStepperRow(
-                            label = "Subtitle Sync",
+                            label = tr("and_subtitle_sync"),
                             valueText = String.format(Locale.US, "%+.2fs", settings.subtitleOffsetMs / 1000f),
                             onDecrement = { onUpdateSubtitleOffset((settings.subtitleOffsetMs - 250L).coerceAtLeast(-5000L)) },
                             onIncrement = { onUpdateSubtitleOffset((settings.subtitleOffsetMs + 250L).coerceAtMost(5000L)) },
@@ -2561,26 +2595,26 @@ fun FullscreenPlayerScreen(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Cast, contentDescription = null, tint = colors.accentGlow)
-                        Text("Cast & External Player", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text(tr("and_cast_external_title"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         VortixTvButton(
-                            label = "System Screen Cast / Chromecast",
+                            label = tr("and_system_screen_cast"),
                             leadingIcon = Icons.Default.Cast,
                             primary = true,
                             compact = true,
                             onClick = {
                                 showCastDialog = false
                                 if (!ExternalPlayerLauncher.openSystemCastSettings(context)) {
-                                    quickToast = "Cast settings unavailable on this device"
+                                    quickToast = VortixI18n.t("and_cast_unavailable")
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().testTag("cast_system_button")
                         )
                         VortixTvButton(
-                            label = "Open in VLC / Web Video Caster / MX",
+                            label = tr("and_open_external_player"),
                             leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                             compact = true,
                             onClick = {
@@ -2588,26 +2622,26 @@ fun FullscreenPlayerScreen(
                                 exoPlayer.pause()
                                 val headers = VortixDrmEngine.parseJsonMap(activeCandidate.httpHeadersJson)
                                 if (!ExternalPlayerLauncher.openInExternalPlayer(context, activeUrl, session.stream.title, headers, currentPosMs)) {
-                                    quickToast = "No compatible external player found"
+                                    quickToast = VortixI18n.t("and_no_external_player")
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().testTag("cast_external_button")
                         )
                         VortixTvButton(
-                            label = "Copy Stream URL",
+                            label = tr("and_copy_stream_url"),
                             leadingIcon = Icons.Default.ContentCopy,
                             compact = true,
                             onClick = {
                                 showCastDialog = false
                                 ExternalPlayerLauncher.copyStreamUrl(context, session.stream.title, activeUrl)
-                                quickToast = "Stream URL copied"
+                                quickToast = VortixI18n.t("and_stream_url_copied")
                             },
                             modifier = Modifier.fillMaxWidth().testTag("cast_copy_url_button")
                         )
                     }
                 },
                 confirmButton = {
-                    VortixTvButton(label = "Close", compact = true, onClick = { showCastDialog = false })
+                    VortixTvButton(label = tr("btn_close"), compact = true, onClick = { showCastDialog = false })
                 }
             )
         }

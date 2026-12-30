@@ -84,6 +84,7 @@ import com.example.data.model.StreamItemEntity
 import com.example.data.model.SyncProgress
 import com.example.data.model.UserProfileEntity
 import com.example.data.remote.ChannelLogoResolver
+import com.example.i18n.tr
 import com.example.ui.components.VortixChannelLogoBox
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
@@ -224,13 +225,9 @@ fun HomeScreen(
                             if (isWideLayout && providers.isNotEmpty()) {
                                 val totalLive = maxOf(totalLiveCount, liveChannels.size)
                                 val totalVod = maxOf(totalVodCount, vodItems.size) + maxOf(totalSeriesCount, seriesItems.size)
-                                val summary = buildString {
-                                    if (totalLive > 0) append("$totalLive Live")
-                                    if (totalVod > 0) {
-                                        if (isNotEmpty()) append(" • ")
-                                        append("$totalVod Cinema")
-                                    }
-                                }
+                                val livePart = if (totalLive > 0) tr("and_n_live", "n" to totalLive) else ""
+                                val cinemaPart = if (totalVod > 0) tr("and_n_cinema", "n" to totalVod) else ""
+                                val summary = listOf(livePart, cinemaPart).filter { it.isNotEmpty() }.joinToString(" • ")
                                 if (summary.isNotEmpty()) {
                                     VortixStatusBadge(summary, colors.accentGlow)
                                 }
@@ -242,7 +239,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (activeProfile.isKidsMode) {
-                                VortixStatusBadge("KIDS", CatchUpSky)
+                                VortixStatusBadge(tr("and_kids_badge"), CatchUpSky)
                             }
                             var isProfileFocused by remember { mutableStateOf(false) }
                             Box(
@@ -274,7 +271,7 @@ fun HomeScreen(
                                 }
                             }
                             VortixTvButton(
-                                label = if (isWideLayout) "Add Source" else "Add",
+                                label = if (isWideLayout) tr("and_add_source") else tr("and_add_short"),
                                 leadingIcon = Icons.Default.Add,
                                 compact = true,
                                 onClick = onAddSource,
@@ -362,7 +359,7 @@ fun HomeScreen(
                                 modifier = Modifier.padding(top = 2.dp)
                             ) {
                                 VortixTvButton(
-                                    label = "Play",
+                                    label = tr("help_play"),
                                     leadingIcon = Icons.Default.PlayArrow,
                                     primary = true,
                                     onClick = {
@@ -373,7 +370,7 @@ fun HomeScreen(
                                 )
 
                                 VortixTvButton(
-                                    label = if (featured.contentType == ContentType.LIVE) "TV Guide" else "Details",
+                                    label = if (featured.contentType == ContentType.LIVE) tr("and_tv_guide") else tr("and_details"),
                                     leadingIcon = if (featured.contentType == ContentType.LIVE) Icons.Default.LiveTv else Icons.Default.Info,
                                     onClick = {
                                         if (featured.contentType == ContentType.VOD || featured.contentType == ContentType.SERIES) {
@@ -397,7 +394,7 @@ fun HomeScreen(
                                 modifier = Modifier.padding(top = 4.dp)
                             ) {
                                 VortixTvButton(
-                                    label = "Add Source",
+                                    label = tr("and_add_source"),
                                     leadingIcon = Icons.Default.Add,
                                     primary = true,
                                     onClick = onAddSource,
@@ -419,7 +416,7 @@ fun HomeScreen(
                 ) {
                     item(key = "quick_series") {
                         VortixPillChip(
-                            label = "Series",
+                            label = tr("mode_series"),
                             selected = false,
                             compact = true,
                             leadingIcon = Icons.Default.Tv,
@@ -429,7 +426,7 @@ fun HomeScreen(
                     }
                     item(key = "quick_multiview") {
                         VortixPillChip(
-                            label = "Multi-View",
+                            label = tr("qa_multiview"),
                             selected = false,
                             compact = true,
                             leadingIcon = Icons.Default.GridView,
@@ -439,7 +436,7 @@ fun HomeScreen(
                     }
                     item(key = "quick_dvr") {
                         VortixPillChip(
-                            label = "DVR",
+                            label = tr("and_nav_dvr_short"),
                             selected = false,
                             compact = true,
                             leadingIcon = Icons.Default.FiberManualRecord,
@@ -449,7 +446,7 @@ fun HomeScreen(
                     }
                     item(key = "quick_radio") {
                         VortixPillChip(
-                            label = "Radio",
+                            label = tr("and_nav_radio"),
                             selected = false,
                             compact = true,
                             leadingIcon = Icons.Default.Radio,
@@ -490,7 +487,7 @@ fun HomeScreen(
         if (continueWatching.isNotEmpty()) {
             item(key = "home_continue_watching") {
                 LandscapeShelfSection(
-                    title = "Continue Watching",
+                    title = tr("vcat_continue_watching"),
                     items = continueWatching,
                     horizontalPad = shelfPad,
                     onClickItem = { item ->
@@ -508,7 +505,7 @@ fun HomeScreen(
         if (watchlist.isNotEmpty()) {
             item(key = "home_watchlist") {
                 PosterShelfSection(
-                    title = "My List",
+                    title = tr("and_my_list"),
                     items = watchlist.take(24),
                     horizontalPad = shelfPad,
                     onSeeAll = null,
@@ -527,7 +524,7 @@ fun HomeScreen(
         if (liveChannels.isNotEmpty()) {
             item(key = "home_live") {
                 LandscapeShelfSection(
-                    title = "Live TV",
+                    title = tr("mode_live"),
                     items = liveChannels.take(24),
                     horizontalPad = shelfPad,
                     onSeeAll = { onNavigate(VortixDestination.LIVE_EPG) },
@@ -540,7 +537,7 @@ fun HomeScreen(
         if (vodItems.isNotEmpty()) {
             item(key = "home_movies") {
                 PosterShelfSection(
-                    title = "Movies",
+                    title = tr("mode_vod"),
                     items = vodItems.take(24),
                     horizontalPad = shelfPad,
                     onSeeAll = { onNavigate(VortixDestination.MOVIES) },
@@ -553,7 +550,7 @@ fun HomeScreen(
         if (seriesItems.isNotEmpty()) {
             item(key = "home_series") {
                 PosterShelfSection(
-                    title = "Series",
+                    title = tr("mode_series"),
                     items = seriesItems.take(24),
                     horizontalPad = shelfPad,
                     onSeeAll = { onNavigate(VortixDestination.SERIES) },
@@ -566,7 +563,7 @@ fun HomeScreen(
         if (drmChannels.isNotEmpty()) {
             item(key = "home_drm") {
                 LandscapeShelfSection(
-                    title = "Protected Channels",
+                    title = tr("and_protected_channels"),
                     items = drmChannels.take(20),
                     horizontalPad = shelfPad,
                     onClickItem = onPlayStream
@@ -578,7 +575,7 @@ fun HomeScreen(
         if (favorites.isNotEmpty()) {
             item(key = "home_favorites") {
                 LandscapeShelfSection(
-                    title = "Favorites",
+                    title = tr("vcat_favorites"),
                     items = favorites,
                     horizontalPad = shelfPad,
                     onClickItem = { item ->
@@ -610,7 +607,7 @@ private fun ShelfHeaderRow(
         Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
         if (onSeeAll != null) {
             VortixTvButton(
-                label = "See All",
+                label = tr("and_see_all"),
                 compact = true,
                 onClick = onSeeAll
             )
@@ -700,7 +697,7 @@ private fun LandscapeShelfSection(
                             if (item.isFavorite) {
                                 Icon(
                                     imageVector = Icons.Default.Star,
-                                    contentDescription = "Favorite",
+                                    contentDescription = tr("help_favorite"),
                                     tint = RatingGold,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
@@ -816,7 +813,7 @@ private fun PosterShelfSection(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Watched",
+                                        contentDescription = tr("pill_watched"),
                                         tint = DrmEmerald,
                                         modifier = Modifier.size(14.dp)
                                     )
@@ -865,14 +862,15 @@ fun AddSourceDialog(
     var stbModel by remember { mutableStateOf(StbModel.MAG254) }
     var epgUrl by remember { mutableStateOf("") }
     var localUri by remember { mutableStateOf<Uri?>(null) }
-    var filePickerError by remember { mutableStateOf<String?>(null) }
+    var showFilePickerError by remember { mutableStateOf(false) }
+    val localPlaylistDefaultName = tr("and_local_playlist")
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             localUri = uri
-            filePickerError = null
+            showFilePickerError = false
             if (url.isBlank()) url = uri.toString()
-            if (name.isBlank()) name = "Local Playlist"
+            if (name.isBlank()) name = localPlaylistDefaultName
         }
     }
 
@@ -898,7 +896,7 @@ fun AddSourceDialog(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Add Source",
+                    text = tr("and_add_source"),
                     style = MaterialTheme.typography.headlineSmall,
                     color = Color.White,
                     modifier = Modifier
@@ -935,14 +933,14 @@ fun AddSourceDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     VortixTvButton(
-                        label = "Setup via Phone (QR)",
+                        label = tr("and_setup_phone_qr"),
                         leadingIcon = Icons.Default.QrCode2,
                         compact = true,
                         onClick = onOpenQrSetup,
                         modifier = Modifier.weight(1f).testTag("source_open_qr_button")
                     )
                     VortixTvButton(
-                        label = "Open-Stream Demo",
+                        label = tr("and_open_stream_demo"),
                         leadingIcon = Icons.Default.Science,
                         compact = true,
                         onClick = onLoadDemo,
@@ -958,7 +956,7 @@ fun AddSourceDialog(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("Name") },
+                        label = { Text(tr("and_source_name")) },
                         singleLine = true,
                         modifier = Modifier.weight(0.42f).testTag("source_name_input")
                     )
@@ -972,9 +970,9 @@ fun AddSourceDialog(
                         label = {
                             Text(
                                 when (selectedType) {
-                                    ProviderType.M3U -> "Playlist URL"
-                                    ProviderType.XTREAM -> "Server URL"
-                                    ProviderType.STALKER -> "Portal URL"
+                                    ProviderType.M3U -> tr("and_playlist_url_short")
+                                    ProviderType.XTREAM -> tr("and_server_url_short")
+                                    ProviderType.STALKER -> tr("and_portal_url_short")
                                 }
                             )
                         },
@@ -997,27 +995,27 @@ fun AddSourceDialog(
                                 OutlinedTextField(
                                     value = epgUrl,
                                     onValueChange = { epgUrl = it },
-                                    label = { Text("EPG URL (Optional)") },
+                                    label = { Text(tr("and_epg_url_opt")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 VortixTvButton(
-                                    label = if (localUri != null) "File Picked" else "Local File",
+                                    label = if (localUri != null) tr("and_file_picked") else tr("and_local_file"),
                                     leadingIcon = Icons.Default.FolderOpen,
                                     compact = true,
                                     onClick = {
-                                        filePickerError = null
+                                        showFilePickerError = false
                                         runCatching { filePicker.launch(arrayOf("*/*")) }
                                             .onFailure {
-                                                filePickerError = "No file picker available on this device. Use Phone QR Setup or enter a URL."
+                                                showFilePickerError = true
                                             }
                                     },
                                     modifier = Modifier.testTag("pick_local_m3u_button")
                                 )
                             }
-                            if (filePickerError != null) {
+                            if (showFilePickerError) {
                                 Text(
-                                    text = filePickerError!!,
+                                    text = tr("and_no_file_picker"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFFF5252)
                                 )
@@ -1033,14 +1031,14 @@ fun AddSourceDialog(
                             OutlinedTextField(
                                 value = username,
                                 onValueChange = { username = it },
-                                label = { Text("Username") },
+                                label = { Text(tr("username")) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f).testTag("xtream_user_input")
                             )
                             OutlinedTextField(
                                 value = password,
                                 onValueChange = { password = it },
-                                label = { Text("Password") },
+                                label = { Text(tr("password")) },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.weight(1f).testTag("xtream_pass_input")
@@ -1056,7 +1054,7 @@ fun AddSourceDialog(
                             OutlinedTextField(
                                 value = mac,
                                 onValueChange = { mac = it },
-                                label = { Text("MAC Address") },
+                                label = { Text(tr("and_mac_address")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("stalker_mac_input")
                             )
@@ -1080,7 +1078,7 @@ fun AddSourceDialog(
         },
         confirmButton = {
             VortixTvButton(
-                label = "Connect",
+                label = tr("and_connect"),
                 primary = true,
                 compact = true,
                 enabled = canSubmit,
@@ -1092,7 +1090,7 @@ fun AddSourceDialog(
         },
         dismissButton = {
             VortixTvButton(
-                label = "Cancel",
+                label = tr("btn_cancel"),
                 compact = true,
                 onClick = onDismiss
             )

@@ -516,7 +516,9 @@ data class VortixSettings(
     val webdavUsername: String = "",
     val webdavPassword: String = "",
     val webdavAutoSyncEnabled: Boolean = false,
-    val webdavLastSyncMs: Long = 0L
+    val webdavLastSyncMs: Long = 0L,
+    // 43-Language App Display Localization ("system" or BCP-47 code e.g. "en", "ar", "pt-BR")
+    val appLanguage: String = "system"
 )
 
 data class StreamTelemetry(

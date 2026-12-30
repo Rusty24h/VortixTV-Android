@@ -59,6 +59,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.UserProfileEntity
 import com.example.data.remote.LanPortalState
 import com.example.data.remote.LanRemoteSetupServer
+import com.example.i18n.tr
 import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
@@ -110,10 +111,10 @@ fun ProfileSwitcherDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Profiles", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(tr("mode_profiles"), style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 if (!isKidsActive) {
                     VortixTvButton(
-                        label = if (showCreateForm) "Back" else "New",
+                        label = if (showCreateForm) tr("and_back") else tr("and_new"),
                         leadingIcon = if (showCreateForm) null else Icons.Default.Add,
                         compact = true,
                         onClick = { showCreateForm = !showCreateForm },
@@ -134,7 +135,7 @@ fun ProfileSwitcherDialog(
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
-                        label = { Text("Profile Name") },
+                        label = { Text(tr("profile_name")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("profile_name_input")
                     )
@@ -170,7 +171,7 @@ fun ProfileSwitcherDialog(
                                         .border(if (picked) 2.5.dp else 1.dp, if (picked) Color.White else Color.Transparent, CircleShape)
                                 ) {
                                     if (picked) {
-                                        Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Check, contentDescription = tr("and_selected"), tint = Color.White, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -180,12 +181,12 @@ fun ProfileSwitcherDialog(
                     OutlinedTextField(
                         value = newPin,
                         onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(4) },
-                        label = { Text("4-Digit PIN (Optional)") },
+                        label = { Text(tr("and_pin_optional")) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         isError = newPin.isNotEmpty() && newPin.length != 4,
                         supportingText = if (newPin.isNotEmpty() && newPin.length != 4) {
-                            { Text("Enter 4 digits or leave blank") }
+                            { Text(tr("and_pin_hint")) }
                         } else null,
                         modifier = Modifier.fillMaxWidth().testTag("profile_pin_input")
                     )
@@ -211,7 +212,7 @@ fun ProfileSwitcherDialog(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Default.ChildCare, contentDescription = null, tint = CatchUpSky, modifier = Modifier.size(20.dp))
-                            Text("Kids Mode", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                            Text(tr("and_kids_mode"), style = MaterialTheme.typography.titleSmall, color = Color.White)
                         }
                         Switch(
                             checked = newKidsMode,
@@ -220,7 +221,7 @@ fun ProfileSwitcherDialog(
                     }
 
                     VortixTvButton(
-                        label = "Create Profile",
+                        label = tr("and_create_profile"),
                         primary = true,
                         enabled = newName.isNotBlank() && (newPin.isEmpty() || newPin.length == 4),
                         onClick = {
@@ -274,14 +275,14 @@ fun ProfileSwitcherDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             if (profile.isKidsMode) {
-                                                VortixStatusBadge("KIDS", CatchUpSky)
+                                                VortixStatusBadge(tr("and_kids_badge"), CatchUpSky)
                                             }
                                             if (profile.pin.length == 4) {
-                                                Icon(Icons.Default.Lock, contentDescription = "PIN protected", tint = RatingGold, modifier = Modifier.size(14.dp))
+                                                Icon(Icons.Default.Lock, contentDescription = tr("and_pin_protected"), tint = RatingGold, modifier = Modifier.size(14.dp))
                                             }
                                         }
                                         if (isActive) {
-                                            Text("Active", style = VortixMonoStyle, color = DrmEmerald)
+                                            Text(tr("and_active"), style = VortixMonoStyle, color = DrmEmerald)
                                         }
                                     }
                                 }
@@ -289,7 +290,7 @@ fun ProfileSwitcherDialog(
                                 if (!isKidsActive && profile.id != 1L && !isActive) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.Delete,
-                                        contentDescription = "Delete profile",
+                                        contentDescription = tr("btn_delete_profile"),
                                         tint = colors.textMuted,
                                         onClick = { onDeleteProfile(profile.id) },
                                         size = 38.dp,
@@ -303,7 +304,7 @@ fun ProfileSwitcherDialog(
             }
         },
         confirmButton = {
-            VortixTvButton(label = "Close", compact = true, onClick = onDismiss)
+            VortixTvButton(label = tr("btn_close"), compact = true, onClick = onDismiss)
         }
     )
 }
@@ -341,10 +342,13 @@ fun QrRemoteSetupDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.QrCode2, contentDescription = null, tint = colors.accentGlow)
-                Text("Phone Companion", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(tr("and_phone_companion"), style = MaterialTheme.typography.headlineSmall, color = Color.White)
             }
         },
         text = {
+            val receivedPrefix = tr("and_received")
+            val isReceivedStatus = portalState.statusText.startsWith("Received") ||
+                portalState.statusText.startsWith(receivedPrefix)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -363,13 +367,13 @@ fun QrRemoteSetupDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Scan on the same Wi-Fi for remote control, playlists & backups.",
+                                text = tr("and_phone_qr_desc"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textMuted
                             )
                             if (portalState.portalUrl.isNotBlank()) {
                                 Text(
-                                    text = portalState.portalUrl,
+                                    text = "\u2066${portalState.portalUrl}\u2069",
                                     style = VortixMonoStyle.copy(fontSize = 14.sp),
                                     color = Color.White
                                 )
@@ -383,7 +387,7 @@ fun QrRemoteSetupDialog(
                                         .background(colors.canvasBackground)
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
-                                    Text("PIN", style = VortixMonoStyle, color = colors.textMuted)
+                                    Text(tr("and_pin_label"), style = VortixMonoStyle, color = colors.textMuted)
                                     Text(
                                         text = portalState.sessionPin,
                                         style = MaterialTheme.typography.headlineMedium.copy(
@@ -398,7 +402,7 @@ fun QrRemoteSetupDialog(
                             Text(
                                 text = portalState.statusText,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = if (portalState.statusText.startsWith("Received")) DrmEmerald else colors.textMuted
+                                color = if (isReceivedStatus) DrmEmerald else colors.textMuted
                             )
                         }
                     }
@@ -412,13 +416,13 @@ fun QrRemoteSetupDialog(
                     ) {
                         QrCodeBox(qrMatrix = qrMatrix, sizeDp = 190)
                         Text(
-                            text = "Scan on the same Wi-Fi for remote control, playlists & backups.",
+                            text = tr("and_phone_qr_desc"),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textMuted
                         )
                         if (portalState.portalUrl.isNotBlank()) {
                             Text(
-                                text = portalState.portalUrl,
+                                text = "\u2066${portalState.portalUrl}\u2069",
                                 style = VortixMonoStyle.copy(fontSize = 14.sp),
                                 color = Color.White
                             )
@@ -432,7 +436,7 @@ fun QrRemoteSetupDialog(
                                     .background(colors.canvasBackground)
                                     .padding(horizontal = 18.dp, vertical = 10.dp)
                             ) {
-                                Text("PIN", style = VortixMonoStyle, color = colors.textMuted)
+                                Text(tr("and_pin_label"), style = VortixMonoStyle, color = colors.textMuted)
                                 Text(
                                     text = portalState.sessionPin,
                                     style = MaterialTheme.typography.headlineMedium.copy(
@@ -447,7 +451,7 @@ fun QrRemoteSetupDialog(
                         Text(
                             text = portalState.statusText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (portalState.statusText.startsWith("Received")) DrmEmerald else colors.textMuted
+                            color = if (isReceivedStatus) DrmEmerald else colors.textMuted
                         )
                     }
                 }
@@ -455,7 +459,7 @@ fun QrRemoteSetupDialog(
         },
         confirmButton = {
             VortixTvButton(
-                label = "Keep Running & Close",
+                label = tr("and_keep_running_close"),
                 primary = true,
                 compact = true,
                 onClick = onDismiss,
@@ -464,7 +468,7 @@ fun QrRemoteSetupDialog(
         },
         dismissButton = {
             VortixTvButton(
-                label = "Stop Server",
+                label = tr("and_stop_server"),
                 compact = true,
                 onClick = onStopServer,
                 modifier = Modifier.testTag("qr_setup_stop_button")

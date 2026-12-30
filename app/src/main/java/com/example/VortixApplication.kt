@@ -6,10 +6,16 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.di.AppContainer
+import com.example.i18n.VortixI18n
 
 class VortixApplication : Application(), ImageLoaderFactory {
 
     val appContainer: AppContainer by lazy { AppContainer(applicationContext) }
+
+    override fun onCreate() {
+        super.onCreate()
+        VortixI18n.init(applicationContext)
+    }
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)

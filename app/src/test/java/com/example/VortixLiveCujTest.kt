@@ -332,6 +332,7 @@ class VortixLiveCujTest {
             assertNotNull("Stopped DVR recording must transition to COMPLETED in Room", finished)
             assertTrue("Recorded file should have non-zero byte size", finished!!.fileSizeBytes >= 4096L)
             assertFalse("Channel should no longer report active recording after stop", dvr.isRecordingChannel(channel.id))
+            waitForCondition(2000L) { if (dvr.activeRecordings.value.isEmpty()) true else null }
 
             File(finished.filePath).delete()
         } finally {
@@ -375,7 +376,8 @@ class VortixLiveCujTest {
                     webdavUsername = "rusty",
                     webdavAutoSyncEnabled = true,
                     tmdbApiKey = "tmdb_demo_key_123",
-                    tmdbEnrichmentEnabled = false
+                    tmdbEnrichmentEnabled = false,
+                    appLanguage = "ar"
                 )
             }
             db.epgSourceDao().insert(
@@ -409,6 +411,7 @@ class VortixLiveCujTest {
             assertTrue("Schema v6 must serialize webdavUrl", json.contains("cloud.example"))
             assertTrue("Schema v6 must serialize epgSources", json.contains("EPGShare Global"))
             assertTrue("Schema v6 must serialize tmdbApiKey", json.contains("\"tmdb_demo_key_123\""))
+            assertTrue("Schema v6 must serialize appLanguage", json.contains("\"appLanguage\"") && json.contains("\"ar\""))
             assertTrue("Schema v6 must serialize customUserAgent", json.contains("\"customUserAgent\"") && json.contains("CustomAgent"))
             assertTrue("Schema v6 must serialize custom profiles", json.contains("\"Junior\""))
 
@@ -434,7 +437,8 @@ class VortixLiveCujTest {
                     webdavUsername = "",
                     webdavAutoSyncEnabled = false,
                     tmdbApiKey = "",
-                    tmdbEnrichmentEnabled = true
+                    tmdbEnrichmentEnabled = true,
+                    appLanguage = "system"
                 )
             }
             db.userProfileDao().deleteById(kidsId)
@@ -463,6 +467,7 @@ class VortixLiveCujTest {
             assertEquals("rusty", restoredSettings.webdavUsername)
             assertTrue(restoredSettings.webdavAutoSyncEnabled)
             assertEquals("tmdb_demo_key_123", restoredSettings.tmdbApiKey)
+            assertEquals("ar", restoredSettings.appLanguage)
             assertFalse(restoredSettings.tmdbEnrichmentEnabled)
 
             val restoredProfiles = db.userProfileDao().getAll()

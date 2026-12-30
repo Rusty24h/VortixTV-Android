@@ -53,6 +53,8 @@ import com.example.data.repository.GlobalSearchResults
 import com.example.data.repository.VortixRepository
 import com.example.data.sync.VortixSyncScheduler
 import com.example.data.tv.TvHomeChannelPublisher
+import com.example.i18n.VortixI18n
+import com.example.i18n.VortixI18nState
 import com.example.di.AppContainer
 import com.example.player.ActiveRecordingState
 import com.example.player.DeviceDrmCapabilities
@@ -141,6 +143,8 @@ class VortixViewModel(
 ) : ViewModel() {
 
     val okHttpClient = repository.okHttpClient
+
+    val i18nState: StateFlow<VortixI18nState> = VortixI18n.state
 
     private val fallbackUpdateState = MutableStateFlow(AppUpdateState())
     val appUpdateState: StateFlow<AppUpdateState> = appUpdateManager?.state ?: fallbackUpdateState.asStateFlow()
@@ -239,6 +243,16 @@ class VortixViewModel(
             // Heal any partial sync provider counts asynchronously without blocking startup routing
             launch { runCatching { repository.reconcileProviderCounts() } }
             val cfg = preferencesRepository.getCurrent()
+            VortixI18n.setLanguage(cfg.appLanguage)
+            launch {
+                var lastAppliedLang = cfg.appLanguage
+                preferencesRepository.settingsFlow.collect { latest ->
+                    if (latest.appLanguage != lastAppliedLang) {
+                        lastAppliedLang = latest.appLanguage
+                        VortixI18n.setLanguage(latest.appLanguage)
+                    }
+                }
+            }
 
             // Schedule periodic WorkManager background EPG sync
             appContext?.let { ctx ->
@@ -2355,6 +2369,17 @@ class VortixViewModel(
     fun setStartupBehavior(behavior: StartupBehavior) = viewModelScope.launch {
         preferencesRepository.update { it.copy(startupBehavior = behavior) }
         showStatus("Startup screen: ${behavior.label}")
+    }
+
+    fun setAppLanguage(langSetting: String) = viewModelScope.launch {
+        val next = VortixI18n.setLanguage(langSetting)
+        preferencesRepository.update { it.copy(appLanguage = next.selectedSetting) }
+        val label = if (next.isSystemDefault) {
+            "${VortixI18n.t("and_lang_system")} (${next.language.nativeName})"
+        } else {
+            next.language.nativeName
+        }
+        showStatus(VortixI18n.t("lang_changed_toast", "lang" to label))
     }
 
     fun setAutoStartOnBoot(enabled: Boolean) = viewModelScope.launch {

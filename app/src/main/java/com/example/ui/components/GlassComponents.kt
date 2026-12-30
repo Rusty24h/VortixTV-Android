@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.example.data.model.DrmScheme
+import com.example.i18n.tr
 import com.example.ui.theme.CatchUpSky
 import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LiveRed
@@ -574,7 +575,7 @@ fun VortixLiveDotBadge(isRecording: Boolean = false, modifier: Modifier = Modifi
                     .background(Color.White)
             )
             Text(
-                text = if (isRecording) "REC" else "LIVE",
+                text = if (isRecording) "REC" else tr("osd_live"),
                 style = VortixMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
                 color = Color.White,
                 maxLines = 1
@@ -593,6 +594,7 @@ fun ParentalPinDialog(
 ) {
     var entered by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val incorrectPinText = tr("and_pin_incorrect")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -651,7 +653,7 @@ fun ParentalPinDialog(
                                                 if (entered == expectedPin) {
                                                     onPinConfirmed(entered)
                                                 } else {
-                                                    errorText = "Incorrect PIN"
+                                                    errorText = incorrectPinText
                                                     entered = ""
                                                 }
                                             }
@@ -680,7 +682,7 @@ fun ParentalPinDialog(
         confirmButton = {
             if (expectedPin == null) {
                 VortixTvButton(
-                    label = "Save",
+                    label = tr("and_save"),
                     primary = true,
                     compact = true,
                     enabled = entered.length == 4,
@@ -691,7 +693,7 @@ fun ParentalPinDialog(
         },
         dismissButton = {
             VortixTvButton(
-                label = "Cancel",
+                label = tr("btn_cancel"),
                 compact = true,
                 onClick = onDismiss
             )

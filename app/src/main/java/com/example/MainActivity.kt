@@ -79,6 +79,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -104,7 +105,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -117,6 +120,9 @@ import com.example.data.model.UserProfileEntity
 import com.example.data.remote.UpdateStage
 import com.example.data.tv.TvHomeChannelPublisher
 import com.example.di.AppContainer
+import com.example.i18n.LocalVortixI18n
+import com.example.i18n.VortixI18n
+import com.example.i18n.tr
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.VortixAtmosphericCanvas
 import com.example.ui.screens.AddSourceDialog
@@ -255,9 +261,9 @@ class MainActivity : ComponentActivity() {
             return RemoteAction(AndroidIcon.createWithResource(this, iconRes), title, title, pi)
         }
         return listOf(
-            action(101, "ch_down", android.R.drawable.ic_media_previous, "Previous Channel"),
-            action(102, "playpause", android.R.drawable.ic_media_play, "Play / Pause"),
-            action(103, "ch_up", android.R.drawable.ic_media_next, "Next Channel")
+            action(101, "ch_down", android.R.drawable.ic_media_previous, VortixI18n.t("qa_recall_prev")),
+            action(102, "playpause", android.R.drawable.ic_media_play, VortixI18n.t("qa_play")),
+            action(103, "ch_up", android.R.drawable.ic_media_next, VortixI18n.t("and_act_next_ch"))
         )
     }
 
@@ -307,6 +313,7 @@ fun VortixTVRoot(
     onEnterPip: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val i18nState by viewModel.i18nState.collectAsStateWithLifecycle()
     val destination by viewModel.currentDestination.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val activeProfile by viewModel.activeProfile.collectAsStateWithLifecycle()
@@ -414,7 +421,7 @@ fun VortixTVRoot(
                 activity?.finish()
             } else {
                 lastBackPressMs = now
-                viewModel.showStatus("Press Back again to exit VortixTV")
+                viewModel.showStatus(VortixI18n.t("and_press_back_exit"))
             }
         }
     }
@@ -439,6 +446,10 @@ fun VortixTVRoot(
         }
     }
 
+    CompositionLocalProvider(
+        LocalVortixI18n provides i18nState,
+        LocalLayoutDirection provides if (i18nState.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    ) {
     VortixTVTheme(
         accentTheme = settings.accentTheme,
         surfaceStyle = settings.surfaceStyle
@@ -716,7 +727,7 @@ fun VortixTVRoot(
                                         )
 
                                         VortixDestination.MOVIES -> CinemaCatalogScreen(
-                                            title = "Movies",
+                                            title = tr("mode_vod"),
                                             categories = vodCategories,
                                             categoryCounts = vodCategoryCounts,
                                             selectedCategoryExtId = selectedVodCat,
@@ -735,7 +746,7 @@ fun VortixTVRoot(
                                         )
 
                                         VortixDestination.SERIES -> CinemaCatalogScreen(
-                                            title = "Series",
+                                            title = tr("mode_series"),
                                             categories = seriesCategories,
                                             categoryCounts = seriesCategoryCounts,
                                             selectedCategoryExtId = selectedSeriesCat,
@@ -890,7 +901,9 @@ fun VortixTVRoot(
                                             onSetWebDavAutoSync = viewModel::setWebDavAutoSyncEnabled,
                                             onTestWebDavConnection = viewModel::testWebDavConnection,
                                             onPushCloudSync = viewModel::pushCloudSyncNow,
-                                            onPullCloudSync = viewModel::pullCloudSyncNow
+                                            onPullCloudSync = viewModel::pullCloudSyncNow,
+                                            i18nState = i18nState,
+                                            onSetAppLanguage = viewModel::setAppLanguage
                                         )
                                     }
                                 }
@@ -1019,7 +1032,7 @@ fun VortixTVRoot(
                 val target = pendingProfilePinTarget!!
                 val expected = target.pin.ifBlank { settings.parentalPin }.ifBlank { null }
                 ParentalPinDialog(
-                    title = "Enter PIN",
+                    title = tr("and_enter_pin"),
                     subtitle = target.name,
                     expectedPin = expected,
                     onDismiss = viewModel::dismissPendingProfilePin,
@@ -1029,7 +1042,7 @@ fun VortixTVRoot(
 
             if (pendingPinCategory != null) {
                 ParentalPinDialog(
-                    title = "Locked Category",
+                    title = tr("and_locked_category"),
                     subtitle = pendingPinCategory!!.name,
                     expectedPin = settings.parentalPin.ifBlank { null },
                     onDismiss = viewModel::dismissPinGate,
@@ -1037,6 +1050,7 @@ fun VortixTVRoot(
                 )
             }
         }
+    }
     }
 }
 
@@ -1129,7 +1143,7 @@ private fun VortixCollapsibleSidebar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
-                        contentDescription = if (expanded) "Collapse menu" else "Expand menu",
+                        contentDescription = if (expanded) tr("and_nav_collapse") else tr("and_nav_expand"),
                         tint = colors.accentGlow,
                         modifier = Modifier.size(20.dp)
                     )
@@ -1204,7 +1218,7 @@ private fun VortixCollapsibleSidebar(
                         Box {
                             Icon(
                                 imageVector = dest.icon(),
-                                contentDescription = dest.label,
+                                contentDescription = dest.localizedLabel(),
                                 tint = contentTint,
                                 modifier = Modifier.size(19.dp)
                             )
@@ -1223,7 +1237,7 @@ private fun VortixCollapsibleSidebar(
                             Row {
                                 Spacer(Modifier.width(12.dp))
                                 Text(
-                                    text = dest.label,
+                                    text = dest.localizedLabel(),
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = if (isSelected || isItemFocused) FontWeight.SemiBold else FontWeight.Normal
                                     ),
@@ -1330,7 +1344,7 @@ private fun CompactBottomNav(
                 onClick = { onSelect(dest) },
                 icon = {
                     Box {
-                        Icon(dest.icon(), contentDescription = dest.label, modifier = Modifier.size(22.dp))
+                        Icon(dest.icon(), contentDescription = dest.localizedLabel(), modifier = Modifier.size(22.dp))
                         if (dest == VortixDestination.SETTINGS && hasUpdateAvailable) {
                             Box(
                                 modifier = Modifier
@@ -1342,7 +1356,7 @@ private fun CompactBottomNav(
                         }
                     }
                 },
-                label = { Text(dest.shortLabel(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = { Text(dest.localizedShortLabel(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Color.White,
                     selectedTextColor = Color.White,
@@ -1368,14 +1382,28 @@ private fun VortixDestination.icon(): ImageVector = when (this) {
     VortixDestination.SETTINGS -> Icons.Default.Settings
 }
 
-private fun VortixDestination.shortLabel(): String = when (this) {
-    VortixDestination.HOME -> "Home"
-    VortixDestination.SEARCH -> "Search"
-    VortixDestination.LIVE_EPG -> "Live"
-    VortixDestination.MULTIVIEW -> "Multi"
-    VortixDestination.MOVIES -> "Movies"
-    VortixDestination.SERIES -> "Series"
-    VortixDestination.DVR_CATCHUP -> "DVR"
-    VortixDestination.RADIO -> "Radio"
-    VortixDestination.SETTINGS -> "Settings"
+@Composable
+private fun VortixDestination.localizedLabel(): String = when (this) {
+    VortixDestination.HOME -> tr("mode_home")
+    VortixDestination.SEARCH -> tr("mode_search")
+    VortixDestination.LIVE_EPG -> tr("mode_live")
+    VortixDestination.MULTIVIEW -> tr("qa_multiview")
+    VortixDestination.MOVIES -> tr("mode_vod")
+    VortixDestination.SERIES -> tr("mode_series")
+    VortixDestination.DVR_CATCHUP -> tr("and_nav_dvr_short")
+    VortixDestination.RADIO -> tr("and_nav_radio")
+    VortixDestination.SETTINGS -> tr("mode_settings")
+}
+
+@Composable
+private fun VortixDestination.localizedShortLabel(): String = when (this) {
+    VortixDestination.HOME -> tr("mode_home")
+    VortixDestination.SEARCH -> tr("mode_search")
+    VortixDestination.LIVE_EPG -> tr("and_nav_live_short")
+    VortixDestination.MULTIVIEW -> tr("and_nav_multi_short")
+    VortixDestination.MOVIES -> tr("mode_vod")
+    VortixDestination.SERIES -> tr("mode_series")
+    VortixDestination.DVR_CATCHUP -> tr("and_nav_dvr_short")
+    VortixDestination.RADIO -> tr("and_nav_radio")
+    VortixDestination.SETTINGS -> tr("mode_settings")
 }

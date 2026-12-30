@@ -93,6 +93,7 @@ class BackupManager(
             put("webdavUrl", settings.webdavUrl)
             put("webdavUsername", settings.webdavUsername)
             put("webdavAutoSyncEnabled", settings.webdavAutoSyncEnabled)
+            put("appLanguage", settings.appLanguage)
         }
         root.put("settings", settingsObj)
 
@@ -249,7 +250,8 @@ class BackupManager(
                 webdavUsername = s.optString("webdavUsername", current.webdavUsername),
                 webdavPassword = current.webdavPassword,
                 webdavAutoSyncEnabled = s.optBoolean("webdavAutoSyncEnabled", current.webdavAutoSyncEnabled),
-                webdavLastSyncMs = current.webdavLastSyncMs
+                webdavLastSyncMs = current.webdavLastSyncMs,
+                appLanguage = s.optString("appLanguage", current.appLanguage)
             )
             preferencesRepository.saveAll(restored)
             settingsRestored = true

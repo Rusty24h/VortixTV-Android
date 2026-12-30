@@ -87,6 +87,8 @@ import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.StreamItemEntity
+import com.example.i18n.localizedLabel
+import com.example.i18n.tr
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixGlassPanel
@@ -147,8 +149,9 @@ fun CinemaCatalogScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (isWideScreen && categories.isNotEmpty()) {
+                val categoriesLabel = tr("categories")
                 VortixTvButton(
-                    label = if (showCategoriesPane) "Categories" else "Categories ▸",
+                    label = if (showCategoriesPane) categoriesLabel else "$categoriesLabel ▸",
                     leadingIcon = Icons.AutoMirrored.Filled.List,
                     compact = true,
                     onClick = { showCategoriesPane = !showCategoriesPane }
@@ -170,19 +173,19 @@ fun CinemaCatalogScreen(
                     VortixStatusBadge("${items.size}", colors.accentGlow)
                 }
                 if (categories.size > 1) {
-                    Text("${categories.size} groups", style = VortixMonoStyle, color = colors.textMuted)
+                    Text(tr("and_n_groups", "n" to categories.size), style = VortixMonoStyle, color = colors.textMuted)
                 }
             }
             if (searchExpanded || searchQuery.isNotBlank()) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Search $title") },
+                    placeholder = { Text("${tr("mode_search")} $title") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         VortixTvIconButton(
                             icon = Icons.Default.Close,
-                            contentDescription = "Clear search",
+                            contentDescription = tr("btn_clear"),
                             onClick = {
                                 onSearchChange("")
                                 searchExpanded = false
@@ -196,7 +199,7 @@ fun CinemaCatalogScreen(
                 )
             } else {
                 VortixTvButton(
-                    label = "Search",
+                    label = tr("mode_search"),
                     leadingIcon = Icons.Default.Search,
                     compact = true,
                     onClick = { searchExpanded = true }
@@ -214,7 +217,7 @@ fun CinemaCatalogScreen(
             if (providers.size > 1) {
                 item(key = "cinema_prov_all") {
                     VortixPillChip(
-                        label = "All Playlists",
+                        label = tr("and_all_playlists"),
                         selected = selectedProviderFilter == 0L,
                         compact = true,
                         onClick = { onSelectProviderFilter(0L) },
@@ -233,7 +236,7 @@ fun CinemaCatalogScreen(
             }
             items(CinemaSortMode.entries, key = { "sort_${it.name}" }) { mode ->
                 VortixPillChip(
-                    label = mode.label,
+                    label = mode.localizedLabel(),
                     selected = sortMode == mode,
                     compact = true,
                     leadingIcon = if (mode == CinemaSortMode.DEFAULT) Icons.AutoMirrored.Filled.Sort else null,
@@ -268,12 +271,12 @@ fun CinemaCatalogScreen(
                                     OutlinedTextField(
                                         value = categoryFilter,
                                         onValueChange = { categoryFilter = it },
-                                        placeholder = { Text("Filter groups…", maxLines = 1) },
+                                        placeholder = { Text(tr("and_filter_groups_ph"), maxLines = 1) },
                                         singleLine = true,
                                         trailingIcon = {
                                             VortixTvIconButton(
                                                 icon = Icons.Default.Close,
-                                                contentDescription = "Clear group filter",
+                                                contentDescription = tr("btn_clear"),
                                                 onClick = {
                                                     categoryFilter = ""
                                                     categoryFilterExpanded = false
@@ -286,13 +289,18 @@ fun CinemaCatalogScreen(
                                     )
                                 } else {
                                     VortixTvButton(
-                                        label = "Filter groups",
+                                        label = tr("and_filter_groups_ph"),
                                         leadingIcon = Icons.Default.Search,
                                         compact = true,
                                         onClick = { categoryFilterExpanded = true },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
+                            }
+                            val allSectionLabel = when (title) {
+                                tr("mode_vod") -> tr("vcat_all_movies")
+                                tr("mode_series") -> tr("vcat_all_series")
+                                else -> "${tr("scope_all")} $title"
                             }
                             LazyColumn(
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -301,7 +309,7 @@ fun CinemaCatalogScreen(
                             ) {
                                 item(key = "cat_all_cinema") {
                                     CinemaCategoryRow(
-                                        label = "All $title",
+                                        label = allSectionLabel,
                                         count = null,
                                         selected = selectedCategoryExtId.isEmpty(),
                                         isLocked = false,
@@ -333,7 +341,7 @@ fun CinemaCatalogScreen(
                         ) {
                             item {
                                 VortixPillChip(
-                                    label = "All",
+                                    label = tr("scope_all"),
                                     selected = selectedCategoryExtId.isEmpty(),
                                     compact = true,
                                     onClick = { onSelectCategory(null) }
@@ -361,7 +369,7 @@ fun CinemaCatalogScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 CircularProgressIndicator(color = colors.accentGlow)
-                                Text("Loading $activeCatName…", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                                Text(tr("and_loading_name", "name" to activeCatName), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                             }
                         }
                     } else if (items.isEmpty()) {
@@ -374,19 +382,19 @@ fun CinemaCatalogScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = if (selectedProviderFilter > 0L) "No $title in this playlist" else "No $title",
+                                    text = if (selectedProviderFilter > 0L) tr("and_no_items_in_playlist", "title" to title) else tr("and_no_items_section", "title" to title),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = colors.textMuted
                                 )
                                 if (selectedProviderFilter > 0L) {
                                     VortixTvButton(
-                                        label = "Show All Playlists",
+                                        label = tr("and_show_all_playlists"),
                                         primary = true,
                                         onClick = { onSelectProviderFilter(0L) }
                                     )
                                 } else if (categories.isEmpty()) {
                                     VortixTvButton(
-                                        label = "Add Source",
+                                        label = tr("and_add_source"),
                                         leadingIcon = Icons.Default.Add,
                                         primary = true,
                                         onClick = onAddSource
@@ -471,7 +479,7 @@ fun CinemaCatalogScreen(
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Default.Bookmark,
-                                                                contentDescription = "In My List",
+                                                                contentDescription = tr("and_in_my_list"),
                                                                 tint = colors.accentGlow,
                                                                 modifier = Modifier.size(14.dp)
                                                             )
@@ -486,7 +494,7 @@ fun CinemaCatalogScreen(
                                                         ) {
                                                             Icon(
                                                                 imageVector = Icons.Default.CheckCircle,
-                                                                contentDescription = "Watched",
+                                                                contentDescription = tr("pill_watched"),
                                                                 tint = DrmEmerald,
                                                                 modifier = Modifier.size(14.dp)
                                                             )
@@ -655,13 +663,13 @@ fun CinemaDetailsScreen(
                 ) {
                     VortixTvIconButton(
                         icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = tr("and_back"),
                         onClick = onBack,
                         modifier = Modifier.testTag("cinema_details_back")
                     )
                     VortixTvIconButton(
                         icon = if (isFav) Icons.Default.Star else Icons.Outlined.StarOutline,
-                        contentDescription = "Favorite",
+                        contentDescription = tr("help_favorite"),
                         tint = if (isFav) RatingGold else Color.White,
                         selected = isFav,
                         onClick = { onToggleFavorite(item) }
@@ -693,10 +701,10 @@ fun CinemaDetailsScreen(
                         val isSeriesWithoutEpisodes = item.contentType == ContentType.SERIES && episodes.isEmpty()
                         VortixTvButton(
                             label = when {
-                                isSeriesWithoutEpisodes -> if (isEnrichingMetadata) "Loading Episodes…" else "No Episodes"
-                                item.contentType == ContentType.SERIES -> "Play S${episodes.first().seasonNumber}E${episodes.first().episodeNumber}"
-                                item.resumePositionMs > 5000L -> "Resume"
-                                else -> "Play"
+                                isSeriesWithoutEpisodes -> if (isEnrichingMetadata) tr("and_loading_episodes") else tr("and_no_episodes")
+                                item.contentType == ContentType.SERIES -> "${tr("help_play")} S${episodes.first().seasonNumber}E${episodes.first().episodeNumber}"
+                                item.resumePositionMs > 5000L -> tr("resume_btn_continue")
+                                else -> tr("help_play")
                             },
                             leadingIcon = Icons.Default.PlayArrow,
                             primary = true,
@@ -715,13 +723,13 @@ fun CinemaDetailsScreen(
                             val movieDl = downloads.firstOrNull { it.streamId == item.id && it.episodeId == 0L }
                             VortixTvButton(
                                 label = when (movieDl?.status) {
-                                    DownloadStatus.COMPLETED -> "Play Offline"
+                                    DownloadStatus.COMPLETED -> tr("and_play_offline")
                                     DownloadStatus.DOWNLOADING -> {
                                         val pct = if (movieDl.totalBytes > 0L) ((movieDl.bytesDownloaded * 100L) / movieDl.totalBytes).toInt() else 0
-                                        "Downloading $pct%"
+                                        tr("and_downloading_pct", "pct" to pct)
                                     }
-                                    DownloadStatus.PAUSED -> "Resume Download"
-                                    else -> "Download"
+                                    DownloadStatus.PAUSED -> tr("and_resume_download")
+                                    else -> tr("and_download")
                                 },
                                 leadingIcon = if (movieDl?.status == DownloadStatus.COMPLETED) Icons.Default.DownloadDone else Icons.Default.Download,
                                 onClick = {
@@ -737,7 +745,7 @@ fun CinemaDetailsScreen(
 
                         if (item.trailerUrl.isNotBlank()) {
                             VortixTvButton(
-                                label = "Trailer",
+                                label = tr("qa_trailer"),
                                 leadingIcon = Icons.Default.Theaters,
                                 onClick = {
                                     runCatching {
@@ -749,21 +757,21 @@ fun CinemaDetailsScreen(
                         }
 
                         VortixTvButton(
-                            label = if (item.isInWatchlist) "In My List" else "My List",
+                            label = if (item.isInWatchlist) tr("and_in_my_list") else tr("and_my_list"),
                             leadingIcon = if (item.isInWatchlist) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                             onClick = { onToggleWatchlist(item) },
                             modifier = Modifier.testTag("cinema_watchlist_button")
                         )
 
                         VortixTvButton(
-                            label = if (item.isWatched) "Watched" else "Mark Watched",
+                            label = if (item.isWatched) tr("pill_watched") else tr("qa_mark_watched"),
                             leadingIcon = if (item.isWatched) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
                             onClick = { onToggleWatched(item) },
                             modifier = Modifier.testTag("cinema_watched_button")
                         )
 
                         VortixTvButton(
-                            label = if (isEnrichingMetadata) "Enriching…" else "Refresh Artwork",
+                            label = if (isEnrichingMetadata) tr("and_enriching") else tr("and_refresh_artwork"),
                             leadingIcon = Icons.Default.Refresh,
                             enabled = !isEnrichingMetadata,
                             onClick = { onRefreshArtwork(item) },
@@ -795,7 +803,7 @@ fun CinemaDetailsScreen(
             if (item.contentType == ContentType.SERIES) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Episodes", style = MaterialTheme.typography.titleLarge)
+                        Text(tr("osd_qa_episodes"), style = MaterialTheme.typography.titleLarge)
                         if (seasons.isNotEmpty()) {
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
@@ -803,7 +811,7 @@ fun CinemaDetailsScreen(
                             ) {
                                 items(seasons) { seasonNum ->
                                     VortixPillChip(
-                                        label = "Season $seasonNum",
+                                        label = "${tr("vod_type_season")} $seasonNum",
                                         selected = selectedSeason == seasonNum,
                                         onClick = { selectedSeason = seasonNum }
                                     )
@@ -824,7 +832,11 @@ fun CinemaDetailsScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Play episode", tint = Color.White)
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                contentDescription = "${tr("help_play")} ${tr("vod_type_episode", "n" to ep.episodeNumber)}",
+                                tint = Color.White
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("E${ep.episodeNumber} • ${ep.title}", style = MaterialTheme.typography.titleSmall, color = Color.White)
                                 if (ep.plot.isNotBlank()) {
@@ -832,11 +844,11 @@ fun CinemaDetailsScreen(
                                 }
                             }
                             if (ep.durationSec > 0) {
-                                Text("${ep.durationSec / 60}m", style = VortixMonoStyle, color = colors.textMuted)
+                                Text(tr("and_n_minutes", "n" to (ep.durationSec / 60)), style = VortixMonoStyle, color = colors.textMuted)
                             }
                             VortixTvIconButton(
                                 icon = if (ep.isCompleted) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
-                                contentDescription = if (ep.isCompleted) "Mark unwatched" else "Mark watched",
+                                contentDescription = if (ep.isCompleted) tr("qa_mark_unwatched") else tr("qa_mark_watched"),
                                 tint = if (ep.isCompleted) DrmEmerald else colors.textMuted,
                                 onClick = { onToggleEpisodeWatched(ep) },
                                 size = 36.dp,
@@ -845,7 +857,7 @@ fun CinemaDetailsScreen(
                             )
                             VortixTvIconButton(
                                 icon = if (epDl?.status == DownloadStatus.COMPLETED) Icons.Default.DownloadDone else Icons.Default.Download,
-                                contentDescription = if (epDl?.status == DownloadStatus.COMPLETED) "Play offline" else "Download episode",
+                                contentDescription = if (epDl?.status == DownloadStatus.COMPLETED) tr("and_play_offline") else tr("and_download"),
                                 tint = if (epDl?.status == DownloadStatus.COMPLETED) DrmEmerald else Color.White,
                                 onClick = {
                                     if (epDl != null && epDl.status == DownloadStatus.COMPLETED) {
@@ -865,7 +877,7 @@ fun CinemaDetailsScreen(
             if (moreLikeThis.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("More Like This", style = MaterialTheme.typography.titleLarge)
+                        Text(tr("vod_details_more_like_this"), style = MaterialTheme.typography.titleLarge)
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -942,7 +954,7 @@ fun CinemaDetailsScreen(
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.CheckCircle,
-                                                        contentDescription = "Watched",
+                                                        contentDescription = tr("pill_watched"),
                                                         tint = DrmEmerald,
                                                         modifier = Modifier.size(14.dp)
                                                     )

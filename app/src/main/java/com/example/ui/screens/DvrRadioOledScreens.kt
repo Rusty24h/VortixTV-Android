@@ -68,6 +68,8 @@ import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProgramReminderEntity
 import com.example.data.model.ScheduledDvrEntity
 import com.example.data.model.StreamItemEntity
+import com.example.i18n.localizedLabel
+import com.example.i18n.tr
 import com.example.player.ActiveRecordingState
 import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixGlassPanel
@@ -123,7 +125,7 @@ fun DvrAndCatchUpScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Text("DVR & Downloads", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), color = Color.White)
+            Text(tr("and_dvr_downloads"), style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), color = Color.White)
         }
 
         // Offline VOD & Episode Downloads
@@ -135,7 +137,7 @@ fun DvrAndCatchUpScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Download, contentDescription = null, tint = DrmEmerald, modifier = Modifier.size(20.dp))
-                    Text("Offline Downloads", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text(tr("and_offline_downloads"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                 }
                 if (offlineDownloads.isNotEmpty()) {
                     Text(String.format(Locale.US, "%.1f MB", totalOfflineMb), style = VortixMonoStyle, color = colors.textMuted)
@@ -144,7 +146,7 @@ fun DvrAndCatchUpScreen(
         }
         if (offlineDownloads.isEmpty()) {
             item {
-                Text("No offline downloads", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                Text(tr("and_no_offline_downloads"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
             }
         } else {
             items(offlineDownloads, key = { "dl_${it.id}" }) { dl ->
@@ -162,7 +164,7 @@ fun DvrAndCatchUpScreen(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (dl.status == DownloadStatus.COMPLETED) {
-                                        VortixStatusBadge("OFFLINE", DrmEmerald)
+                                        VortixStatusBadge(tr("and_offline_badge"), DrmEmerald)
                                     }
                                     Text(dl.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -170,7 +172,7 @@ fun DvrAndCatchUpScreen(
                                     text = String.format(
                                         Locale.US,
                                         "%s • %.1f MB%s",
-                                        dl.status.name,
+                                        dl.status.localizedLabel(),
                                         dl.bytesDownloaded / 1_048_576f,
                                         if (dl.totalBytes > 0L) String.format(Locale.US, " / %.1f MB", dl.totalBytes / 1_048_576f) else ""
                                     ),
@@ -183,7 +185,7 @@ fun DvrAndCatchUpScreen(
                                     DownloadStatus.DOWNLOADING -> {
                                         VortixTvIconButton(
                                             icon = Icons.Default.Pause,
-                                            contentDescription = "Pause download",
+                                            contentDescription = tr("and_dl_paused"),
                                             tint = Color.White,
                                             onClick = { onPauseDownload(dl.id) },
                                             size = 38.dp
@@ -192,7 +194,7 @@ fun DvrAndCatchUpScreen(
                                     DownloadStatus.PAUSED, DownloadStatus.FAILED -> {
                                         VortixTvIconButton(
                                             icon = Icons.Default.Download,
-                                            contentDescription = "Resume download",
+                                            contentDescription = tr("and_resume_download"),
                                             tint = colors.accentGlow,
                                             onClick = { onResumeDownload(dl.id) },
                                             size = 38.dp
@@ -201,7 +203,7 @@ fun DvrAndCatchUpScreen(
                                     DownloadStatus.COMPLETED -> {
                                         VortixTvIconButton(
                                             icon = Icons.Default.PlayArrow,
-                                            contentDescription = "Play offline",
+                                            contentDescription = tr("and_play_offline"),
                                             tint = DrmEmerald,
                                             onClick = { onPlayOfflineDownload(dl) },
                                             size = 38.dp
@@ -211,7 +213,7 @@ fun DvrAndCatchUpScreen(
                                 }
                                 VortixTvIconButton(
                                     icon = Icons.Default.Delete,
-                                    contentDescription = "Delete download",
+                                    contentDescription = tr("and_delete"),
                                     tint = colors.textMuted,
                                     onClick = { onDeleteOfflineDownload(dl) },
                                     size = 38.dp
@@ -230,7 +232,7 @@ fun DvrAndCatchUpScreen(
         }
 
         if (activeRecordings.isNotEmpty()) {
-            item { Text("Recording", style = MaterialTheme.typography.titleLarge, color = RecordingRose) }
+            item { Text(tr("and_recording"), style = MaterialTheme.typography.titleLarge, color = RecordingRose) }
             items(activeRecordings.values.toList(), key = { "act_${it.recordingId}" }) { rec ->
                 VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -244,13 +246,13 @@ fun DvrAndCatchUpScreen(
                                 Text(rec.channelTitle, style = MaterialTheme.typography.titleMedium)
                             }
                             Text(
-                                text = String.format(Locale.US, "%ds • %.2f MB", rec.elapsedSeconds, rec.bytesWritten / 1_048_576f),
+                                text = "${tr("and_n_seconds", "n" to rec.elapsedSeconds)} • ${String.format(Locale.US, "%.2f MB", rec.bytesWritten / 1_048_576f)}",
                                 style = VortixMonoStyle,
                                 color = colors.textMuted
                             )
                         }
                         VortixTvButton(
-                            label = "Stop",
+                            label = tr("and_stop"),
                             leadingIcon = Icons.Default.Stop,
                             primary = true,
                             compact = true,
@@ -266,7 +268,7 @@ fun DvrAndCatchUpScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Schedule, contentDescription = null, tint = CatchUpSky, modifier = Modifier.size(20.dp))
-                    Text("Scheduled DVR (${scheduledRecordings.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text(tr("and_scheduled_dvr_n", "n" to scheduledRecordings.size), style = MaterialTheme.typography.titleLarge, color = Color.White)
                 }
             }
             items(scheduledRecordings, key = { "sched_${it.id}" }) { sched ->
@@ -283,7 +285,7 @@ fun DvrAndCatchUpScreen(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 VortixStatusBadge(
-                                    text = sched.status.label.uppercase(),
+                                    text = sched.status.localizedLabel().uppercase(),
                                     tint = when (sched.status) {
                                         DvrStatus.RECORDING -> RecordingRose
                                         DvrStatus.COMPLETED -> DrmEmerald
@@ -300,7 +302,7 @@ fun DvrAndCatchUpScreen(
                         }
                         VortixTvIconButton(
                             icon = Icons.Default.Delete,
-                            contentDescription = "Cancel scheduled DVR",
+                            contentDescription = tr("btn_cancel"),
                             tint = colors.textMuted,
                             onClick = { onCancelScheduledDvr(sched) },
                             size = 38.dp
@@ -320,7 +322,7 @@ fun DvrAndCatchUpScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = RatingGold, modifier = Modifier.size(20.dp))
-                        Text("Upcoming Reminders (${reminders.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                        Text(tr("and_upcoming_reminders_n", "n" to reminders.size), style = MaterialTheme.typography.titleLarge, color = Color.White)
                     }
                     reminders.forEach { reminder ->
                         val timeRangeText = if (reminder.endTimeMs > reminder.startTimeMs) {
@@ -340,7 +342,7 @@ fun DvrAndCatchUpScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        VortixStatusBadge(text = "REMINDER", tint = RatingGold)
+                                        VortixStatusBadge(text = tr("and_reminder_badge"), tint = RatingGold)
                                         Text(
                                             text = reminder.programTitle,
                                             style = MaterialTheme.typography.titleMedium,
@@ -357,7 +359,7 @@ fun DvrAndCatchUpScreen(
                                 }
                                 VortixTvIconButton(
                                     icon = Icons.Default.Delete,
-                                    contentDescription = "Cancel reminder",
+                                    contentDescription = tr("btn_cancel"),
                                     tint = colors.textMuted,
                                     onClick = { onCancelReminder(reminder) },
                                     size = 38.dp
@@ -369,10 +371,10 @@ fun DvrAndCatchUpScreen(
             }
         }
 
-        item { Text("Recordings", style = MaterialTheme.typography.titleLarge) }
+        item { Text(tr("dvr_tab_clips"), style = MaterialTheme.typography.titleLarge) }
         if (recordings.isEmpty()) {
             item {
-                Text("No recordings", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                Text(tr("and_no_recordings"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
             }
         } else {
             items(recordings, key = { it.id }) { rec ->
@@ -400,7 +402,7 @@ fun DvrAndCatchUpScreen(
                             if (rec.status == DvrStatus.COMPLETED) {
                                 VortixTvIconButton(
                                     icon = Icons.Default.PlayArrow,
-                                    contentDescription = "Play",
+                                    contentDescription = tr("help_play"),
                                     tint = Color.White,
                                     onClick = { onPlayRecording(rec) },
                                     size = 38.dp
@@ -408,7 +410,7 @@ fun DvrAndCatchUpScreen(
                             }
                             VortixTvIconButton(
                                 icon = Icons.Default.Delete,
-                                contentDescription = "Delete",
+                                contentDescription = tr("and_delete"),
                                 tint = colors.textMuted,
                                 onClick = { onDeleteRecording(rec) },
                                 size = 38.dp
@@ -423,13 +425,13 @@ fun DvrAndCatchUpScreen(
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.History, contentDescription = null, tint = CatchUpSky, modifier = Modifier.size(20.dp))
-                Text("Catch-Up Archive", style = MaterialTheme.typography.titleLarge)
+                Text(tr("and_catchup_archive"), style = MaterialTheme.typography.titleLarge)
             }
         }
 
         if (catchUpPrograms.isEmpty()) {
             item {
-                Text("No archive items", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                Text(tr("and_no_archive_items"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
             }
         } else {
             items(catchUpPrograms.take(30), key = { "cu_${it.id}" }) { prog ->
@@ -451,7 +453,7 @@ fun DvrAndCatchUpScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                VortixStatusBadge("CATCH-UP", CatchUpSky)
+                                VortixStatusBadge(tr("and_catchup_badge"), CatchUpSky)
                                 Text(prog.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Text(
@@ -460,7 +462,7 @@ fun DvrAndCatchUpScreen(
                                 color = colors.textMuted
                             )
                         }
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = CatchUpSky)
+                        Icon(Icons.Default.PlayArrow, contentDescription = tr("help_play"), tint = CatchUpSky)
                     }
                 }
             }
@@ -489,7 +491,7 @@ fun RadioVisualizerScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        Text("Radio", style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
+        Text(tr("and_nav_radio"), style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
 
         VortixGlassPanel(
             shape = RoundedCornerShape(16.dp),
@@ -514,7 +516,7 @@ fun RadioVisualizerScreen(
         }
 
         if (stations.isEmpty()) {
-            Text("No radio stations", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+            Text(tr("and_no_radio_stations"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -555,7 +557,7 @@ fun RadioVisualizerScreen(
                                     }
                                 }
                             }
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = Color.White)
+                            Icon(Icons.Default.PlayArrow, contentDescription = tr("help_play"), tint = Color.White)
                         }
                     }
                 }

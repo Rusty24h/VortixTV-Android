@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
@@ -129,6 +130,12 @@ import com.example.data.remote.AppUpdateState
 import com.example.data.remote.LanRemoteSetupServer
 import com.example.data.remote.TraktDeviceCode
 import com.example.data.remote.UpdateStage
+import com.example.i18n.VortixI18n
+import com.example.i18n.VortixI18nState
+import com.example.i18n.localizedDescription
+import com.example.i18n.localizedLabel
+import com.example.i18n.localizedName
+import com.example.i18n.tr
 import com.example.player.DeviceDrmCapabilities
 import com.example.player.VideoAspectMode
 import com.example.player.VortixPlayerFactory
@@ -151,18 +158,19 @@ import java.util.Locale
 
 private val ErrorRedBright = Color(0xFFFF5252)
 
-private enum class SettingsSection(val label: String, val icon: ImageVector) {
-    SOURCES("Playlists & Profiles", Icons.Default.Person),
-    STARTUP("Startup & Sync", Icons.Default.PowerSettingsNew),
-    APPEARANCE("Appearance & UI", Icons.Default.Palette),
-    PLAYBACK("Playback & DRM", Icons.Default.Security),
-    EPG("TV Guide (EPG)", Icons.Default.LiveTv),
-    REMOTE("Remote & OSD", Icons.Default.Gamepad),
-    SUBTITLES("Subtitles", Icons.Default.ClosedCaption),
-    PARENTAL("Parental & Groups", Icons.Default.Lock),
-    BACKUP("Backup & Restore", Icons.Default.Storage),
-    UPDATES("Updates", Icons.Default.SystemUpdate),
-    ABOUT("About", Icons.Default.Info)
+private enum class SettingsSection(val labelKey: String, val icon: ImageVector) {
+    SOURCES("and_set_playlists_profiles", Icons.Default.Person),
+    STARTUP("and_set_startup_sync", Icons.Default.PowerSettingsNew),
+    APPEARANCE("and_set_appearance_ui", Icons.Default.Palette),
+    LANGUAGE("settings_cat_language", Icons.Default.Language),
+    PLAYBACK("and_set_playback_drm", Icons.Default.Security),
+    EPG("and_set_tv_guide_epg", Icons.Default.LiveTv),
+    REMOTE("and_set_remote_osd", Icons.Default.Gamepad),
+    SUBTITLES("settings_cat_subtitles", Icons.Default.ClosedCaption),
+    PARENTAL("and_set_parental_groups", Icons.Default.Lock),
+    BACKUP("and_set_backup_restore", Icons.Default.Storage),
+    UPDATES("and_set_updates", Icons.Default.SystemUpdate),
+    ABOUT("settings_cat_about", Icons.Default.Info)
 }
 
 private val TRACK_LANGUAGE_OPTIONS = listOf(
@@ -272,7 +280,9 @@ fun SettingsScreen(
     onSetWebDavAutoSync: (Boolean) -> Unit = {},
     onTestWebDavConnection: (String, String, String) -> Unit = { _, _, _ -> },
     onPushCloudSync: (String, String, String) -> Unit = { _, _, _ -> },
-    onPullCloudSync: (String, String, String) -> Unit = { _, _, _ -> }
+    onPullCloudSync: (String, String, String) -> Unit = { _, _, _ -> },
+    i18nState: VortixI18nState = VortixI18n.state.value,
+    onSetAppLanguage: (String) -> Unit = {}
 ) {
     val colors = LocalVortixColors.current
     var activeSection by remember { mutableStateOf(SettingsSection.SOURCES) }
@@ -304,11 +314,11 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Settings",
+                text = tr("settings_title"),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = Color.White
             )
-            VortixStatusBadge(activeSection.label.uppercase(), colors.accentGlow)
+            VortixStatusBadge(tr(activeSection.labelKey).uppercase(), colors.accentGlow)
         }
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -345,7 +355,7 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .defaultMinSize(minWidth = 48.dp, minHeight = 36.dp)
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 33.dp)
                                         .clip(RoundedCornerShape(9.dp))
                                         .background(rowBg)
                                         .border(
@@ -355,7 +365,7 @@ fun SettingsScreen(
                                         )
                                         .onFocusChanged { isFocused = it.isFocused }
                                         .clickable { activeSection = section }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
                                         .testTag("settings_section_${section.name}")
                                 ) {
                                     Icon(
@@ -365,7 +375,7 @@ fun SettingsScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
-                                        text = section.label,
+                                        text = tr(section.labelKey),
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Normal
                                         ),
@@ -485,6 +495,8 @@ fun SettingsScreen(
                         onTestWebDavConnection = onTestWebDavConnection,
                         onPushCloudSync = onPushCloudSync,
                         onPullCloudSync = onPullCloudSync,
+                        i18nState = i18nState,
+                        onSetAppLanguage = onSetAppLanguage,
                         onJumpToUpdates = {
                             activeSection = SettingsSection.UPDATES
                             onCheckForUpdates()
@@ -504,7 +516,7 @@ fun SettingsScreen(
                     ) {
                         items(SettingsSection.entries) { section ->
                             VortixPillChip(
-                                label = section.label,
+                                label = tr(section.labelKey),
                                 selected = activeSection == section,
                                 onClick = { activeSection = section },
                                 leadingIcon = section.icon,
@@ -610,6 +622,8 @@ fun SettingsScreen(
                         onTestWebDavConnection = onTestWebDavConnection,
                         onPushCloudSync = onPushCloudSync,
                         onPullCloudSync = onPullCloudSync,
+                        i18nState = i18nState,
+                        onSetAppLanguage = onSetAppLanguage,
                         onJumpToUpdates = {
                             activeSection = SettingsSection.UPDATES
                             onCheckForUpdates()
@@ -658,7 +672,7 @@ fun SettingsScreen(
 
     if (showPinSetup) {
         ParentalPinDialog(
-            title = "Set 4-Digit PIN",
+            title = tr("and_set_4_digit_pin"),
             subtitle = "",
             expectedPin = null,
             onDismiss = { showPinSetup = false },
@@ -797,6 +811,8 @@ private fun SettingsSectionContent(
     onTestWebDavConnection: (String, String, String) -> Unit,
     onPushCloudSync: (String, String, String) -> Unit,
     onPullCloudSync: (String, String, String) -> Unit,
+    i18nState: VortixI18nState,
+    onSetAppLanguage: (String) -> Unit,
     onJumpToUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -834,13 +850,13 @@ private fun SettingsSectionContent(
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(activeProfile.name, style = MaterialTheme.typography.titleLarge, color = Color.White)
-                                        if (activeProfile.isKidsMode) VortixStatusBadge("KIDS", CatchUpSky)
+                                        if (activeProfile.isKidsMode) VortixStatusBadge(tr("and_kids_badge"), CatchUpSky)
                                     }
-                                    Text("Active Profile", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                                    Text(tr("active_profile"), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                                 }
                             }
                             VortixTvButton(
-                                label = "Switch",
+                                label = tr("and_switch"),
                                 leadingIcon = Icons.Default.Person,
                                 compact = true,
                                 onClick = onOpenProfileSwitcher,
@@ -860,21 +876,21 @@ private fun SettingsSectionContent(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Connected Playlists (${providers.size})",
+                                    text = tr("and_connected_playlists_n", "n" to providers.size),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = Color.White,
                                     modifier = Modifier.padding(end = 8.dp)
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     VortixTvButton(
-                                        label = "Phone QR",
+                                        label = tr("and_phone_qr_short"),
                                         leadingIcon = Icons.Default.QrCode2,
                                         compact = true,
                                         onClick = onOpenQrSetup,
                                         modifier = Modifier.testTag("settings_qr_setup")
                                     )
                                     VortixTvButton(
-                                        label = "Add Source",
+                                        label = tr("and_add_source"),
                                         leadingIcon = Icons.Default.Add,
                                         primary = true,
                                         compact = true,
@@ -884,7 +900,7 @@ private fun SettingsSectionContent(
                                 }
                             }
                             if (providers.isEmpty()) {
-                                Text("No playlists connected.", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                                Text(tr("and_no_playlists_connected"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                             } else {
                                 providers.forEach { provider ->
                                     val isAccountActive = provider.accountStatus.equals("Active", ignoreCase = true)
@@ -973,7 +989,7 @@ private fun SettingsSectionContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("Trakt.tv Sync", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                    Text(tr("and_trakt_sync"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                                     if (isTraktConnected) {
                                         VortixStatusBadge(
                                             text = "CONNECTED • @${settings.traktUsername.ifBlank { "Trakt" }}",
@@ -984,7 +1000,7 @@ private fun SettingsSectionContent(
                                 if (isTraktConnected) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         VortixTvButton(
-                                            label = if (isTraktSyncing) "Syncing…" else "Sync Now",
+                                            label = if (isTraktSyncing) tr("and_syncing") else tr("and_sync_now"),
                                             leadingIcon = Icons.Default.Sync,
                                             primary = true,
                                             compact = true,
@@ -993,7 +1009,7 @@ private fun SettingsSectionContent(
                                             modifier = Modifier.testTag("settings_trakt_sync_button")
                                         )
                                         VortixTvButton(
-                                            label = "Disconnect",
+                                            label = tr("and_disconnect"),
                                             compact = true,
                                             onClick = onDisconnectTrakt,
                                             modifier = Modifier.testTag("settings_trakt_disconnect_button")
@@ -1004,8 +1020,8 @@ private fun SettingsSectionContent(
 
                             if (isTraktConnected) {
                                 SettingsToggleRow(
-                                    label = "Auto-Scrobble Movies & Series",
-                                    subtitle = "Syncs watched history, My List & live progress with Trakt.tv",
+                                    label = tr("and_trakt_scrobble"),
+                                    subtitle = tr("and_trakt_scrobble_desc"),
                                     checked = settings.traktAutoScrobble,
                                     onCheckedChange = onSetTraktAutoScrobble,
                                     testTag = "settings_trakt_scrobble_switch"
@@ -1025,7 +1041,7 @@ private fun SettingsSectionContent(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text(
-                                            text = "Activate on ${traktDeviceCode.verificationUrl}",
+                                            text = tr("and_activate_on", "url" to traktDeviceCode.verificationUrl),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = Color.White
                                         )
@@ -1039,7 +1055,7 @@ private fun SettingsSectionContent(
                                             modifier = Modifier.testTag("settings_trakt_user_code")
                                         )
                                         VortixTvButton(
-                                            label = "Cancel",
+                                            label = tr("btn_cancel"),
                                             compact = true,
                                             onClick = onCancelTraktLogin,
                                             modifier = Modifier.testTag("settings_trakt_cancel_button")
@@ -1048,7 +1064,7 @@ private fun SettingsSectionContent(
                                 }
                             } else {
                                 Text(
-                                    text = "Sync watched checkmarks, My List & auto-scrobble via Trakt Device OAuth.",
+                                    text = tr("and_trakt_desc"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textMuted
                                 )
@@ -1059,20 +1075,20 @@ private fun SettingsSectionContent(
                                     OutlinedTextField(
                                         value = clientIdDraft,
                                         onValueChange = { clientIdDraft = it },
-                                        label = { Text("Trakt Client ID") },
+                                        label = { Text(tr("trakt_client_id_label")) },
                                         singleLine = true,
                                         modifier = Modifier.weight(1f).testTag("settings_trakt_client_id_input")
                                     )
                                     OutlinedTextField(
                                         value = clientSecretDraft,
                                         onValueChange = { clientSecretDraft = it },
-                                        label = { Text("Trakt Client Secret") },
+                                        label = { Text(tr("and_trakt_client_secret")) },
                                         singleLine = true,
                                         modifier = Modifier.weight(1f).testTag("settings_trakt_client_secret_input")
                                     )
                                 }
                                 VortixTvButton(
-                                    label = "Connect Trakt.tv",
+                                    label = tr("and_connect_trakt"),
                                     leadingIcon = Icons.Default.Sync,
                                     primary = true,
                                     compact = true,
@@ -1098,7 +1114,7 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Launch Screen on Startup", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_launch_screen_startup"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                             var isTriggerFocused by remember { mutableStateOf(false) }
                             val triggerShape = RoundedCornerShape(12.dp)
                             Row(
@@ -1132,17 +1148,17 @@ private fun SettingsSectionContent(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "Open on Launch",
+                                        text = tr("and_open_on_launch"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (isTriggerFocused) Color.Black.copy(alpha = 0.72f) else colors.textMuted
                                     )
                                     Text(
-                                        text = settings.startupBehavior.label,
+                                        text = settings.startupBehavior.localizedLabel(),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                         color = if (isTriggerFocused) Color.Black else Color.White
                                     )
                                     Text(
-                                        text = settings.startupBehavior.description,
+                                        text = settings.startupBehavior.localizedDescription(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = if (isTriggerFocused) Color.Black.copy(alpha = 0.70f) else colors.textMuted,
                                         maxLines = 1,
@@ -1150,12 +1166,12 @@ private fun SettingsSectionContent(
                                     )
                                 }
                                 VortixStatusBadge(
-                                    text = "CHANGE",
+                                    text = tr("and_change").uppercase(),
                                     tint = if (isTriggerFocused) Color.Black else colors.accentGlow
                                 )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "Choose startup screen",
+                                    contentDescription = tr("and_startup_destination"),
                                     tint = if (isTriggerFocused) Color.Black else Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -1167,28 +1183,28 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("TV Power-On & Background Sync", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_tv_power_bg_sync"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                             SettingsToggleRow(
-                                label = "Auto-Start VortixTV on TV Boot",
+                                label = tr("and_auto_start_boot"),
                                 checked = settings.autoStartOnBoot,
                                 onCheckedChange = onSetAutoStartOnBoot,
                                 testTag = "settings_autostart_boot_switch"
                             )
                             SettingsToggleRow(
-                                label = "Refresh EPG on App Launch",
+                                label = tr("and_refresh_epg_launch"),
                                 checked = settings.syncPlaylistsOnStartup,
                                 onCheckedChange = onSetSyncPlaylistsOnStartup,
                                 testTag = "settings_sync_startup_switch"
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                            Text("Background EPG Sync Schedule", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("and_bg_epg_schedule"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(0, 6, 12, 24).forEach { hrs ->
                                     VortixPillChip(
-                                        label = if (hrs == 0) "Manual" else "Every ${hrs}h",
+                                        label = if (hrs == 0) tr("and_manual") else tr("and_every_n_hours", "n" to hrs),
                                         selected = settings.epgUpdateHours == hrs,
                                         compact = true,
                                         onClick = { onSetEpgUpdateHours(hrs) },
@@ -1197,7 +1213,7 @@ private fun SettingsSectionContent(
                                 }
                             }
                             VortixTvButton(
-                                label = "Run Background EPG Sync Now",
+                                label = tr("and_run_bg_epg_now"),
                                 leadingIcon = Icons.Default.Refresh,
                                 compact = true,
                                 onClick = onRefreshAllEpg,
@@ -1212,14 +1228,14 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Theme & Surface", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_theme_and_surface"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 SurfaceStyle.entries.forEach { style ->
                                     VortixPillChip(
-                                        label = style.displayName,
+                                        label = style.localizedName(),
                                         selected = settings.surfaceStyle == style,
                                         onClick = { onSetSurfaceStyle(style) },
                                         modifier = Modifier.testTag("surface_${style.name}")
@@ -1246,7 +1262,7 @@ private fun SettingsSectionContent(
                                                     .background(Color(theme.primaryHex))
                                                     .border(2.dp, Color(theme.glowHex), CircleShape)
                                             )
-                                            Text(theme.displayName, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                            Text(theme.localizedName(), style = MaterialTheme.typography.labelLarge, color = Color.White)
                                         }
                                     }
                                 }
@@ -1258,28 +1274,28 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("TV Guide & Display", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_tv_guide_display"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                             SettingsToggleRow(
-                                label = "Show Channel Numbers (#)",
+                                label = tr("and_show_channel_numbers"),
                                 checked = settings.showChannelNumbers,
                                 onCheckedChange = onSetShowChannelNumbers,
                                 testTag = "settings_show_chno_switch"
                             )
                             SettingsToggleRow(
-                                label = "Show Live Video Preview in TV Guide",
+                                label = tr("and_show_live_preview_guide"),
                                 checked = settings.showEpgPreview,
                                 onCheckedChange = onSetShowEpgPreview,
                                 testTag = "settings_show_preview_switch"
                             )
                             SettingsToggleRow(
-                                label = "Hide Separator Banners (#####)",
-                                subtitle = "Filters dummy headers like ##### SPORTS #####",
+                                label = tr("and_hide_separator_banners"),
+                                subtitle = tr("and_hide_separator_desc"),
                                 checked = settings.hideSeparatorChannels,
                                 onCheckedChange = onSetHideSeparatorChannels,
                                 testTag = "settings_hide_separators_switch"
                             )
                             SettingsToggleRow(
-                                label = "Use 24-Hour Clock",
+                                label = tr("and_use_24h_clock"),
                                 checked = settings.use24HourClock,
                                 onCheckedChange = onSetUse24HourClock,
                                 testTag = "settings_24h_clock_switch"
@@ -1296,9 +1312,9 @@ private fun SettingsSectionContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("OLED Burn-In Protection Clock", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                Text(tr("and_oled_burnin_clock"), style = MaterialTheme.typography.titleMedium, color = Color.White)
                                 VortixTvButton(
-                                    label = "Preview",
+                                    label = tr("and_preview"),
                                     leadingIcon = Icons.Default.Tv,
                                     compact = true,
                                     onClick = onLaunchOledScreensaver
@@ -1310,7 +1326,7 @@ private fun SettingsSectionContent(
                             ) {
                                 listOf(0, 2, 5, 10, 15).forEach { mins ->
                                     VortixPillChip(
-                                        label = if (mins == 0) "Off" else "${mins}m",
+                                        label = if (mins == 0) tr("and_off") else tr("and_n_minutes", "n" to mins),
                                         selected = settings.oledIdleMinutes == mins,
                                         compact = true,
                                         onClick = { onSetOledIdleMinutes(mins) },
@@ -1326,10 +1342,10 @@ private fun SettingsSectionContent(
                     var tmdbKeyDraft by remember(settings.tmdbApiKey) { mutableStateOf(settings.tmdbApiKey) }
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Cinema Artwork & Android TV Launcher", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_cinema_artwork_tv"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                             SettingsToggleRow(
-                                label = "Auto-Enrich VOD & Series Artwork",
-                                subtitle = "Uses TMDB key if set, otherwise free Cinemeta",
+                                label = tr("and_auto_enrich_artwork"),
+                                subtitle = tr("and_auto_enrich_desc"),
                                 checked = settings.tmdbEnrichmentEnabled,
                                 onCheckedChange = onSetTmdbEnrichmentEnabled,
                                 testTag = "settings_tmdb_toggle"
@@ -1342,13 +1358,13 @@ private fun SettingsSectionContent(
                                 OutlinedTextField(
                                     value = tmdbKeyDraft,
                                     onValueChange = { tmdbKeyDraft = it },
-                                    label = { Text("TMDB API Key / Read Token (Optional)") },
-                                    placeholder = { Text("Blank = free Cinemeta") },
+                                    label = { Text(tr("and_tmdb_key_ph")) },
+                                    placeholder = { Text(tr("and_auto_enrich_desc")) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f).testTag("settings_tmdb_key_input")
                                 )
                                 VortixTvButton(
-                                    label = "Save Key",
+                                    label = tr("and_save_key"),
                                     compact = true,
                                     primary = true,
                                     onClick = { onSetTmdbApiKey(tmdbKeyDraft) },
@@ -1362,20 +1378,241 @@ private fun SettingsSectionContent(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                    Text("Android TV Home Channels", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                                    Text(tr("and_tv_home_channels"), style = MaterialTheme.typography.titleSmall, color = Color.White)
                                     Text(
-                                        "Publishes Favorites & Watch Next to TV launcher",
+                                        tr("and_tv_home_desc"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textMuted
                                     )
                                 }
                                 VortixTvButton(
-                                    label = "Sync TV Home",
+                                    label = tr("and_sync_tv_home"),
                                     leadingIcon = Icons.Default.Sync,
                                     compact = true,
                                     onClick = onSyncTvHomeChannels,
                                     modifier = Modifier.testTag("settings_sync_tv_channels_button")
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.LANGUAGE -> {
+                item {
+                    var langSearch by remember { mutableStateOf("") }
+                    val filteredLanguages = remember(langSearch) {
+                        val q = langSearch.trim().lowercase(Locale.US)
+                        if (q.isEmpty()) {
+                            VortixI18n.SUPPORTED_LANGUAGES
+                        } else {
+                            VortixI18n.SUPPORTED_LANGUAGES.filter {
+                                it.nativeName.lowercase(Locale.US).contains(q) ||
+                                    it.englishName.lowercase(Locale.US).contains(q) ||
+                                    it.code.lowercase(Locale.US).contains(q)
+                            }
+                        }
+                    }
+
+                    VortixGlassPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_language_panel")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = tr("lang_section_title"),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = Color.White
+                                        )
+                                        VortixStatusBadge(
+                                            text = tr("and_lang_count", "n" to VortixI18n.SUPPORTED_LANGUAGES.size),
+                                            tint = colors.accentGlow
+                                        )
+                                        if (i18nState.isRtl) {
+                                            VortixStatusBadge(tr("and_lang_rtl_badge"), CatchUpSky)
+                                        }
+                                    }
+                                    Text(
+                                        text = tr("lang_section_desc"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textMuted
+                                    )
+                                }
+                            }
+
+                            // Active language summary + System Default quick selector
+                            val systemMeta = remember { VortixI18n.getLanguageMeta(VortixI18n.resolveSystemLanguage()) }
+                            val isSystemSelected = i18nState.isSystemDefault
+                            var isSystemFocused by remember { mutableStateOf(false) }
+                            val sysShape = RoundedCornerShape(10.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(sysShape)
+                                    .background(
+                                        when {
+                                            isSystemFocused -> Color.White
+                                            isSystemSelected -> colors.accent.copy(alpha = 0.24f)
+                                            else -> colors.canvasBackground.copy(alpha = 0.60f)
+                                        }
+                                    )
+                                    .border(
+                                        width = if (isSystemFocused) 2.dp else 1.dp,
+                                        color = when {
+                                            isSystemFocused -> Color.White
+                                            isSystemSelected -> colors.accentGlow
+                                            else -> colors.glassBorder
+                                        },
+                                        shape = sysShape
+                                    )
+                                    .onFocusChanged { isSystemFocused = it.isFocused }
+                                    .clickable { onSetAppLanguage(VortixI18n.SYSTEM_LANGUAGE_CODE) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("settings_lang_system")
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = tr("and_lang_system"),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isSystemFocused) Color.Black else Color.White
+                                    )
+                                    Text(
+                                        text = tr("and_lang_system_desc", "lang" to systemMeta.nativeName),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isSystemFocused) Color.Black.copy(alpha = 0.72f) else colors.textMuted
+                                    )
+                                }
+                                if (isSystemSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = tr("and_selected"),
+                                        tint = if (isSystemFocused) Color.Black else DrmEmerald,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = langSearch,
+                                onValueChange = { langSearch = it },
+                                placeholder = { Text(tr("and_lang_search_ph")) },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_lang_search_input")
+                            )
+
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                val cols = if (maxWidth >= 600.dp) 3 else 2
+                                val rows = remember(filteredLanguages, cols) {
+                                    filteredLanguages.chunked(cols)
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rows.forEach { rowLangs ->
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            rowLangs.forEach { lang ->
+                                                val isSelected = !i18nState.isSystemDefault && i18nState.effectiveCode == lang.code
+                                                var isFocused by remember { mutableStateOf(false) }
+                                                val cardShape = RoundedCornerShape(10.dp)
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(cardShape)
+                                                        .background(
+                                                            when {
+                                                                isFocused -> Color.White
+                                                                isSelected -> colors.accent.copy(alpha = 0.26f)
+                                                                else -> colors.canvasBackground.copy(alpha = 0.58f)
+                                                            }
+                                                        )
+                                                        .border(
+                                                            width = if (isFocused) 2.dp else 1.dp,
+                                                            color = when {
+                                                                isFocused -> Color.White
+                                                                isSelected -> colors.accentGlow
+                                                                else -> colors.glassBorder
+                                                            },
+                                                            shape = cardShape
+                                                        )
+                                                        .onFocusChanged { isFocused = it.isFocused }
+                                                        .clickable { onSetAppLanguage(lang.code) }
+                                                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                                                        .testTag("settings_lang_${lang.code}")
+                                                ) {
+                                                    Column(
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                        modifier = Modifier.weight(1f).padding(end = 6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = lang.nativeName,
+                                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                                fontWeight = if (isSelected || isFocused) FontWeight.Bold else FontWeight.Medium
+                                                            ),
+                                                            color = if (isFocused) Color.Black else Color.White,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = "${lang.englishName} • ${lang.code}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = if (isFocused) Color.Black.copy(alpha = 0.72f) else colors.textMuted,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.weight(1f, fill = false)
+                                                            )
+                                                            if (lang.rtl) {
+                                                                VortixStatusBadge(
+                                                                    text = tr("and_lang_rtl_badge"),
+                                                                    tint = if (isFocused) Color.Black else CatchUpSky
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    if (isSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = tr("and_selected"),
+                                                            tint = if (isFocused) Color.Black else DrmEmerald,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            repeat(cols - rowLangs.size) {
+                                                Box(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1391,9 +1628,9 @@ private fun SettingsSectionContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Video Decoder & DRM", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                Text(tr("and_video_decoder_drm"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                                 VortixTvButton(
-                                    label = if (drmCapabilities.isProbed) "Re-Check DRM" else "Check DRM",
+                                    label = if (drmCapabilities.isProbed) tr("and_recheck_drm") else tr("and_check_drm"),
                                     compact = true,
                                     onClick = onProbeHardwareDrm,
                                     modifier = Modifier.testTag("probe_drm_button")
@@ -1421,38 +1658,38 @@ private fun SettingsSectionContent(
                             )
 
                             SettingsToggleRow(
-                                label = "Hardware Video Decoding",
+                                label = tr("and_hw_video_decoding"),
                                 checked = settings.preferHardwareDecoding,
                                 onCheckedChange = onSetPreferHardwareDecoding,
                                 testTag = "settings_hw_decode_switch"
                             )
                             SettingsToggleRow(
-                                label = "Auto Frame-Rate Matching (AFR)",
-                                subtitle = "Matches TV refresh rate (24p / 50p / 60p)",
+                                label = tr("and_afr_title"),
+                                subtitle = tr("and_afr_desc"),
                                 checked = settings.autoFrameRateEnabled,
                                 onCheckedChange = onSetAutoFrameRate,
                                 testTag = "settings_afr_switch"
                             )
                             SettingsToggleRow(
-                                label = "Auto-Reconnect on Stream Drop",
+                                label = tr("and_auto_reconnect_drop"),
                                 checked = settings.autoReconnectStream,
                                 onCheckedChange = onSetAutoReconnect,
                                 testTag = "settings_autoreconnect_switch"
                             )
                             SettingsToggleRow(
-                                label = "Auto-Play Next Episode / Movie",
+                                label = tr("and_autoplay_next_vod"),
                                 checked = settings.autoPlayNextEpisode,
                                 onCheckedChange = onSetAutoPlayNext,
                                 testTag = "settings_autoplay_next_switch"
                             )
                             SettingsToggleRow(
-                                label = "Auto-Rotate Player to Landscape (Phone)",
+                                label = tr("and_auto_rotate_phone"),
                                 checked = settings.autoRotatePlayerLandscape,
                                 onCheckedChange = onSetAutoRotatePlayerLandscape,
                                 testTag = "settings_auto_rotate_switch"
                             )
                             VortixTvStepperRow(
-                                label = "Audio Sync Offset",
+                                label = tr("and_audio_sync"),
                                 valueText = if (settings.audioSyncOffsetMs == 0L) "0 ms" else String.format(Locale.US, "%+d ms", settings.audioSyncOffsetMs),
                                 onDecrement = { onSetAudioSyncOffsetMs((settings.audioSyncOffsetMs - 25L).coerceAtLeast(-500L)) },
                                 onIncrement = { onSetAudioSyncOffsetMs((settings.audioSyncOffsetMs + 25L).coerceAtMost(500L)) },
@@ -1468,9 +1705,9 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Stream Output, Buffer & User-Agent", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_stream_output_buffer"), style = MaterialTheme.typography.titleLarge, color = Color.White)
 
-                            Text("Xtream Live Stream Output Format", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("and_xtream_live_format"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1486,14 +1723,14 @@ private fun SettingsSectionContent(
                                 }
                             }
 
-                            Text("Buffer Size", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("and_buffer_size"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(BufferProfile.entries) { profile ->
                                     VortixPillChip(
-                                        label = profile.displayName,
+                                        label = profile.localizedName(),
                                         selected = settings.bufferProfile == profile,
                                         compact = true,
                                         onClick = { onSetBufferProfile(profile) }
@@ -1501,14 +1738,14 @@ private fun SettingsSectionContent(
                                 }
                             }
 
-                            Text("Live TV Timeshift Buffer (Pause & Rewind)", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("and_timeshift_buffer_title"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(0, 5, 15, 30).forEach { mins ->
                                     VortixPillChip(
-                                        label = if (mins == 0) "Off" else "${mins}m",
+                                        label = if (mins == 0) tr("and_off") else tr("and_n_minutes", "n" to mins),
                                         selected = settings.timeshiftBufferMinutes == mins,
                                         compact = true,
                                         onClick = { onSetTimeshiftBufferMinutes(mins) },
@@ -1517,7 +1754,7 @@ private fun SettingsSectionContent(
                                 }
                             }
 
-                            Text("Default Video Aspect Ratio", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("default_aspect_label"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1532,7 +1769,7 @@ private fun SettingsSectionContent(
                                 }
                             }
 
-                            Text("HTTP User-Agent Preset", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("and_http_ua_preset"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1548,14 +1785,14 @@ private fun SettingsSectionContent(
                                 }
                             }
 
-                            Text("Preferred Audio Language", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("pref_audio_lang"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(TRACK_LANGUAGE_OPTIONS) { (code, label) ->
                                     VortixPillChip(
-                                        label = if (code.isEmpty()) "Auto (Stream Default)" else label,
+                                        label = if (code.isEmpty()) tr("and_auto_stream_default") else label,
                                         selected = settings.preferredAudioLanguage.equals(code, ignoreCase = true),
                                         compact = true,
                                         onClick = { onSetPreferredAudioLanguage(code) },
@@ -1565,7 +1802,7 @@ private fun SettingsSectionContent(
                             }
 
                             VortixTvStepperRow(
-                                label = "Skip Intro Jump",
+                                label = tr("and_skip_intro_jump"),
                                 valueText = "${settings.skipIntroSeconds} s",
                                 onDecrement = { onSetSkipIntroSeconds((settings.skipIntroSeconds - 5).coerceAtLeast(15)) },
                                 onIncrement = { onSetSkipIntroSeconds((settings.skipIntroSeconds + 5).coerceAtMost(180)) },
@@ -1583,14 +1820,14 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text("TV Guide (EPG) Synchronization", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_epg_sync_title"), style = MaterialTheme.typography.titleLarge, color = Color.White)
 
                             val offsetHrs = settings.epgOffsetMinutes / 60f
-                            val offsetText = if (settings.epgOffsetMinutes == 0) "0.0 hrs (Provider Time)"
+                            val offsetText = if (settings.epgOffsetMinutes == 0) tr("and_epg_provider_time")
                             else String.format(Locale.US, "%+.1f hrs", offsetHrs)
 
                             VortixTvStepperRow(
-                                label = "EPG Time Shift Offset",
+                                label = tr("and_epg_offset"),
                                 valueText = offsetText,
                                 onDecrement = { onSetEpgOffsetMinutes((settings.epgOffsetMinutes - 30).coerceAtLeast(-720)) },
                                 onIncrement = { onSetEpgOffsetMinutes((settings.epgOffsetMinutes + 30).coerceAtMost(720)) },
@@ -1600,14 +1837,14 @@ private fun SettingsSectionContent(
                                 sliderTestTag = "settings_epg_offset_slider"
                             )
 
-                            Text("Auto-Update Interval", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("and_auto_update_interval"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(0, 6, 12, 24).forEach { hrs ->
                                     VortixPillChip(
-                                        label = if (hrs == 0) "Manual" else "Every ${hrs}h",
+                                        label = if (hrs == 0) tr("and_manual") else tr("and_every_n_hours", "n" to hrs),
                                         selected = settings.epgUpdateHours == hrs,
                                         compact = true,
                                         onClick = { onSetEpgUpdateHours(hrs) }
@@ -1619,7 +1856,7 @@ private fun SettingsSectionContent(
 
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 VortixTvButton(
-                                    label = "Update EPG Now",
+                                    label = tr("and_update_epg_now"),
                                     leadingIcon = Icons.Default.Refresh,
                                     primary = true,
                                     compact = true,
@@ -1627,7 +1864,7 @@ private fun SettingsSectionContent(
                                     modifier = Modifier.testTag("settings_refresh_epg_button")
                                 )
                                 VortixTvButton(
-                                    label = "Clear EPG Cache",
+                                    label = tr("and_clear_epg_cache"),
                                     leadingIcon = Icons.Default.DeleteSweep,
                                     compact = true,
                                     onClick = onClearEpgCache,
@@ -1655,12 +1892,12 @@ private fun SettingsSectionContent(
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = "External EPG Sources (${orderedSources.size})",
+                                        text = tr("and_ext_epg_sources_n", "n" to orderedSources.size),
                                         style = MaterialTheme.typography.titleLarge,
                                         color = Color.White
                                     )
                                     Text(
-                                        text = "Add standalone XMLTV / .xml.gz URLs merged in priority order.",
+                                        text = tr("and_ext_epg_desc"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textMuted
                                     )
@@ -1673,8 +1910,8 @@ private fun SettingsSectionContent(
                                     OutlinedTextField(
                                         value = epgNameDraft,
                                         onValueChange = { epgNameDraft = it },
-                                        label = { Text("Source Name") },
-                                        placeholder = { Text("e.g., Sports XMLTV") },
+                                        label = { Text(tr("and_source_name_lbl")) },
+                                        placeholder = { Text("XMLTV") },
                                         singleLine = true,
                                         modifier = Modifier
                                             .weight(0.9f)
@@ -1683,7 +1920,7 @@ private fun SettingsSectionContent(
                                     OutlinedTextField(
                                         value = epgUrlDraft,
                                         onValueChange = { epgUrlDraft = it },
-                                        label = { Text("XMLTV URL") },
+                                        label = { Text(tr("and_xmltv_url_lbl")) },
                                         placeholder = { Text("https://.../epg.xml.gz") },
                                         singleLine = true,
                                         modifier = Modifier
@@ -1693,7 +1930,7 @@ private fun SettingsSectionContent(
                                 }
 
                                 VortixTvButton(
-                                    label = "Add EPG Source",
+                                    label = tr("and_add_epg_source"),
                                     leadingIcon = Icons.Default.Add,
                                     primary = true,
                                     compact = true,
@@ -1712,7 +1949,7 @@ private fun SettingsSectionContent(
 
                                 if (orderedSources.isEmpty()) {
                                     Text(
-                                        text = "No external EPG sources added yet.",
+                                        text = tr("and_no_ext_epg"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.textMuted
                                     )
@@ -1741,10 +1978,10 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Remote & Player OSD", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_remote_player_osd"), style = MaterialTheme.typography.titleLarge, color = Color.White)
 
                             VortixTvStepperRow(
-                                label = "Channel Zap Delay",
+                                label = tr("and_channel_zap_delay"),
                                 valueText = "${settings.zapDebounceMs} ms",
                                 onDecrement = { onSetZapDebounce((settings.zapDebounceMs - 50).coerceAtLeast(150)) },
                                 onIncrement = { onSetZapDebounce((settings.zapDebounceMs + 50).coerceAtMost(800)) },
@@ -1753,14 +1990,14 @@ private fun SettingsSectionContent(
                                 onSliderChange = { onSetZapDebounce((it / 50f).toInt() * 50) }
                             )
 
-                            Text("OSD Info Panel Auto-Hide Timeout", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            Text(tr("and_osd_autohide"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 listOf(3, 5, 8, 12).forEach { sec ->
                                     VortixPillChip(
-                                        label = "${sec}s",
+                                        label = tr("and_n_seconds", "n" to sec),
                                         selected = settings.osdTimeoutSeconds == sec,
                                         compact = true,
                                         onClick = { onSetOsdTimeoutSeconds(sec) }
@@ -1769,20 +2006,20 @@ private fun SettingsSectionContent(
                             }
 
                             SettingsToggleRow(
-                                label = "Show Clock in Fullscreen Player",
+                                label = tr("and_show_clock_player"),
                                 checked = settings.showPlayerClock,
                                 onCheckedChange = onSetShowPlayerClock,
                                 testTag = "settings_player_clock_switch"
                             )
                             SettingsToggleRow(
-                                label = "Confirm Back Twice to Exit App",
+                                label = tr("and_confirm_back_exit"),
                                 checked = settings.confirmBackToExit,
                                 onCheckedChange = onSetConfirmBackToExit,
                                 testTag = "settings_confirm_exit_switch"
                             )
                             SettingsToggleRow(
-                                label = "Minimize to Mini-Player on Back",
-                                subtitle = "Keeps video playing in a floating corner preview when pressing Back",
+                                label = tr("and_minimize_back"),
+                                subtitle = tr("and_minimize_back_desc"),
                                 checked = settings.minimizeToMiniPlayerOnBack,
                                 onCheckedChange = onSetMinimizeToMiniPlayerOnBack,
                                 testTag = "settings_miniplayer_back_switch"
@@ -1807,13 +2044,13 @@ private fun SettingsSectionContent(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Remote Button Remapping",
+                                    text = tr("and_remote_remapping"),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = Color.White,
                                     modifier = Modifier.weight(1f).padding(end = 8.dp)
                                 )
                                 VortixTvButton(
-                                    label = "Reset Defaults",
+                                    label = tr("km_btn_reset"),
                                     compact = true,
                                     onClick = onResetRemoteKeyBindings,
                                     modifier = Modifier.testTag("settings_reset_remote_bindings_button")
@@ -1852,7 +2089,7 @@ private fun SettingsSectionContent(
                                         .testTag("remote_bind_${key.name}")
                                 ) {
                                     Text(
-                                        text = key.label,
+                                        text = key.localizedLabel(),
                                         style = MaterialTheme.typography.titleSmall.copy(
                                             fontWeight = if (isFocused || isCustomized) FontWeight.SemiBold else FontWeight.Medium
                                         ),
@@ -1862,7 +2099,7 @@ private fun SettingsSectionContent(
                                         modifier = Modifier.weight(1f)
                                     )
                                     VortixStatusBadge(
-                                        text = target.label,
+                                        text = target.localizedLabel(),
                                         tint = when {
                                             isFocused -> Color.Black
                                             isCustomized -> colors.accentGlow
@@ -1871,7 +2108,7 @@ private fun SettingsSectionContent(
                                     )
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Remap ${key.label}",
+                                        contentDescription = tr("and_remap_key_title", "key" to key.localizedLabel()),
                                         tint = if (isFocused) Color.Black else colors.textMuted,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1884,13 +2121,13 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("TV Remote Shortcuts (Player)", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            RemoteShortcutRow("DPAD Up / Down • CH+/−", "Surf to Next / Previous Channel")
-                            RemoteShortcutRow("DPAD Left (Live TV)", "Open 2-Column Groups & Channels Overlay")
-                            RemoteShortcutRow("DPAD Left / Right (VOD)", "Seek −10s / +10s")
-                            RemoteShortcutRow("Digits 0–9", "Jump Directly to Channel Number")
-                            RemoteShortcutRow("OK / Center", "Show / Hide Player OSD & Recent Bar")
-                            RemoteShortcutRow("INFO / I Key", "Toggle Live Video Telemetry HUD")
+                            Text(tr("and_tv_shortcuts_title"), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            RemoteShortcutRow("DPAD Up / Down • CH+/−", "${tr("and_act_next_ch")} / ${tr("and_act_prev_ch")}")
+                            RemoteShortcutRow("DPAD Left (${tr("mode_live")})", tr("and_act_groups_ov"))
+                            RemoteShortcutRow("DPAD Left / Right (VOD)", "−10s / +10s")
+                            RemoteShortcutRow("0–9", tr("channels"))
+                            RemoteShortcutRow("OK / Center", tr("and_act_show_osd"))
+                            RemoteShortcutRow("INFO / I", tr("and_act_telemetry"))
                         }
                     }
                 }
@@ -1900,7 +2137,7 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Subtitle Appearance", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_subtitle_appearance"), style = MaterialTheme.typography.titleLarge, color = Color.White)
 
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -1911,7 +2148,7 @@ private fun SettingsSectionContent(
                                     .padding(vertical = 20.dp, horizontal = 16.dp)
                             ) {
                                 Text(
-                                    text = "Sample Subtitle Preview",
+                                    text = tr("and_sample_sub_preview"),
                                     fontSize = settings.subtitleFontSizeSp.sp,
                                     color = Color.White,
                                     modifier = Modifier
@@ -1921,14 +2158,14 @@ private fun SettingsSectionContent(
                                 )
                             }
 
-                            Text("Preferred Subtitle Language", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                            Text(tr("pref_sub_lang"), style = MaterialTheme.typography.titleSmall, color = Color.White)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(TRACK_LANGUAGE_OPTIONS) { (code, label) ->
                                     VortixPillChip(
-                                        label = if (code.isEmpty()) "Off" else label,
+                                        label = if (code.isEmpty()) tr("and_off") else label,
                                         selected = settings.preferredSubtitleLanguage.equals(code, ignoreCase = true),
                                         compact = true,
                                         onClick = { onSetPreferredSubtitleLanguage(code) },
@@ -1937,7 +2174,7 @@ private fun SettingsSectionContent(
                                 }
                             }
 
-                            Text("Default Encoding", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                            Text(tr("and_default_encoding"), style = MaterialTheme.typography.titleSmall, color = Color.White)
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1954,7 +2191,7 @@ private fun SettingsSectionContent(
                             }
 
                             VortixTvStepperRow(
-                                label = "Font Size",
+                                label = tr("sub_size_label"),
                                 valueText = "${settings.subtitleFontSizeSp} sp",
                                 onDecrement = { onSetSubtitleFontSize((settings.subtitleFontSizeSp - 2).coerceAtLeast(12)) },
                                 onIncrement = { onSetSubtitleFontSize((settings.subtitleFontSizeSp + 2).coerceAtMost(32)) },
@@ -1965,7 +2202,7 @@ private fun SettingsSectionContent(
                             )
 
                             VortixTvStepperRow(
-                                label = "Background Opacity",
+                                label = tr("sub_bg_label"),
                                 valueText = "${(settings.subtitleBgOpacity * 100).toInt()}%",
                                 onDecrement = { onSetSubtitleBgOpacity((settings.subtitleBgOpacity - 0.1f).coerceAtLeast(0f)) },
                                 onIncrement = { onSetSubtitleBgOpacity((settings.subtitleBgOpacity + 0.1f).coerceAtMost(1f)) },
@@ -1976,7 +2213,7 @@ private fun SettingsSectionContent(
                             )
 
                             VortixTvStepperRow(
-                                label = "Sync Offset",
+                                label = tr("and_sync_offset"),
                                 valueText = String.format(Locale.US, "%+.2fs", settings.subtitleOffsetMs / 1000f),
                                 onDecrement = { onSetSubtitleOffsetMs((settings.subtitleOffsetMs - 250L).coerceAtLeast(-5000L)) },
                                 onIncrement = { onSetSubtitleOffsetMs((settings.subtitleOffsetMs + 250L).coerceAtMost(5000L)) },
@@ -1999,9 +2236,9 @@ private fun SettingsSectionContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Parental PIN Protection", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                Text(tr("and_parental_pin_prot"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                                 VortixTvButton(
-                                    label = if (settings.parentalPin.isEmpty()) "Set PIN" else "Change PIN",
+                                    label = if (settings.parentalPin.isEmpty()) tr("and_set_pin") else tr("and_change_pin"),
                                     compact = true,
                                     onClick = onOpenPinSetup,
                                     modifier = Modifier.testTag("setup_pin_button")
@@ -2009,7 +2246,7 @@ private fun SettingsSectionContent(
                             }
 
                             SettingsToggleRow(
-                                label = "Require PIN for Locked Categories",
+                                label = tr("and_require_pin_locked"),
                                 checked = settings.parentalLockEnabled,
                                 onCheckedChange = { enabled ->
                                     if (enabled && settings.parentalPin.length != 4) {
@@ -2032,10 +2269,10 @@ private fun SettingsSectionContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Hidden Channels (${hiddenChannels.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                Text(tr("and_hidden_channels_n", "n" to hiddenChannels.size), style = MaterialTheme.typography.titleLarge, color = Color.White)
                                 if (hiddenChannels.isNotEmpty()) {
                                     VortixTvButton(
-                                        label = "Restore All",
+                                        label = tr("and_restore_all"),
                                         leadingIcon = Icons.Default.Visibility,
                                         compact = true,
                                         onClick = onUnhideAllChannels,
@@ -2045,7 +2282,7 @@ private fun SettingsSectionContent(
                             }
                             if (hiddenChannels.isEmpty()) {
                                 Text(
-                                    "No hidden channels — hide from Live TV → Manage Channel.",
+                                    tr("and_no_hidden_channels"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textMuted
                                 )
@@ -2063,7 +2300,7 @@ private fun SettingsSectionContent(
                                             }
                                         }
                                         VortixTvButton(
-                                            label = "Restore",
+                                            label = tr("and_restore"),
                                             leadingIcon = Icons.Default.Visibility,
                                             compact = true,
                                             onClick = { onUnhideChannel(ch) },
@@ -2088,12 +2325,12 @@ private fun SettingsSectionContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Manage Groups (${matchingCats.size})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                Text(tr("and_manage_groups_n", "n" to matchingCats.size), style = MaterialTheme.typography.titleLarge, color = Color.White)
                                 if (categories.size > 10) {
                                     OutlinedTextField(
                                         value = categorySearch,
                                         onValueChange = { categorySearch = it },
-                                        placeholder = { Text("Search groups…") },
+                                        placeholder = { Text(tr("and_search_groups_ph")) },
                                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                                         singleLine = true,
                                         modifier = Modifier.width(230.dp)
@@ -2101,7 +2338,7 @@ private fun SettingsSectionContent(
                                 }
                             }
                             if (matchingCats.isEmpty()) {
-                                Text("No matching groups", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                                Text(tr("and_no_matching_groups"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                             } else {
                                 matchingCats.take(60).forEach { cat ->
                                     Row(
@@ -2116,7 +2353,7 @@ private fun SettingsSectionContent(
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             VortixTvIconButton(
                                                 icon = Icons.Default.PushPin,
-                                                contentDescription = "Pin",
+                                                contentDescription = tr("and_pin_action"),
                                                 tint = if (cat.isPinned) colors.accentGlow else colors.textMuted,
                                                 selected = cat.isPinned,
                                                 onClick = { onToggleCatPin(cat) },
@@ -2125,7 +2362,7 @@ private fun SettingsSectionContent(
                                             )
                                             VortixTvIconButton(
                                                 icon = Icons.Default.VisibilityOff,
-                                                contentDescription = "Hide",
+                                                contentDescription = tr("and_hide_action"),
                                                 tint = if (cat.isHidden) RatingGold else colors.textMuted,
                                                 selected = cat.isHidden,
                                                 onClick = { onToggleCatHide(cat) },
@@ -2134,7 +2371,7 @@ private fun SettingsSectionContent(
                                             )
                                             VortixTvIconButton(
                                                 icon = Icons.Default.Lock,
-                                                contentDescription = "Lock",
+                                                contentDescription = tr("and_lock_action"),
                                                 tint = if (cat.isLocked) DrmEmerald else colors.textMuted,
                                                 selected = cat.isLocked,
                                                 onClick = { onToggleCatLock(cat) },
@@ -2154,13 +2391,13 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("On-Device Storage", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_on_device_storage"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                Text("Offline Downloads", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                                Text(tr("and_offline_downloads"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                                 Text(String.format(Locale.US, "%.1f MB", offlineStorageMb), style = VortixMonoStyle, color = Color.White)
                             }
                             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                Text("DVR Recordings", style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
+                                Text(tr("and_dvr_recordings"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                                 Text(String.format(Locale.US, "%.1f MB", dvrStorageMb), style = VortixMonoStyle, color = Color.White)
                             }
                         }
@@ -2170,11 +2407,11 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Backup & Restore", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text("Includes playlists, profiles, favorites, groups & settings.", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                            Text(tr("and_set_backup_restore"), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text(tr("and_backup_desc"), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 VortixTvButton(
-                                    label = "Export JSON",
+                                    label = tr("and_export_json"),
                                     leadingIcon = Icons.Default.Backup,
                                     primary = true,
                                     compact = true,
@@ -2182,7 +2419,7 @@ private fun SettingsSectionContent(
                                     modifier = Modifier.testTag("export_backup_button")
                                 )
                                 VortixTvButton(
-                                    label = "Restore JSON",
+                                    label = tr("and_restore_json"),
                                     leadingIcon = Icons.Default.Restore,
                                     compact = true,
                                     onClick = onTriggerImport,
@@ -2218,18 +2455,18 @@ private fun SettingsSectionContent(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Cross-Device Cloud Sync (WebDAV)",
+                                    text = tr("and_cloud_sync_title"),
                                     style = MaterialTheme.typography.titleLarge,
                                     color = Color.White,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (settings.webdavUrl.isNotBlank()) {
-                                    VortixStatusBadge("CONFIGURED", DrmEmerald)
+                                    VortixStatusBadge(tr("status_configured").uppercase(), DrmEmerald)
                                 }
                             }
 
                             Text(
-                                text = "Sync playlists, favorites, My List, groups & settings via Nextcloud, NAS, Koofr, or any WebDAV server.",
+                                text = tr("and_cloud_sync_desc"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textMuted
                             )
@@ -2237,8 +2474,8 @@ private fun SettingsSectionContent(
                             OutlinedTextField(
                                 value = urlDraft,
                                 onValueChange = { urlDraft = it },
-                                label = { Text("WebDAV Server URL") },
-                                placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/VortixTV/") },
+                                label = { Text(tr("and_webdav_url")) },
+                                placeholder = { Text("https://cloud.example.com/dav/VortixTV/") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2252,7 +2489,7 @@ private fun SettingsSectionContent(
                                 OutlinedTextField(
                                     value = userDraft,
                                     onValueChange = { userDraft = it },
-                                    label = { Text("Username") },
+                                    label = { Text(tr("username")) },
                                     singleLine = true,
                                     modifier = Modifier
                                         .weight(1f)
@@ -2261,7 +2498,7 @@ private fun SettingsSectionContent(
                                 OutlinedTextField(
                                     value = passDraft,
                                     onValueChange = { passDraft = it },
-                                    label = { Text("Password") },
+                                    label = { Text(tr("password")) },
                                     singleLine = true,
                                     visualTransformation = PasswordVisualTransformation(),
                                     modifier = Modifier
@@ -2271,7 +2508,7 @@ private fun SettingsSectionContent(
                             }
 
                             SettingsToggleRow(
-                                label = "Auto-Sync from Cloud on App Launch",
+                                label = tr("and_auto_sync_launch"),
                                 checked = settings.webdavAutoSyncEnabled,
                                 onCheckedChange = onSetWebDavAutoSync,
                                 testTag = "settings_webdav_autosync_switch"
@@ -2282,7 +2519,7 @@ private fun SettingsSectionContent(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 VortixTvButton(
-                                    label = "Test Connection",
+                                    label = tr("btn_test_connection"),
                                     leadingIcon = Icons.Default.Sync,
                                     compact = true,
                                     enabled = !isCloudSyncing && urlDraft.isNotBlank(),
@@ -2290,7 +2527,7 @@ private fun SettingsSectionContent(
                                     modifier = Modifier.testTag("settings_webdav_test_button")
                                 )
                                 VortixTvButton(
-                                    label = "Push Backup",
+                                    label = tr("and_push_backup"),
                                     leadingIcon = Icons.Default.CloudUpload,
                                     primary = true,
                                     compact = true,
@@ -2299,7 +2536,7 @@ private fun SettingsSectionContent(
                                     modifier = Modifier.testTag("settings_webdav_push_button")
                                 )
                                 VortixTvButton(
-                                    label = "Pull & Restore",
+                                    label = tr("and_pull_restore"),
                                     leadingIcon = Icons.Default.CloudDownload,
                                     compact = true,
                                     enabled = !isCloudSyncing && urlDraft.isNotBlank(),
@@ -2321,7 +2558,7 @@ private fun SettingsSectionContent(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = cloudSyncStatusText.ifBlank { "Syncing with WebDAV server…" },
+                                                text = cloudSyncStatusText.ifBlank { tr("and_syncing_webdav") },
                                                 style = VortixMonoStyle,
                                                 color = colors.accentGlow,
                                                 modifier = Modifier.testTag("settings_webdav_status_text")
@@ -2337,7 +2574,7 @@ private fun SettingsSectionContent(
                                     }
                                     if (lastSyncFormatted.isNotBlank()) {
                                         Text(
-                                            text = "Last synced: $lastSyncFormatted",
+                                            text = tr("and_last_synced", "time" to lastSyncFormatted),
                                             style = VortixMonoStyle,
                                             color = colors.textMuted,
                                             modifier = Modifier.testTag("settings_webdav_last_sync_text")
@@ -2360,14 +2597,14 @@ private fun SettingsSectionContent(
                         else -> colors.textMuted
                     }
                     val statusLabel = when (appUpdateState.stage) {
-                        UpdateStage.IDLE -> "READY"
-                        UpdateStage.CHECKING -> "CHECKING"
-                        UpdateStage.UP_TO_DATE -> "UP TO DATE"
-                        UpdateStage.UPDATE_AVAILABLE -> "UPDATE AVAILABLE"
-                        UpdateStage.DOWNLOADING -> "DOWNLOADING"
-                        UpdateStage.READY_TO_INSTALL -> "READY TO INSTALL"
-                        UpdateStage.PERMISSION_REQUIRED -> "PERMISSION NEEDED"
-                        UpdateStage.ERROR -> "ERROR"
+                        UpdateStage.IDLE -> tr("and_status_ready")
+                        UpdateStage.CHECKING -> tr("and_status_checking")
+                        UpdateStage.UP_TO_DATE -> tr("and_status_up_to_date")
+                        UpdateStage.UPDATE_AVAILABLE -> tr("and_status_update_avail")
+                        UpdateStage.DOWNLOADING -> tr("and_status_downloading")
+                        UpdateStage.READY_TO_INSTALL -> tr("and_status_ready_install")
+                        UpdateStage.PERMISSION_REQUIRED -> tr("and_status_perm_needed")
+                        UpdateStage.ERROR -> tr("and_status_error")
                     }
 
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
@@ -2382,17 +2619,22 @@ private fun SettingsSectionContent(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text("App Updates", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                                        Text(tr("and_app_updates"), style = MaterialTheme.typography.titleLarge, color = Color.White)
                                         VortixStatusBadge(statusLabel, statusTint)
                                     }
                                     Text(
-                                        text = "Installed: v${appUpdateState.currentVersion} (Build ${appUpdateState.currentVersionCode}) • ${if (appUpdateState.isDebugBuild) "Debug" else "Release"} APK",
+                                        text = tr(
+                                            "and_installed_ver",
+                                            "ver" to appUpdateState.currentVersion,
+                                            "build" to appUpdateState.currentVersionCode,
+                                            "type" to if (appUpdateState.isDebugBuild) "Debug" else "Release"
+                                        ),
                                         style = VortixMonoStyle,
                                         color = colors.textMuted
                                     )
                                 }
                                 VortixTvButton(
-                                    label = if (appUpdateState.stage == UpdateStage.CHECKING) "Checking…" else "Check for Updates",
+                                    label = if (appUpdateState.stage == UpdateStage.CHECKING) tr("and_checking") else tr("and_check_for_updates"),
                                     leadingIcon = Icons.Default.Refresh,
                                     primary = appUpdateState.stage != UpdateStage.UPDATE_AVAILABLE && appUpdateState.stage != UpdateStage.READY_TO_INSTALL,
                                     compact = true,
@@ -2412,12 +2654,12 @@ private fun SettingsSectionContent(
                                         strokeWidth = 2.dp,
                                         modifier = Modifier.size(18.dp)
                                     )
-                                    Text("Contacting GitHub Releases (Rusty24h/VortixTV-Android)…", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                                    Text(tr("and_contacting_github"), style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                                 }
                             } else {
                                 Text(
                                     text = appUpdateState.message.ifBlank {
-                                        "Tap Check Now to check GitHub Releases."
+                                        tr("and_tap_check_releases")
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (appUpdateState.stage == UpdateStage.ERROR) ErrorRedBright else Color.White.copy(alpha = 0.88f),
@@ -2464,7 +2706,7 @@ private fun SettingsSectionContent(
                                 }
                                 if (release.apkName.isNotBlank()) {
                                     Text(
-                                        text = "APK Package: ${release.apkName} (${AppUpdateManager.formatSizeMb(release.apkSizeBytes)})",
+                                        text = "APK: ${release.apkName} (${AppUpdateManager.formatSizeMb(release.apkSizeBytes)})",
                                         style = VortixMonoStyle,
                                         color = colors.accentGlow
                                     )
@@ -2482,7 +2724,7 @@ private fun SettingsSectionContent(
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     if (appUpdateState.stage == UpdateStage.READY_TO_INSTALL || appUpdateState.stage == UpdateStage.PERMISSION_REQUIRED) {
                                         VortixTvButton(
-                                            label = "Install Downloaded APK",
+                                            label = tr("and_install_downloaded_apk"),
                                             leadingIcon = Icons.Default.InstallMobile,
                                             primary = true,
                                             compact = true,
@@ -2491,7 +2733,7 @@ private fun SettingsSectionContent(
                                         )
                                         if (appUpdateState.stage == UpdateStage.PERMISSION_REQUIRED) {
                                             VortixTvButton(
-                                                label = "Allow Unknown Sources",
+                                                label = tr("and_allow_unknown_sources"),
                                                 leadingIcon = Icons.Default.Security,
                                                 compact = true,
                                                 onClick = onOpenUnknownSourcesSettings,
@@ -2501,7 +2743,7 @@ private fun SettingsSectionContent(
                                     } else if (release.apkDownloadUrl.isNotBlank()) {
                                         val isNewer = appUpdateState.stage == UpdateStage.UPDATE_AVAILABLE
                                         VortixTvButton(
-                                            label = if (isNewer) "Download & Install Update" else "Reinstall Latest APK",
+                                            label = if (isNewer) tr("and_download_install_update") else tr("and_reinstall_latest"),
                                             leadingIcon = Icons.Default.Download,
                                             primary = isNewer,
                                             compact = true,
@@ -2511,7 +2753,7 @@ private fun SettingsSectionContent(
                                         )
                                     }
                                     VortixTvButton(
-                                        label = "Open Release Page",
+                                        label = tr("and_open_release_page"),
                                         leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                                         compact = true,
                                         onClick = { onOpenExternalUrl(release.htmlUrl) }
@@ -2525,16 +2767,15 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Release Channel & Automation", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(tr("and_release_channel_auto"), style = MaterialTheme.typography.titleMedium, color = Color.White)
                             SettingsToggleRow(
-                                label = "Check for Updates Automatically (24h)",
+                                label = tr("and_auto_check_24h"),
                                 checked = settings.autoCheckUpdates,
                                 onCheckedChange = onSetAutoCheckUpdates,
                                 testTag = "settings_auto_updates_switch"
                             )
-                            RemoteShortcutRow("Repository", "Rusty24h/VortixTV-Android")
-                            RemoteShortcutRow("Installer", "Native Android FileProvider APK Self-Updater")
-                            RemoteShortcutRow("Releases URL", AppUpdateManager.GITHUB_RELEASES_URL)
+                            RemoteShortcutRow("GitHub", "Rusty24h/VortixTV-Android")
+                            RemoteShortcutRow("URL", AppUpdateManager.GITHUB_RELEASES_URL)
                         }
                     }
                 }
@@ -2570,7 +2811,7 @@ private fun SettingsSectionContent(
                                 )
                             }
                             VortixTvButton(
-                                label = "Check Updates",
+                                label = tr("and_check_updates_short"),
                                 leadingIcon = Icons.Default.SystemUpdate,
                                 primary = true,
                                 compact = true,
@@ -2596,10 +2837,10 @@ private fun SettingsSectionContent(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 AboutQrLinkCard(
-                                    title = "GitHub Repository",
-                                    subtitle = "Source code, releases & issue tracker",
+                                    title = tr("and_github_repo"),
+                                    subtitle = tr("and_github_repo_desc"),
                                     url = AppUpdateManager.GITHUB_REPO_URL,
-                                    buttonLabel = "Open GitHub",
+                                    buttonLabel = tr("and_open_github"),
                                     icon = Icons.Default.Code,
                                     accentColor = colors.accentGlow,
                                     qrMatrix = githubQr,
@@ -2609,10 +2850,10 @@ private fun SettingsSectionContent(
                                     modifier = Modifier.weight(1f)
                                 )
                                 AboutQrLinkCard(
-                                    title = "Support on Ko-fi",
-                                    subtitle = "Support VortixTV development",
+                                    title = tr("and_support_kofi"),
+                                    subtitle = tr("and_support_kofi_desc"),
                                     url = AppUpdateManager.KOFI_URL,
-                                    buttonLabel = "Open Ko-fi",
+                                    buttonLabel = tr("and_open_kofi"),
                                     icon = Icons.Default.Favorite,
                                     accentColor = Color(0xFFFF5E5B),
                                     qrMatrix = kofiQr,
@@ -2625,10 +2866,10 @@ private fun SettingsSectionContent(
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 AboutQrLinkCard(
-                                    title = "GitHub Repository",
-                                    subtitle = "Source code, releases & issue tracker",
+                                    title = tr("and_github_repo"),
+                                    subtitle = tr("and_github_repo_desc"),
                                     url = AppUpdateManager.GITHUB_REPO_URL,
-                                    buttonLabel = "Open GitHub",
+                                    buttonLabel = tr("and_open_github"),
                                     icon = Icons.Default.Code,
                                     accentColor = colors.accentGlow,
                                     qrMatrix = githubQr,
@@ -2638,10 +2879,10 @@ private fun SettingsSectionContent(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 AboutQrLinkCard(
-                                    title = "Support on Ko-fi",
-                                    subtitle = "Support VortixTV development",
+                                    title = tr("and_support_kofi"),
+                                    subtitle = tr("and_support_kofi_desc"),
                                     url = AppUpdateManager.KOFI_URL,
-                                    buttonLabel = "Open Ko-fi",
+                                    buttonLabel = tr("and_open_kofi"),
                                     icon = Icons.Default.Favorite,
                                     accentColor = Color(0xFFFF5E5B),
                                     qrMatrix = kofiQr,
@@ -2658,10 +2899,10 @@ private fun SettingsSectionContent(
                 item {
                     VortixGlassPanel(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Technical Stack", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            RemoteShortcutRow("Protocols", "M3U / DASH / HLS • Xtream Codes • Stalker MAG")
-                            RemoteShortcutRow("DRM Engine", "Widevine • PlayReady • ClearKey • HLS AES-128")
-                            RemoteShortcutRow("Media Core", "AndroidX Media3 + FFmpeg Audio • OkHttp • Room WAL")
+                            Text(tr("and_technical_stack"), style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            RemoteShortcutRow(tr("and_protocols"), "M3U / DASH / HLS • Xtream Codes • Stalker MAG")
+                            RemoteShortcutRow(tr("and_drm_engine"), "Widevine • PlayReady • ClearKey • HLS AES-128")
+                            RemoteShortcutRow(tr("and_media_core"), "AndroidX Media3 + FFmpeg Audio • OkHttp • Room WAL")
                         }
                     }
                 }
@@ -2708,7 +2949,7 @@ private fun AboutQrLinkCard(
             QrCodeBox(qrMatrix = qrMatrix, sizeDp = 152)
 
             Text(
-                text = url,
+                text = "\u2066$url\u2069",
                 style = VortixMonoStyle.copy(fontSize = 11.sp),
                 color = accentColor,
                 maxLines = 1,
@@ -2815,7 +3056,7 @@ private fun EditProviderDialog(
         textContentColor = Color.White,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Edit Playlist", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(tr("and_edit_playlist"), style = MaterialTheme.typography.headlineSmall, color = Color.White)
                 VortixStatusBadge(provider.type.name, colors.accentGlow)
             }
         },
@@ -2830,14 +3071,14 @@ private fun EditProviderDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Playlist Name") },
+                    label = { Text(tr("and_playlist_name")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("edit_provider_name")
                 )
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text(if (provider.type == ProviderType.M3U) "Playlist URL" else "Portal / Server URL") },
+                    label = { Text(if (provider.type == ProviderType.M3U) tr("and_playlist_url_short") else tr("and_portal_url_short")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("edit_provider_url")
                 )
@@ -2845,14 +3086,14 @@ private fun EditProviderDialog(
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = { Text("Username") },
+                        label = { Text(tr("username")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("edit_provider_username")
                     )
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Password") },
+                        label = { Text(tr("password")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("edit_provider_password")
                     )
@@ -2861,7 +3102,7 @@ private fun EditProviderDialog(
                     OutlinedTextField(
                         value = mac,
                         onValueChange = { mac = it },
-                        label = { Text("MAC Address") },
+                        label = { Text(tr("and_mac_address")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("edit_provider_mac")
                     )
@@ -2882,15 +3123,15 @@ private fun EditProviderDialog(
                 OutlinedTextField(
                     value = epgUrl,
                     onValueChange = { epgUrl = it },
-                    label = { Text("Custom EPG XMLTV URL (Optional)") },
+                    label = { Text(tr("custom_epg_url")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("edit_provider_epg")
                 )
                 OutlinedTextField(
                     value = customUa,
                     onValueChange = { customUa = it },
-                    label = { Text("Per-Playlist User-Agent (Optional)") },
-                    placeholder = { Text("Leave blank to use global preset") },
+                    label = { Text(tr("and_per_playlist_ua")) },
+                    placeholder = { Text(tr("ce_ua_ph")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("edit_provider_ua")
                 )
@@ -2899,13 +3140,13 @@ private fun EditProviderDialog(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VortixTvButton(
-                    label = "Save",
+                    label = tr("and_save"),
                     compact = true,
                     onClick = { onSave(buildUpdated(), false) },
                     modifier = Modifier.testTag("edit_provider_save_button")
                 )
                 VortixTvButton(
-                    label = "Save & Sync",
+                    label = tr("and_save_sync"),
                     leadingIcon = Icons.Default.Refresh,
                     primary = true,
                     compact = true,
@@ -2915,7 +3156,7 @@ private fun EditProviderDialog(
             }
         },
         dismissButton = {
-            VortixTvButton(label = "Cancel", compact = true, onClick = onDismiss)
+            VortixTvButton(label = tr("btn_cancel"), compact = true, onClick = onDismiss)
         }
     )
 }
@@ -2947,14 +3188,14 @@ private fun StartupBehaviorDrawer(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Startup Destination",
+                text = tr("and_startup_destination"),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
                 modifier = Modifier.weight(1f)
             )
             VortixTvIconButton(
                 icon = Icons.Default.Close,
-                contentDescription = "Close startup drawer",
+                contentDescription = tr("btn_close"),
                 onClick = onClose,
                 size = 38.dp,
                 modifier = Modifier.testTag("startup_behavior_drawer_close")
@@ -3016,7 +3257,7 @@ private fun StartupBehaviorDrawer(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = behavior.label,
+                            text = behavior.localizedLabel(),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Medium
                             ),
@@ -3024,7 +3265,7 @@ private fun StartupBehaviorDrawer(
                         )
                         if (behavior == StartupBehavior.LAST_CHANNEL) {
                             Text(
-                                text = behavior.description,
+                                text = behavior.localizedDescription(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = subFg,
                                 maxLines = 1,
@@ -3035,7 +3276,7 @@ private fun StartupBehaviorDrawer(
                     if (selected) {
                         Icon(
                             imageVector = Icons.Default.Check,
-                            contentDescription = "Selected",
+                            contentDescription = tr("and_selected"),
                             tint = if (isFocused) Color.Black else DrmEmerald,
                             modifier = Modifier.size(20.dp)
                         )
@@ -3092,11 +3333,11 @@ private fun EpgSourceRow(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 VortixStatusBadge(
-                    text = if (source.isEnabled) "ENABLED" else "PAUSED",
+                    text = if (source.isEnabled) tr("and_enabled_badge") else tr("and_paused_badge"),
                     tint = if (source.isEnabled) DrmEmerald else RatingGold
                 )
                 Text(
-                    text = "${source.programCount} shows",
+                    text = tr("and_n_shows", "n" to source.programCount),
                     style = VortixMonoStyle,
                     color = colors.textMuted
                 )
@@ -3215,12 +3456,12 @@ private fun RemoteActionPickerDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Remap ${key.label}",
+                    text = tr("and_remap_key_title", "key" to key.localizedLabel()),
                     style = MaterialTheme.typography.headlineSmall,
                     color = Color.White
                 )
                 Text(
-                    text = "Select the player action for this remote button.",
+                    text = tr("and_remap_key_desc"),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textMuted
                 )
@@ -3266,7 +3507,7 @@ private fun RemoteActionPickerDialog(
                             .testTag("remote_action_${target.name}")
                     ) {
                         Text(
-                            text = target.label,
+                            text = target.localizedLabel(),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Medium
                             ),
@@ -3278,7 +3519,7 @@ private fun RemoteActionPickerDialog(
                         if (selected) {
                             Icon(
                                 imageVector = Icons.Default.Check,
-                                contentDescription = "Active action",
+                                contentDescription = tr("and_selected"),
                                 tint = if (isFocused) Color.Black else DrmEmerald,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -3290,7 +3531,7 @@ private fun RemoteActionPickerDialog(
         confirmButton = {},
         dismissButton = {
             VortixTvButton(
-                label = "Cancel",
+                label = tr("btn_cancel"),
                 compact = true,
                 onClick = onDismiss
             )

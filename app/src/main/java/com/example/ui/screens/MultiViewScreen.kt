@@ -65,6 +65,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.example.data.model.BufferProfile
 import com.example.data.model.StreamItemEntity
+import com.example.i18n.tr
 import com.example.player.VortixDrmEngine
 import com.example.player.VortixPlayerFactory
 import com.example.ui.components.VortixDrmBadge
@@ -137,12 +138,12 @@ fun MultiViewScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                "Multi-View",
+                tr("qa_multiview"),
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = Color.White
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(2 to "2-Up", 3 to "1+2", 4 to "2×2").forEach { (count, label) ->
+                listOf(2 to tr("and_mv_2up"), 3 to "1+2", 4 to "2×2").forEach { (count, label) ->
                     VortixPillChip(
                         label = label,
                         selected = layoutCount == count,
@@ -199,10 +200,10 @@ fun MultiViewScreen(
             containerColor = colors.glassSurfaceElevated,
             titleContentColor = Color.White,
             textContentColor = Color.White,
-            title = { Text("Select Channel", style = MaterialTheme.typography.titleLarge, color = Color.White) },
+            title = { Text(tr("and_mv_select_channel"), style = MaterialTheme.typography.titleLarge, color = Color.White) },
             text = {
                 if (availableChannels.isEmpty()) {
-                    Text("No live channels", color = colors.textMuted)
+                    Text(tr("and_no_live_channels"), color = colors.textMuted)
                 } else {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -211,13 +212,13 @@ fun MultiViewScreen(
                         OutlinedTextField(
                             value = pickerSearch,
                             onValueChange = { pickerSearch = it },
-                            placeholder = { Text("Search channels…") },
+                            placeholder = { Text(tr("and_search_channels_ph")) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (pickerSearch.isNotEmpty()) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.Close,
-                                        contentDescription = "Clear search",
+                                        contentDescription = tr("btn_clear"),
                                         onClick = { pickerSearch = "" },
                                         size = 30.dp,
                                         iconSize = 15.dp
@@ -234,7 +235,7 @@ fun MultiViewScreen(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier.height(260.dp).fillMaxWidth()
                             ) {
-                                Text("No matching channels", color = colors.textMuted)
+                                Text(tr("and_no_matching_channels"), color = colors.textMuted)
                             }
                         } else {
                             LazyColumn(
@@ -273,7 +274,7 @@ fun MultiViewScreen(
                 }
             },
             confirmButton = {
-                VortixTvButton(label = "Close", compact = true, onClick = { pickerSlotIndex = -1 })
+                VortixTvButton(label = tr("btn_close"), compact = true, onClick = { pickerSlotIndex = -1 })
             }
         )
     }
@@ -326,14 +327,15 @@ private fun MultiViewTile(
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier.fillMaxSize().padding(16.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Add channel", tint = colors.textMuted, modifier = Modifier.size(30.dp))
+                Icon(Icons.Default.Add, contentDescription = tr("and_mv_add_channel"), tint = colors.textMuted, modifier = Modifier.size(30.dp))
                 Spacer(Modifier.height(6.dp))
-                Text("Add Channel", style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                Text(tr("and_mv_add_channel"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
             }
         } else {
             var candidateIndex by remember(channel.id) { mutableIntStateOf(0) }
             var retryNonce by remember(channel.id) { mutableIntStateOf(0) }
             var playbackError by remember(channel.id) { mutableStateOf<String?>(null) }
+            val currentStreamFailedLabel by rememberUpdatedState(tr("and_mv_stream_failed"))
             val candidates = remember(channel.id, channel.backupLinksJson) {
                 VortixDrmEngine.extractFailoverCandidates(channel)
             }
@@ -377,7 +379,7 @@ private fun MultiViewTile(
                         if (candidateIndex + 1 < candidates.size) {
                             candidateIndex += 1
                         } else {
-                            playbackError = error.errorCodeName.ifBlank { "Stream failed" }
+                            playbackError = error.errorCodeName.ifBlank { currentStreamFailedLabel }
                         }
                     }
                 }
@@ -434,12 +436,12 @@ private fun MultiViewTile(
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Text(
-                        text = "Playback error",
+                        text = tr("and_mv_playback_error"),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = Color(0xFFFF5252)
                     )
                     VortixTvButton(
-                        label = "Retry",
+                        label = tr("and_retry"),
                         leadingIcon = Icons.Default.Refresh,
                         compact = true,
                         primary = true,
@@ -468,7 +470,7 @@ private fun MultiViewTile(
                 ) {
                     Icon(
                         imageVector = if (isAudioActive) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = if (isAudioActive) "Audio active" else "Muted",
+                        contentDescription = if (isAudioActive) tr("and_mv_audio_active") else tr("remote_muted"),
                         tint = if (isAudioActive) Color.White else colors.textMuted,
                         modifier = Modifier.size(16.dp)
                     )
@@ -485,21 +487,21 @@ private fun MultiViewTile(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     VortixTvIconButton(
                         icon = Icons.Default.SwapHoriz,
-                        contentDescription = "Swap channel",
+                        contentDescription = tr("mv_btn_pick"),
                         onClick = onPickChannel,
                         size = 34.dp,
                         iconSize = 17.dp
                     )
                     VortixTvIconButton(
                         icon = Icons.Default.Fullscreen,
-                        contentDescription = "Fullscreen",
+                        contentDescription = tr("and_mv_fullscreen"),
                         onClick = onExpand,
                         size = 34.dp,
                         iconSize = 17.dp
                     )
                     VortixTvIconButton(
                         icon = Icons.Default.Close,
-                        contentDescription = "Remove tile",
+                        contentDescription = tr("btn_close"),
                         onClick = onClear,
                         size = 34.dp,
                         iconSize = 17.dp

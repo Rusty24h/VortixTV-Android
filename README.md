@@ -1,14 +1,15 @@
 # 📺 VortixTV — Native Android TV, Tablet & Phone IPTV Player
 
-![Version](https://img.shields.io/badge/Version-1.1.1-00e676?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-1.2.0-00e676?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Android_TV_%7C_Phone_%7C_Tablet-7.0%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white)
+![Languages](https://img.shields.io/badge/Languages-43_%2B_RTL-06b6d4?style=for-the-badge)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20This%20Project-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/rusty24h)
 ![Protocols](https://img.shields.io/badge/Protocols-Stalker_MAG_%7C_Xtream_%7C_M3U8_%7C_DASH_%7C_DRM-a855f7?style=for-the-badge)
 [![License: MIT](https://img.shields.io/badge/License-MIT-3b82f6?style=for-the-badge)](LICENSE)
 
 **VortixTV** is a fast, native **Android TV, Google TV, Tablet, and Phone** IPTV & cinema player engineered with **Jetpack Compose**, **AndroidX Media3 (ExoPlayer + FFmpeg Software Audio)**, **OkHttp**, and **Room SQLite (WAL + indexed queries)** for instant browsing across **100,000+ live channels, movies, and series**.
 
-Built as the Android companion to [VortixTV for Samsung Tizen TV](https://github.com/Rusty24h/VortixTV), it delivers a sleek Liquid Glass interface, full **Widevine / PlayReady / ClearKey / HLS AES-128 DRM** support, **Persistent Mini-Player**, **Multi-View**, **Live TV Timeshift**, **DVR & Program Reminders**, **Multi-Source EPG**, **Trakt.tv Sync**, **WebDAV Cross-Device Cloud Sync**, **Hardware Remote Button Remapping**, **Android TV Global Voice Search**, and **Phone QR Companion Remote**.
+Built as the Android companion to [VortixTV for Samsung Tizen TV](https://github.com/Rusty24h/VortixTV), it delivers a sleek Liquid Glass interface in **43 languages (with full RTL layout mirroring)**, full **Widevine / PlayReady / ClearKey / HLS AES-128 DRM** support, **Persistent Mini-Player**, **Multi-View**, **Live TV Timeshift**, **DVR & Program Reminders**, **Multi-Source EPG**, **Trakt.tv Sync**, **WebDAV Cross-Device Cloud Sync**, **Hardware Remote Button Remapping**, **Android TV Global Voice Search**, and **Phone QR Companion Remote**.
 
 ---
 
@@ -20,7 +21,7 @@ Built as the Android companion to [VortixTV for Samsung Tizen TV](https://github
   - [2. Media3 Playback Engine, DRM, Timeshift & Persistent Mini-Player](#2-media3-playback-engine-drm-timeshift--persistent-mini-player)
   - [3. 2D Timeline EPG, Multi-Source XMLTV, Reminders & DVR](#3-2d-timeline-epg-multi-source-xmltv-reminders--dvr)
   - [4. Cinema Hub: Movies, Series, My List, Chapters & Trakt.tv](#4-cinema-hub-movies-series-my-list-chapters--trakttv)
-  - [5. Android TV Launcher, Voice Search, Remote Remapping & Cloud Sync](#5-android-tv-launcher-voice-search-remote-remapping--cloud-sync)
+  - [5. 43 Languages & RTL, Android TV Launcher, Voice Search, Remote Remapping & Cloud Sync](#5-43-languages--rtl-android-tv-launcher-voice-search-remote-remapping--cloud-sync)
 - [🎮 Android TV Remote Control Map](#-android-tv-remote-control-map)
 - [🛠️ Installation & Building](#️-installation--building)
 - [📂 Project Architecture](#-project-architecture)
@@ -48,13 +49,16 @@ Built as the Android companion to [VortixTV for Samsung Tizen TV](https://github
 | :---: | :---: |
 | ![VortixTV Series Details](.github/screenshots/tv-series-details.png) | ![VortixTV Global Search](.github/screenshots/tv-global-search.png) |
 
-| 🎨 Settings — Liquid Glass & Appearance | 🎮 Hardware Remote Button Remapping |
+| 🎨 Settings — Liquid Glass & Appearance | 🌍 43-Language Localization & Full RTL Mirroring |
 | :---: | :---: |
-| ![VortixTV Appearance Settings](.github/screenshots/tv-settings-appearance.png) | ![VortixTV Remote Button Remapping](.github/screenshots/tv-settings-remote.png) |
+| ![VortixTV Appearance Settings](.github/screenshots/tv-settings-appearance.png) | ![VortixTV 43-Language Picker](.github/screenshots/tv-settings-language.png) |
 
-| ☁️ Cross-Device Cloud Sync (WebDAV) | ℹ️ About, QR Codes & In-App Self-Updater |
+| 🎮 Hardware Remote Button Remapping | ☁️ Cross-Device Cloud Sync (WebDAV) |
 | :---: | :---: |
-| ![VortixTV WebDAV Cloud Sync](.github/screenshots/tv-settings-cloud-sync.png) | ![VortixTV About & QR Codes](.github/screenshots/tv-settings-about.png) |
+| ![VortixTV Remote Button Remapping](.github/screenshots/tv-settings-remote.png) | ![VortixTV WebDAV Cloud Sync](.github/screenshots/tv-settings-cloud-sync.png) |
+
+### ℹ️ About, QR Codes & In-App Self-Updater
+![VortixTV About & QR Codes](.github/screenshots/tv-settings-about.png)
 
 ---
 
@@ -83,7 +87,8 @@ Built as the Android companion to [VortixTV for Samsung Tizen TV](https://github
 - ⏭️ **Smart Chapter Skip Intro & Play Next**: Detects embedded MP4/MKV/ID3 `ChapterFrame` (`Intro`, `Recap`, `End Credits`, `Outro`) markers for exact skips and end-credits Up Next countdowns, falling back cleanly to configurable `skipIntroSeconds`.
 - 🔄 **Trakt.tv Integration**: TV-friendly Device OAuth QR/code login (`trakt.tv/activate`), bidirectional Watched History & Watchlist sync, and automatic playback scrobbling.
 
-### 5. Android TV Launcher, Voice Search, Remote Remapping & Cloud Sync
+### 5. 43 Languages & RTL, Android TV Launcher, Voice Search, Remote Remapping & Cloud Sync
+- 🌍 **43 Languages & Instant RTL Mirroring**: Full native UI localization across **43 languages** (`Afrikaans`, `Arabic`, `Bengali`, `Bulgarian`, `Catalan`, `Chinese Simplified & Traditional`, `Croatian`, `Czech`, `Danish`, `Dutch`, `English`, `Filipino`, `Finnish`, `French`, `German`, `Greek`, `Hebrew`, `Hindi`, `Hungarian`, `Indonesian`, `Italian`, `Japanese`, `Korean`, `Malay`, `Norwegian`, `Persian`, `Polish`, `Portuguese Brazil & Portugal`, `Romanian`, `Russian`, `Serbian`, `Slovak`, `Slovenian`, `Spanish`, `Swahili`, `Swedish`, `Thai`, `Turkish`, `Ukrainian`, `Urdu`, `Vietnamese`) with instant 1-frame runtime switching, automatic System Default detection, searchable picker in `Settings → Language`, and full RTL layout mirroring for Arabic, Hebrew, Persian, and Urdu.
 - 🎙️ **Android TV Global Voice Search & Home Channels**: Exposes Live TV, Movies, and Series to the Android TV Launcher search bar & Google Assistant via `VortixTvSearchProvider`, and publishes Favorites & Watch Next rows directly to the Android TV Home screen.
 - 🎮 **Hardware Remote Button Remapping**: Rebind `D-Pad Up/Down/Left/Right`, `Long-Press OK`, `Menu`, and color keys (`Red`, `Green`, `Yellow`, `Blue`) to any player action in `Settings → Remote & OSD`.
 - ☁️ **Cross-Device Cloud Sync (WebDAV)**: Push & pull Schema v6 backups across TVs and phones via any standard WebDAV server — with optional auto-sync on app launch.
@@ -144,6 +149,7 @@ app/src/main/java/com/example/
 ├── VortixApplication.kt                # Singleton AppContainer + shared Coil ImageLoader
 ├── MainActivity.kt                     # Adaptive TV/Phone shell, PiP, Voice Search & overlays
 ├── VortixBootReceiver.kt               # Auto-start on TV boot receiver
+├── i18n/VortixI18n.kt                  # 43-language reactive localization & RTL mirroring engine
 ├── data/
 │   ├── model/VortixModels.kt           # Room entities, settings, remote key bindings
 │   ├── local/                          # Room DB (v11, WAL + indexes), DataStore prefs

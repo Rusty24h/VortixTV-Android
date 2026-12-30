@@ -67,6 +67,7 @@ import com.example.data.model.ContentType
 import com.example.data.model.ProgramReminderEntity
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.VortixSettings
+import com.example.i18n.tr
 import com.example.player.VortixPlayerFactory
 import com.example.ui.components.VortixGlassPanel
 import com.example.ui.components.VortixLiveDotBadge
@@ -216,7 +217,7 @@ fun PersistentMiniPlayerOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .clickable(
-                    onClickLabel = "Expand fullscreen",
+                    onClickLabel = tr("and_mv_fullscreen"),
                     onClick = { onExpandFullscreen(exoPlayer.currentPosition.coerceAtLeast(0L)) }
                 )
                 .testTag("mini_player_video_surface")
@@ -250,7 +251,7 @@ fun PersistentMiniPlayerOverlay(
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             if (session.isCatchUp) {
-                VortixStatusBadge(text = "CATCH-UP", tint = CatchUpSky)
+                VortixStatusBadge(text = tr("and_catchup_badge"), tint = CatchUpSky)
             } else if (session.stream.contentType == ContentType.LIVE) {
                 VortixLiveDotBadge()
             }
@@ -288,7 +289,7 @@ fun PersistentMiniPlayerOverlay(
             ) {
                 VortixTvIconButton(
                     icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                    contentDescription = if (isMuted) "Unmute mini-player" else "Mute mini-player",
+                    contentDescription = if (isMuted) tr("remote_unmuted") else tr("remote_muted"),
                     tint = if (isMuted) RecordingRose else Color.White,
                     selected = isMuted,
                     size = btnSize,
@@ -298,7 +299,7 @@ fun PersistentMiniPlayerOverlay(
                 )
                 VortixTvIconButton(
                     icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause mini-player" else "Play mini-player",
+                    contentDescription = if (isPlaying) tr("and_paused") else tr("help_play"),
                     tint = Color.White,
                     size = btnSize,
                     iconSize = btnIconSize,
@@ -315,7 +316,7 @@ fun PersistentMiniPlayerOverlay(
             ) {
                 VortixTvIconButton(
                     icon = Icons.Default.Fullscreen,
-                    contentDescription = "Expand fullscreen",
+                    contentDescription = tr("and_mv_fullscreen"),
                     tint = colors.accentGlow,
                     size = btnSize,
                     iconSize = btnIconSize,
@@ -324,7 +325,7 @@ fun PersistentMiniPlayerOverlay(
                 )
                 VortixTvIconButton(
                     icon = Icons.Default.Close,
-                    contentDescription = "Close mini-player",
+                    contentDescription = tr("btn_close"),
                     tint = Color.White,
                     size = btnSize,
                     iconSize = btnIconSize,
@@ -378,7 +379,7 @@ fun ProgramReminderAlertBanner(
                 ) {
                     Icon(
                         imageVector = Icons.Default.NotificationsActive,
-                        contentDescription = "Program reminder",
+                        contentDescription = tr("and_reminder_badge"),
                         tint = RatingGold,
                         modifier = Modifier.size(22.dp)
                     )
@@ -389,7 +390,7 @@ fun ProgramReminderAlertBanner(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "STARTING NOW • ${reminder.channelTitle}",
+                        text = tr("and_starting_now", "channel" to reminder.channelTitle),
                         style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold),
                         color = RatingGold,
                         maxLines = 1,
@@ -410,7 +411,7 @@ fun ProgramReminderAlertBanner(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 VortixTvButton(
-                    label = "Switch Now",
+                    label = tr("and_switch_now"),
                     leadingIcon = Icons.Default.PlayArrow,
                     primary = true,
                     compact = true,
@@ -420,7 +421,7 @@ fun ProgramReminderAlertBanner(
                         .testTag("reminder_switch_now_button")
                 )
                 VortixTvButton(
-                    label = "Dismiss",
+                    label = tr("and_dismiss"),
                     leadingIcon = Icons.Default.Close,
                     compact = true,
                     onClick = onDismiss,
