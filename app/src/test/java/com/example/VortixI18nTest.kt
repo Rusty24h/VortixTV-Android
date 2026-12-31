@@ -16,7 +16,7 @@ import java.io.File
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class VortixI18nTest {
 
     private val placeholderRegex = Regex("""\{[a-zA-Z0-9_]+\}""")
