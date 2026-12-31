@@ -51,7 +51,12 @@ data class VideoQualityOption(
     val bitrateKbps: Int,
     val group: TrackGroup,
     val trackIndex: Int,
-    val isSelected: Boolean
+    val isSelected: Boolean,
+    val shortLabel: String = if (height >= 2160) "4K" else if (height > 0) "${height}p" else "HD",
+    val width: Int = 0,
+    val frameRate: Float = 0f,
+    val codec: String = "",
+    val isSupported: Boolean = true
 )
 
 @OptIn(UnstableApi::class)
@@ -186,14 +191,18 @@ object VortixPlayerFactory {
         resolvedUrl: String,
         startPositionMs: Long = 0L,
         localSubtitleUri: Uri? = null,
-        defaultUserAgent: String = "VortixTV-Android/2.0 (ExoPlayer/Media3)"
+        defaultUserAgent: String = "VortixTV-Android/2.0 (ExoPlayer/Media3)",
+        credentialRefresher: ((reason: String) -> RefreshedStreamCredentials?)? = null,
+        onSessionCreated: ((StreamSessionState) -> Unit)? = null
     ) {
         val mediaSourceFactory = VortixDrmEngine.buildMediaSourceFactory(
             context = context,
             okHttpClient = okHttpClient,
             stream = stream,
             defaultUserAgent = defaultUserAgent,
-            resolvedUrl = resolvedUrl
+            resolvedUrl = resolvedUrl,
+            credentialRefresher = credentialRefresher,
+            onSessionCreated = onSessionCreated
         )
         val mediaItem = VortixDrmEngine.buildMediaItem(stream, resolvedUrl, localSubtitleUri)
         val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
@@ -203,7 +212,13 @@ object VortixPlayerFactory {
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .build()
         }
-        player.setMediaSource(mediaSource, startPositionMs.coerceAtLeast(0L))
+        if (startPositionMs > 0L) {
+            player.setMediaSource(mediaSource, startPositionMs)
+        } else {
+            // Reset to default position (C.TIME_UNSET) so live DASH/HLS DVR streams start at the live edge
+            // instead of 00:00 (which lands hours behind live and triggers ERROR_CODE_BEHIND_LIVE_WINDOW).
+            player.setMediaSource(mediaSource, /* resetPosition= */ true)
+        }
         player.prepare()
         player.playWhenReady = true
     }
@@ -323,34 +338,69 @@ object VortixPlayerFactory {
     }
 
     fun extractVideoQualities(player: ExoPlayer): List<VideoQualityOption> {
-        val list = ArrayList<VideoQualityOption>()
+        val supportedList = ArrayList<VideoQualityOption>()
+        val fallbackAll = ArrayList<VideoQualityOption>()
         player.currentTracks.groups.forEachIndexed { gIdx, group ->
             if (group.type == C.TRACK_TYPE_VIDEO) {
                 for (i in 0 until group.length) {
                     val fmt = group.getTrackFormat(i)
                     if (fmt.height <= 0 && fmt.bitrate <= 0) continue
+                    val supported = group.isTrackSupported(i)
                     val kbps = (fmt.bitrate / 1000).coerceAtLeast(0)
+                    val fps = fmt.frameRate.takeIf { it > 0f } ?: 0f
+                    val shortCodec = formatShortCodecLabel(fmt.sampleMimeType, fmt.codecs)
+                    val shortRes = when {
+                        fmt.height >= 2160 -> "4K"
+                        fmt.height > 0 -> "${fmt.height}p"
+                        kbps > 0 -> "${kbps}k"
+                        else -> "Video"
+                    }
                     val resLabel = when {
                         fmt.height >= 2160 -> "4K (${fmt.height}p)"
                         fmt.height > 0 -> "${fmt.height}p"
                         else -> "Video"
                     }
-                    val label = if (kbps > 0) "$resLabel • ${kbps}k" else resLabel
-                    list.add(
-                        VideoQualityOption(
-                            id = "v_${gIdx}_$i",
-                            label = label,
-                            height = fmt.height,
-                            bitrateKbps = kbps,
-                            group = group.mediaTrackGroup,
-                            trackIndex = i,
-                            isSelected = group.isTrackSelected(i)
-                        )
+                    val detailParts = ArrayList<String>(4)
+                    detailParts.add(resLabel)
+                    if (fps >= 20f) {
+                        val fpsInt = kotlin.math.round(fps).toInt()
+                        detailParts.add("${fpsInt}fps")
+                    }
+                    if (kbps >= 1000) {
+                        detailParts.add(String.format(Locale.US, "%.1f Mbps", kbps / 1000.0))
+                    } else if (kbps > 0) {
+                        detailParts.add("${kbps} kbps")
+                    }
+                    if (shortCodec.isNotEmpty()) {
+                        detailParts.add(shortCodec)
+                    }
+                    val opt = VideoQualityOption(
+                        id = "v_${gIdx}_$i",
+                        label = detailParts.joinToString(" • "),
+                        height = fmt.height,
+                        bitrateKbps = kbps,
+                        group = group.mediaTrackGroup,
+                        trackIndex = i,
+                        isSelected = group.isTrackSelected(i),
+                        shortLabel = shortRes,
+                        width = fmt.width.coerceAtLeast(0),
+                        frameRate = fps,
+                        codec = shortCodec,
+                        isSupported = supported
                     )
+                    fallbackAll.add(opt)
+                    if (supported) {
+                        supportedList.add(opt)
+                    }
                 }
             }
         }
-        return list.sortedWith(compareByDescending<VideoQualityOption> { it.height }.thenByDescending { it.bitrateKbps })
+        val source = if (supportedList.isNotEmpty()) supportedList else fallbackAll
+        return source.sortedWith(
+            compareByDescending<VideoQualityOption> { it.height }
+                .thenByDescending { it.bitrateKbps }
+                .thenByDescending { it.frameRate }
+        )
     }
 
     fun isVideoQualityAuto(player: ExoPlayer): Boolean {
@@ -360,7 +410,11 @@ object VortixPlayerFactory {
     fun selectVideoQuality(player: ExoPlayer, option: VideoQualityOption) {
         val params = player.trackSelectionParameters
             .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setOverrideForType(TrackSelectionOverride(option.group, option.trackIndex))
+            .setForceHighestSupportedBitrate(false)
+            .setForceLowestBitrate(false)
             .build()
         player.trackSelectionParameters = params
     }
@@ -368,9 +422,43 @@ object VortixPlayerFactory {
     fun resetVideoQualityToAuto(player: ExoPlayer) {
         val params = player.trackSelectionParameters
             .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setForceHighestSupportedBitrate(false)
+            .setForceLowestBitrate(false)
             .build()
         player.trackSelectionParameters = params
+    }
+
+    fun activeVideoQualityShortLabel(
+        player: ExoPlayer,
+        qualities: List<VideoQualityOption>,
+        isAuto: Boolean
+    ): String {
+        val activeHeight = player.videoFormat?.height?.takeIf { it > 0 }
+            ?: qualities.firstOrNull { it.isSelected }?.height
+            ?: 0
+        val resTag = when {
+            activeHeight >= 2160 -> "4K"
+            activeHeight > 0 -> "${activeHeight}p"
+            else -> ""
+        }
+        return if (isAuto) {
+            if (resTag.isNotEmpty()) "Auto ($resTag)" else "Auto"
+        } else {
+            resTag.ifEmpty { qualities.firstOrNull { it.isSelected }?.shortLabel ?: "HD" }
+        }
+    }
+
+    private fun formatShortCodecLabel(mime: String?, codecs: String?): String {
+        val m = (mime.orEmpty() + " " + codecs.orEmpty()).lowercase(Locale.US)
+        return when {
+            m.contains("hevc") || m.contains("h265") || m.contains("hvc1") || m.contains("hev1") -> "HEVC"
+            m.contains("av01") -> "AV1"
+            m.contains("vp9") || m.contains("vp09") -> "VP9"
+            m.contains("avc") || m.contains("h264") || m.contains("avc1") -> "AVC"
+            else -> ""
+        }
     }
 
     private fun formatCodecLabel(mime: String?, codecs: String?): String {

@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
@@ -125,6 +126,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaSession
@@ -150,6 +152,8 @@ import com.example.player.AudioSyncOffsetProcessor
 import com.example.player.ChapterSkipDetector
 import com.example.player.ExternalPlayerLauncher
 import com.example.player.MediaChapterMarker
+import com.example.player.RefreshedStreamCredentials
+import com.example.player.StreamSessionState
 import com.example.player.TrackOption
 import com.example.player.VideoAspectMode
 import com.example.player.VideoQualityOption
@@ -171,9 +175,12 @@ import com.example.ui.theme.RatingGold
 import com.example.ui.theme.RecordingRose
 import com.example.ui.theme.VortixMonoStyle
 import com.example.ui.viewmodel.PlaybackSession
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -199,17 +206,24 @@ private fun VideoAspectMode.localizedLabel(): String = when (this) {
 }
 
 @OptIn(UnstableApi::class)
-private fun formatPlaybackError(error: PlaybackException): Pair<String, String> {
+private fun extractHttpStatusCode(error: PlaybackException): Int {
     var cause: Throwable? = error.cause
-    var httpCode = -1
     while (cause != null) {
         if (cause is HttpDataSource.InvalidResponseCodeException) {
-            httpCode = cause.responseCode
-            break
+            return cause.responseCode
         }
         cause = cause.cause
     }
+    return -1
+}
+
+@OptIn(UnstableApi::class)
+private fun formatPlaybackError(error: PlaybackException): Pair<String, String> {
+    val httpCode = extractHttpStatusCode(error)
     return when {
+        httpCode == 450 || httpCode == 451 ->
+            "Geo-Blocked / Region Restricted (HTTP $httpCode)" to
+                "This stream CDN restricts playback to a specific country/region or blocks VPN/datacenter IPs (HTTP $httpCode). Connect from an allowed region/ISP, or try another link."
         httpCode == 458 ->
             VortixI18n.t("and_err_458_title") to VortixI18n.t("and_err_458_msg")
         httpCode == 401 || httpCode == 403 ->
@@ -245,6 +259,7 @@ fun FullscreenPlayerScreen(
     isFavorite: Boolean,
     isRecordingActive: Boolean,
     resolvePlayableUrl: suspend (StreamItemEntity) -> String,
+    onRefreshStream: suspend (StreamItemEntity) -> Pair<StreamItemEntity, String> = { it to resolvePlayableUrl(it) },
     effectiveUserAgentFor: (StreamItemEntity) -> String = { settings.userAgentPreset.headerValue },
     onlineSubtitleResults: List<OnlineSubtitleResult> = emptyList(),
     isSearchingOnlineSubtitles: Boolean = false,
@@ -344,15 +359,26 @@ fun FullscreenPlayerScreen(
         VortixDrmEngine.extractFailoverCandidates(session.stream)
     }
     var candidateIndex by remember(session.stream.id, session.resolvedUrl) { mutableIntStateOf(0) }
+    var refreshedCandidateOverride by remember(session.stream.id, session.resolvedUrl) { mutableStateOf<StreamItemEntity?>(null) }
     var manualUrlOverride by remember(session.stream.id, session.resolvedUrl) { mutableStateOf<String?>(null) }
     var failoverNotice by remember(session.stream.id, session.resolvedUrl) { mutableStateOf<String?>(null) }
     var quickToast by remember { mutableStateOf<String?>(null) }
     var autoReconnectAttempted by remember(session.stream.id, session.resolvedUrl) { mutableStateOf(false) }
+    var authRefreshCount by remember(session.stream.id, session.resolvedUrl) { mutableIntStateOf(0) }
+    var lastAuthRefreshWindowMs by remember(session.stream.id, session.resolvedUrl) { mutableLongStateOf(0L) }
     var softwareDecoderFallback by remember(session.stream.id, session.resolvedUrl) { mutableStateOf(false) }
     var reconnectNonce by remember(session.stream.id, session.resolvedUrl) { mutableIntStateOf(0) }
+    var activeStreamSession by remember(session.stream.id, session.resolvedUrl) { mutableStateOf<StreamSessionState?>(null) }
 
-    val activeCandidate = failoverCandidates.getOrNull(candidateIndex) ?: session.stream
-    val activeUrl = manualUrlOverride ?: if (candidateIndex == 0) session.resolvedUrl else activeCandidate.streamUrl
+    val baseCandidate = failoverCandidates.getOrNull(candidateIndex) ?: session.stream
+    val activeCandidate = refreshedCandidateOverride ?: baseCandidate
+    val activeUrl = manualUrlOverride ?: if (refreshedCandidateOverride != null) {
+        refreshedCandidateOverride!!.streamUrl
+    } else if (candidateIndex == 0) {
+        session.resolvedUrl
+    } else {
+        activeCandidate.streamUrl
+    }
 
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -375,6 +401,7 @@ fun FullscreenPlayerScreen(
     var showTelemetry by remember { mutableStateOf(false) }
     var showMiniZap by remember { mutableStateOf(false) }
     var showTrackPanel by remember { mutableStateOf(false) }
+    var showQualityPanel by remember { mutableStateOf(false) }
 
     LaunchedEffect(effectiveInPip) {
         if (effectiveInPip) {
@@ -382,12 +409,14 @@ fun FullscreenPlayerScreen(
             showTelemetry = false
             showMiniZap = false
             showTrackPanel = false
+            showQualityPanel = false
         }
     }
 
     var telemetry by remember { mutableStateOf(StreamTelemetry()) }
     var videoQualities by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
     var isAutoQuality by remember { mutableStateOf(true) }
+    var activeQualityLabel by remember(session.stream.id, session.resolvedUrl) { mutableStateOf("Auto") }
     var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
 
@@ -414,6 +443,7 @@ fun FullscreenPlayerScreen(
     val errorRetryFocusRequester = remember { FocusRequester() }
     val miniZapFocusRequester = remember { FocusRequester() }
     val trackPanelFocusRequester = remember { FocusRequester() }
+    val qualityPanelFocusRequester = remember { FocusRequester() }
     val clockPattern = if (settings.use24HourClock) "HH:mm" else "h:mm a"
     val clockFmt = remember(clockPattern) { SimpleDateFormat(clockPattern, Locale.getDefault()) }
     var clockText by remember { mutableStateOf(clockFmt.format(Date())) }
@@ -507,6 +537,7 @@ fun FullscreenPlayerScreen(
 
     BackHandler {
         when {
+            showQualityPanel -> showQualityPanel = false
             showMiniZap -> showMiniZap = false
             showTrackPanel -> showTrackPanel = false
             settings.minimizeToMiniPlayerOnBack && onMinimizeToMiniPlayer != null -> {
@@ -542,10 +573,11 @@ fun FullscreenPlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, showMiniZap, showTrackPanel, playbackErrorTitle) {
+    LaunchedEffect(showControls, showMiniZap, showTrackPanel, showQualityPanel, playbackErrorTitle) {
         delay(80L)
         when {
             playbackErrorTitle != null -> runCatching { errorRetryFocusRequester.requestFocus() }
+            showQualityPanel -> runCatching { qualityPanelFocusRequester.requestFocus() }
             showMiniZap -> runCatching { miniZapFocusRequester.requestFocus() }
             showTrackPanel -> runCatching { trackPanelFocusRequester.requestFocus() }
             showControls -> runCatching { playPauseFocusRequester.requestFocus() }
@@ -594,9 +626,77 @@ fun FullscreenPlayerScreen(
             resolvedUrl = activeUrl,
             startPositionMs = resumeAt,
             localSubtitleUri = session.localSubtitleUri,
-            defaultUserAgent = effectiveUserAgentFor(activeCandidate)
+            defaultUserAgent = effectiveUserAgentFor(activeCandidate),
+            credentialRefresher = { _ ->
+                runCatching {
+                    runBlocking(Dispatchers.IO) {
+                        val (freshEntity, freshUrl) = onRefreshStream(activeCandidate)
+                        val freshHeaders = VortixDrmEngine.parseJsonMap(freshEntity.httpHeadersJson)
+                        val freshCookie = freshHeaders.entries
+                            .firstOrNull { it.key.equals("Cookie", ignoreCase = true) }?.value.orEmpty()
+                        val freshAuthQ = VortixDrmEngine.extractAuthQueryFromUrl(freshUrl)
+                        val exp = listOf(
+                            VortixDrmEngine.parseTokenExpiryEpochSec(freshUrl),
+                            VortixDrmEngine.parseTokenExpiryEpochSec(freshCookie)
+                        ).filter { it > 0L }.minOrNull() ?: 0L
+                        RefreshedStreamCredentials(
+                            streamUrl = freshUrl,
+                            cookieHeader = freshCookie,
+                            authQuery = freshAuthQ,
+                            expiryEpochSec = exp
+                        )
+                    }
+                }.getOrNull()
+            },
+            onSessionCreated = { createdSession ->
+                activeStreamSession = createdSession
+            }
         )
         exoPlayer.setPlaybackSpeed(playbackSpeed)
+    }
+
+    // Proactive background CDN cookie/token refresh before Akamai/JioTV tokens expire mid-stream
+    LaunchedEffect(activeStreamSession, settings.autoReconnectStream, session.stream.id, candidateIndex) {
+        val streamSess = activeStreamSession ?: return@LaunchedEffect
+        if (!settings.autoReconnectStream || session.stream.contentType != ContentType.LIVE) return@LaunchedEffect
+        val hasTokenOrCookie = streamSess.earliestExpiryEpochSec.get() > 0L ||
+            streamSess.runtimeAuthQuery.get().isNotBlank() ||
+            streamSess.carriedCookies.get().isNotBlank() ||
+            activeCandidate.httpHeadersJson.contains("cookie", ignoreCase = true) ||
+            activeUrl.contains("hdnea", ignoreCase = true) ||
+            activeUrl.contains("hdntl", ignoreCase = true) ||
+            activeUrl.contains("workers.dev", ignoreCase = true) ||
+            activeUrl.contains("slivcdn.com", ignoreCase = true) ||
+            activeUrl.contains("cdn.jio.com", ignoreCase = true)
+        if (!hasTokenOrCookie) return@LaunchedEffect
+
+        val effectiveUa = effectiveUserAgentFor(activeCandidate)
+        while (true) {
+            val expSec = streamSess.earliestExpiryEpochSec.get()
+            val delayMs = if (expSec > 0L) {
+                val remMs = (expSec * 1000L) - System.currentTimeMillis()
+                if (remMs > 30_000L) {
+                    val leadMs = minOf(90_000L, remMs / 4L)
+                    (remMs - leadMs).coerceIn(45_000L, 8 * 60_000L)
+                } else {
+                    45_000L
+                }
+            } else {
+                8 * 60_000L
+            }
+            delay(delayMs)
+            withContext(Dispatchers.IO) {
+                streamSess.coalescedRefresh("scheduled", okHttpClient, effectiveUa)
+            }
+        }
+    }
+
+    // Reset HTTP 401/403 recovery budget after 30s of sustained healthy playback
+    LaunchedEffect(isPlaying, playbackErrorTitle, reconnectNonce) {
+        if (isPlaying && playbackErrorTitle == null && authRefreshCount > 0) {
+            delay(30_000L)
+            authRefreshCount = 0
+        }
     }
 
     LaunchedEffect(failoverNotice) {
@@ -637,8 +737,8 @@ fun FullscreenPlayerScreen(
     }
 
     // Auto-hide OSD controls after configured osdTimeoutSeconds
-    LaunchedEffect(showControls, isPlaying, showMiniZap, showTrackPanel, playbackErrorTitle, interactionNonce, settings.osdTimeoutSeconds) {
-        if (showControls && isPlaying && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+    LaunchedEffect(showControls, isPlaying, showMiniZap, showTrackPanel, showQualityPanel, playbackErrorTitle, interactionNonce, settings.osdTimeoutSeconds) {
+        if (showControls && isPlaying && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
             delay(settings.osdTimeoutSeconds * 1000L)
             showControls = false
         }
@@ -664,10 +764,19 @@ fun FullscreenPlayerScreen(
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                videoQualities = VortixPlayerFactory.extractVideoQualities(exoPlayer)
-                isAutoQuality = VortixPlayerFactory.isVideoQualityAuto(exoPlayer)
+                val extracted = VortixPlayerFactory.extractVideoQualities(exoPlayer)
+                val autoMode = VortixPlayerFactory.isVideoQualityAuto(exoPlayer)
+                videoQualities = extracted
+                isAutoQuality = autoMode
+                activeQualityLabel = VortixPlayerFactory.activeVideoQualityShortLabel(exoPlayer, extracted, autoMode)
                 audioTracks = VortixPlayerFactory.extractTracks(exoPlayer, C.TRACK_TYPE_AUDIO)
                 subtitleTracks = VortixPlayerFactory.extractTracks(exoPlayer, C.TRACK_TYPE_TEXT)
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.height > 0) {
+                    activeQualityLabel = VortixPlayerFactory.activeVideoQualityShortLabel(exoPlayer, videoQualities, isAutoQuality)
+                }
             }
 
             override fun onMetadata(metadata: Metadata) {
@@ -680,8 +789,42 @@ fun FullscreenPlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    playbackErrorTitle = null
+                    playbackErrorDetail = null
+                    isBuffering = true
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                    return
+                }
+                val httpCode = extractHttpStatusCode(error)
+                if (settings.autoReconnectStream && (httpCode == 401 || httpCode == 403)) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastAuthRefreshWindowMs > 90_000L) {
+                        authRefreshCount = 0
+                        lastAuthRefreshWindowMs = now
+                    }
+                    if (authRefreshCount < 2) {
+                        authRefreshCount += 1
+                        failoverNotice = VortixI18n.t("and_refreshing_token")
+                        isBuffering = true
+                        playbackErrorTitle = null
+                        playbackErrorDetail = null
+                        coroutineScope.launch {
+                            val (freshEntity, freshUrl) = runCatching { onRefreshStream(activeCandidate) }
+                                .getOrDefault(activeCandidate to activeUrl)
+                            refreshedCandidateOverride = freshEntity
+                            manualUrlOverride = freshUrl
+                            delay(500L)
+                            reconnectNonce++
+                        }
+                        return
+                    }
+                }
                 if (candidateIndex + 1 < failoverCandidates.size) {
                     val nextIdx = candidateIndex + 1
+                    refreshedCandidateOverride = null
                     manualUrlOverride = null
                     candidateIndex = nextIdx
                     failoverNotice = VortixI18n.t("and_backup_stream_n", "cur" to (nextIdx + 1), "total" to failoverCandidates.size)
@@ -839,6 +982,7 @@ fun FullscreenPlayerScreen(
             showMiniZap = !showMiniZap
             if (showMiniZap) {
                 showTrackPanel = false
+                showQualityPanel = false
                 showControls = false
             }
             true
@@ -847,6 +991,7 @@ fun FullscreenPlayerScreen(
             showTrackPanel = !showTrackPanel
             if (showTrackPanel) {
                 showMiniZap = false
+                showQualityPanel = false
                 showControls = false
             }
             true
@@ -911,6 +1056,7 @@ fun FullscreenPlayerScreen(
                 "info" -> showTelemetry = !showTelemetry
                 "pip" -> if (canEnterPip) onEnterPip()
                 "back" -> when {
+                    showQualityPanel -> showQualityPanel = false
                     showMiniZap -> showMiniZap = false
                     showTrackPanel -> showTrackPanel = false
                     settings.minimizeToMiniPlayerOnBack && onMinimizeToMiniPlayer != null -> {
@@ -1017,13 +1163,13 @@ fun FullscreenPlayerScreen(
                                 if (num != null && num > 0) onJumpToChannelNumber(num)
                                 return@onPreviewKeyEvent true
                             }
-                            if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
                                 showControls = true
                                 return@onPreviewKeyEvent true
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_UP -> {
-                            if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
                                 if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_UP, remoteBindings))) {
                                     return@onPreviewKeyEvent true
                                 }
@@ -1032,7 +1178,7 @@ fun FullscreenPlayerScreen(
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
                                 if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_DOWN, remoteBindings))) {
                                     return@onPreviewKeyEvent true
                                 }
@@ -1041,7 +1187,7 @@ fun FullscreenPlayerScreen(
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
                                 if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_LEFT, remoteBindings))) {
                                     return@onPreviewKeyEvent true
                                 }
@@ -1050,6 +1196,7 @@ fun FullscreenPlayerScreen(
                                 } else if (guideChannels.isNotEmpty()) {
                                     showMiniZap = true
                                     showTrackPanel = false
+                                    showQualityPanel = false
                                     showControls = false
                                 } else {
                                     showControls = true
@@ -1058,7 +1205,7 @@ fun FullscreenPlayerScreen(
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (!showControls && !showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
+                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
                                 if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_RIGHT, remoteBindings))) {
                                     return@onPreviewKeyEvent true
                                 }
@@ -1103,22 +1250,23 @@ fun FullscreenPlayerScreen(
             onRelease = { it.player = null },
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(isScreenLocked, effectiveInPip, durationMs, session.channelList.size, showMiniZap, showTrackPanel) {
+                .pointerInput(isScreenLocked, effectiveInPip, durationMs, session.channelList.size, showMiniZap, showTrackPanel, showQualityPanel) {
                     if (effectiveInPip) return@pointerInput
                     detectTapGestures(
                         onTap = {
                             if (isScreenLocked) {
                                 showUnlockPill = true
-                            } else if (showMiniZap || showTrackPanel) {
+                            } else if (showMiniZap || showTrackPanel || showQualityPanel) {
                                 showMiniZap = false
                                 showTrackPanel = false
+                                showQualityPanel = false
                             } else {
                                 showControls = !showControls
                                 interactionNonce++
                             }
                         },
                         onDoubleTap = { offset ->
-                            if (isScreenLocked || showMiniZap || showTrackPanel) return@detectTapGestures
+                            if (isScreenLocked || showMiniZap || showTrackPanel || showQualityPanel) return@detectTapGestures
                             val third = size.width / 3f
                             when {
                                 offset.x < third -> {
@@ -1279,7 +1427,7 @@ fun FullscreenPlayerScreen(
 
         // Stream Telemetry HUD
         AnimatedVisibility(
-            visible = !effectiveInPip && showTelemetry && !showTrackPanel,
+            visible = !effectiveInPip && showTelemetry && !showTrackPanel && !showQualityPanel,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1318,7 +1466,7 @@ fun FullscreenPlayerScreen(
         }
 
         // Actionable Error Recovery Overlay (decodes HTTP 458 / 401 / 404 / DRM + Refresh Link + HLS↔TS + Hide Dead Channel)
-        if (!effectiveInPip && playbackErrorTitle != null && !showMiniZap && !showTrackPanel) {
+        if (!effectiveInPip && playbackErrorTitle != null && !showMiniZap && !showTrackPanel && !showQualityPanel) {
             VortixGlassPanel(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -1356,11 +1504,14 @@ fun FullscreenPlayerScreen(
                             onClick = {
                                 playbackErrorTitle = null
                                 playbackErrorDetail = null
+                                authRefreshCount = 0
                                 isBuffering = true
                                 failoverNotice = VortixI18n.t("and_refreshing_token")
                                 coroutineScope.launch {
-                                    val fresh = runCatching { resolvePlayableUrl(activeCandidate) }.getOrDefault(activeUrl)
-                                    manualUrlOverride = fresh
+                                    val (freshEntity, freshUrl) = runCatching { onRefreshStream(activeCandidate) }
+                                        .getOrDefault(activeCandidate to activeUrl)
+                                    refreshedCandidateOverride = freshEntity
+                                    manualUrlOverride = freshUrl
                                     reconnectNonce++
                                 }
                             },
@@ -1721,8 +1872,14 @@ fun FullscreenPlayerScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 ) {
-                    // TiviMate-Style Recent Channels Quick-Switcher Strip
-                    if (session.stream.contentType == ContentType.LIVE && !showMiniZap && !showTrackPanel && recentChannels.size > 1) {
+                    // TiviMate-Style Recent Channels Quick-Switcher Strip (hidden during error card so buttons never overlap)
+                    if (session.stream.contentType == ContentType.LIVE &&
+                        playbackErrorTitle == null &&
+                        !showMiniZap &&
+                        !showTrackPanel &&
+                        !showQualityPanel &&
+                        recentChannels.size > 1
+                    ) {
                         val others = remember(recentChannels, session.stream.id) {
                             recentChannels.filter { it.id != session.stream.id }.take(6)
                         }
@@ -1864,6 +2021,22 @@ fun FullscreenPlayerScreen(
                                         }
                                     }
                                 }
+                                if (videoQualities.isNotEmpty()) {
+                                    VortixTvButton(
+                                        label = activeQualityLabel,
+                                        leadingIcon = Icons.Default.HighQuality,
+                                        primary = !isAutoQuality,
+                                        compact = true,
+                                        onClick = {
+                                            val next = !showQualityPanel
+                                            showQualityPanel = next
+                                            showTrackPanel = false
+                                            showMiniZap = false
+                                            if (next) showControls = false
+                                        },
+                                        modifier = Modifier.testTag("player_quality_button")
+                                    )
+                                }
                                 VortixTvButton(
                                     label = aspectMode.localizedLabel(),
                                     leadingIcon = Icons.Default.AspectRatio,
@@ -1890,6 +2063,7 @@ fun FullscreenPlayerScreen(
                                             val next = !showMiniZap
                                             showMiniZap = next
                                             showTrackPanel = false
+                                            showQualityPanel = false
                                             if (next) showControls = false
                                         },
                                         modifier = Modifier.testTag("player_minizap_button")
@@ -1903,6 +2077,7 @@ fun FullscreenPlayerScreen(
                                         val next = !showTrackPanel
                                         showTrackPanel = next
                                         showMiniZap = false
+                                        showQualityPanel = false
                                         if (next) showControls = false
                                     },
                                     modifier = Modifier.testTag("player_tracks_button")
@@ -2002,7 +2177,7 @@ fun FullscreenPlayerScreen(
                                     }
                                     if (liveBehindMs > 8_000L) {
                                         VortixTvButton(
-                                            label = tr("and_timeshift_behind", "time" to formatMillis(liveBehindMs)),
+                                            label = "−${formatMillis(liveBehindMs)} • ${tr("and_nav_live_short")}",
                                             primary = true,
                                             compact = true,
                                             onClick = {
@@ -2069,6 +2244,22 @@ fun FullscreenPlayerScreen(
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (videoQualities.isNotEmpty()) {
+                                    VortixTvButton(
+                                        label = activeQualityLabel,
+                                        leadingIcon = Icons.Default.HighQuality,
+                                        primary = !isAutoQuality,
+                                        compact = true,
+                                        onClick = {
+                                            val next = !showQualityPanel
+                                            showQualityPanel = next
+                                            showTrackPanel = false
+                                            showMiniZap = false
+                                            if (next) showControls = false
+                                        },
+                                        modifier = Modifier.testTag("player_quality_button")
+                                    )
+                                }
                                 VortixTvButton(
                                     label = aspectMode.localizedLabel(),
                                     leadingIcon = Icons.Default.AspectRatio,
@@ -2089,6 +2280,7 @@ fun FullscreenPlayerScreen(
                                             val next = !showMiniZap
                                             showMiniZap = next
                                             showTrackPanel = false
+                                            showQualityPanel = false
                                             if (next) showControls = false
                                         },
                                         modifier = Modifier.testTag("player_minizap_button")
@@ -2102,6 +2294,7 @@ fun FullscreenPlayerScreen(
                                         val next = !showTrackPanel
                                         showTrackPanel = next
                                         showMiniZap = false
+                                        showQualityPanel = false
                                         if (next) showControls = false
                                     },
                                     modifier = Modifier.testTag("player_tracks_button")
@@ -2340,6 +2533,51 @@ fun FullscreenPlayerScreen(
                         }
                     }
 
+                    // Video Quality placed at top for immediate access on DRM DASH & adaptive HLS streams
+                    if (videoQualities.isNotEmpty()) {
+                        item {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.HighQuality, contentDescription = null, tint = colors.accentGlow, modifier = Modifier.size(16.dp))
+                                Text(tr("and_video_quality"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            }
+                        }
+                        item {
+                            VortixPillChip(
+                                label = tr("and_auto_adaptive"),
+                                selected = isAutoQuality,
+                                compact = true,
+                                onClick = {
+                                    VortixPlayerFactory.resetVideoQualityToAuto(exoPlayer)
+                                    isAutoQuality = true
+                                    activeQualityLabel = VortixPlayerFactory.activeVideoQualityShortLabel(exoPlayer, videoQualities, true)
+                                    quickToast = "${VortixI18n.t("and_video_quality")}: ${VortixI18n.t("and_auto_adaptive")}"
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(trackPanelFocusRequester)
+                                    .testTag("player_quality_auto")
+                            )
+                        }
+                        items(videoQualities, key = { "tp_${it.id}" }) { q ->
+                            VortixPillChip(
+                                label = q.label,
+                                selected = !isAutoQuality && q.isSelected,
+                                compact = true,
+                                onClick = {
+                                    VortixPlayerFactory.selectVideoQuality(exoPlayer, q)
+                                    isAutoQuality = false
+                                    activeQualityLabel = q.shortLabel
+                                    quickToast = "${VortixI18n.t("and_video_quality")}: ${q.label}"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        item { HorizontalDivider(color = Color.White.copy(alpha = 0.08f)) }
+                    }
+
                     // Sleep Timer Section
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2369,7 +2607,7 @@ fun FullscreenPlayerScreen(
                                             "${VortixI18n.t("qa_sleep_timer")}: ${VortixI18n.t("and_n_minutes", "n" to mins)}"
                                         }
                                     },
-                                    modifier = if (mins == 0) Modifier.focusRequester(trackPanelFocusRequester) else Modifier
+                                    modifier = if (mins == 0 && videoQualities.isEmpty()) Modifier.focusRequester(trackPanelFocusRequester) else Modifier
                                 )
                             }
                         }
@@ -2435,34 +2673,6 @@ fun FullscreenPlayerScreen(
                     }
 
                     item { HorizontalDivider(color = Color.White.copy(alpha = 0.08f)) }
-
-                    if (videoQualities.isNotEmpty()) {
-                        item { Text(tr("and_video_quality"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted) }
-                        item {
-                            VortixPillChip(
-                                label = tr("and_auto_adaptive"),
-                                selected = isAutoQuality,
-                                compact = true,
-                                onClick = {
-                                    VortixPlayerFactory.resetVideoQualityToAuto(exoPlayer)
-                                    isAutoQuality = true
-                                },
-                                modifier = Modifier.fillMaxWidth().testTag("player_quality_auto")
-                            )
-                        }
-                        items(videoQualities, key = { it.id }) { q ->
-                            VortixPillChip(
-                                label = q.label,
-                                selected = !isAutoQuality && q.isSelected,
-                                compact = true,
-                                onClick = {
-                                    VortixPlayerFactory.selectVideoQuality(exoPlayer, q)
-                                    isAutoQuality = false
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
 
                     item { Text(tr("tracks_tab_audio"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted) }
                     if (audioTracks.isEmpty()) {
@@ -2580,6 +2790,86 @@ fun FullscreenPlayerScreen(
                             sliderValue = settings.subtitleOffsetMs.toFloat(),
                             sliderRange = -5000f..5000f,
                             onSliderChange = { onUpdateSubtitleOffset((it / 250f).toLong() * 250L) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Dedicated Video Quality Picker Overlay (fast 1-tap / 1-click switching for DRM DASH & HLS streams)
+        AnimatedVisibility(
+            visible = !effectiveInPip && showQualityPanel,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .safeDrawingPadding()
+                .padding(top = 74.dp, bottom = 74.dp, end = 16.dp)
+        ) {
+            VortixGlassPanel(
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .fillMaxWidth(0.88f)
+                    .testTag("video_quality_panel")
+            ) {
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.HighQuality, contentDescription = null, tint = colors.accentGlow, modifier = Modifier.size(20.dp))
+                                Text(tr("and_video_quality"), style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            }
+                            VortixDrmBadge(activeCandidate.drmScheme)
+                        }
+                    }
+                    item {
+                        val liveDetail = if (telemetry.resolution != "—") {
+                            "${tr("and_auto_adaptive")} • ${telemetry.resolution}"
+                        } else {
+                            tr("and_auto_adaptive")
+                        }
+                        VortixPillChip(
+                            label = liveDetail,
+                            selected = isAutoQuality,
+                            compact = true,
+                            onClick = {
+                                VortixPlayerFactory.resetVideoQualityToAuto(exoPlayer)
+                                isAutoQuality = true
+                                activeQualityLabel = VortixPlayerFactory.activeVideoQualityShortLabel(exoPlayer, videoQualities, true)
+                                quickToast = "${VortixI18n.t("and_video_quality")}: ${VortixI18n.t("and_auto_adaptive")}"
+                                showQualityPanel = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(qualityPanelFocusRequester)
+                                .testTag("quality_picker_auto")
+                        )
+                    }
+                    items(videoQualities, key = { "qp_${it.id}" }) { q ->
+                        VortixPillChip(
+                            label = q.label,
+                            selected = !isAutoQuality && q.isSelected,
+                            compact = true,
+                            onClick = {
+                                VortixPlayerFactory.selectVideoQuality(exoPlayer, q)
+                                isAutoQuality = false
+                                activeQualityLabel = q.shortLabel
+                                quickToast = "${VortixI18n.t("and_video_quality")}: ${q.label}"
+                                showQualityPanel = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("quality_picker_${q.shortLabel}")
                         )
                     }
                 }

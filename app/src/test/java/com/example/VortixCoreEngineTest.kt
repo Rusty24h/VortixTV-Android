@@ -1512,4 +1512,228 @@ class VortixCoreEngineTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun sonyAndStarTokenExpiryCookieOnlyCleanUrlAndCoalesced403RecoveryWorkEndToEnd() = kotlinx.coroutines.runBlocking {
+        // 1. Token expiry parsing & expiry detection (Akamai exp=, percent-encoded exp, Max-Age, Expires)
+        val nowMs = 1_798_750_000_000L // epoch sec = 1798750000
+        assertEquals(
+            1_798_750_929L,
+            VortixDrmEngine.parseTokenExpiryEpochSec(
+                "__hdnea__=st=1798729329~exp=1798750929~acl=/bpk-tv/Star_Plus_HD_BTS/WDVLive/*~hmac=585b",
+                nowMs
+            )
+        )
+        assertEquals(
+            1_798_777_905L,
+            VortixDrmEngine.parseTokenExpiryEpochSec(
+                "https://dishmt.slivcdn.com/hls/live/2011741/SonyPalSD/master.m3u8?hdnea=exp=1798777905~acl=/*~hmac=69f9",
+                nowMs
+            )
+        )
+        assertTrue(
+            VortixDrmEngine.isTokenExpiredOrExpiringSoon(
+                streamUrl = "https://jiotvpllive.cdn.jio.com/bpk-tv/Star_Plus_HD_BTS/WDVLive/index.mpd",
+                httpHeadersJson = """{"Cookie":"__hdnea__=st=1700000000~exp=1798750060~acl=/bpk-tv/Star_Plus_HD_BTS/WDVLive/*~hmac=abc"}""",
+                leadSeconds = 120L,
+                nowMs = nowMs
+            )
+        )
+        org.junit.Assert.assertFalse(
+            VortixDrmEngine.isTokenExpiredOrExpiringSoon(
+                streamUrl = "https://jiotvpllive.cdn.jio.com/bpk-tv/Star_Plus_HD_BTS/WDVLive/index.mpd",
+                httpHeadersJson = """{"Cookie":"__hdnea__=st=1798729329~exp=1798750929~acl=/bpk-tv/Star_Plus_HD_BTS/WDVLive/*~hmac=abc"}""",
+                leadSeconds = 120L,
+                nowMs = nowMs
+            )
+        )
+
+        // 2. replaceAuthQueryInUrl replaces stale query & Akamai path hdntl while preserving other params
+        assertEquals(
+            "https://dishmt.slivcdn.com/hls/live/2011741/SonyPalSD/master.m3u8?hdnea=exp=2999999999~hmac=new&foo=1",
+            VortixDrmEngine.replaceAuthQueryInUrl(
+                "https://dishmt.slivcdn.com/hls/live/2011741/SonyPalSD/master.m3u8?hdnea=exp=1600000000~hmac=old&foo=1",
+                "hdnea=exp=2999999999~hmac=new"
+            )
+        )
+        assertEquals(
+            "https://dishmt.slivcdn.com/hls/live/hdntl=exp=2999999999~hmac=new/index.m3u8",
+            VortixDrmEngine.replaceAuthQueryInUrl(
+                "https://dishmt.slivcdn.com/hls/live/hdntl=exp=1600000000~hmac=old/index.m3u8",
+                "hdntl=exp=2999999999~hmac=new"
+            )
+        )
+
+        // 3. Expired carried cookies are pruned automatically and host-scoped
+        val sessCheck = com.example.player.StreamSessionState(entryUrl = "https://dishmt.slivcdn.com/master.m3u8")
+        sessCheck.mergeCarriedCookies(
+            extraCookies = "hdntl=exp=1600000000~hmac=expired; _alid_=keep_me",
+            nowMs = nowMs
+        )
+        val activeCk = sessCheck.getActiveCarriedCookies(nowMs = nowMs)
+        org.junit.Assert.assertFalse("Expired hdntl cookie must be pruned", activeCk.contains("hdntl="))
+        assertTrue(activeCk.contains("_alid_=keep_me"))
+        assertTrue(sessCheck.isHostMatchingSession("edge2.slivcdn.com"))
+        org.junit.Assert.assertFalse(sessCheck.isHostMatchingSession("btskeys.streamxwala.workers.dev"))
+
+        // 4. Live mock-server test:
+        //    (A) Star Plus HD (#EXTHTTP cookie-only) sends CLEAN URL without unsolicited ?__hdnea__= mutation
+        //    (B) Sony Pal 302 worker -> Akamai mid-stream HTTP 403 auto-recovers in-place via coalesced CDN re-probe
+        //    (C) M3U playlist credential refresh updates Room DB with fresh Star Plus HD cookie
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        var starRequestedQuery: String? = "UNSET"
+        var starRequestedCookie = ""
+        var sonyProbeGeneration = 0
+        var playlistFetchCount = 0
+
+        server.createContext("/bpk-tv/Star_Plus_HD_BTS/WDVLive/index.mpd") { ex ->
+            starRequestedQuery = ex.requestURI.rawQuery
+            starRequestedCookie = ex.requestHeaders.getFirst("Cookie").orEmpty()
+            // Strict JioTV+ BTS rule: reject if unsolicited query params were appended OR cookie is stale
+            val ok = starRequestedQuery.isNullOrEmpty() && starRequestedCookie.contains("hmac=fresh_star")
+            val body = if (ok) "<MPD/>".toByteArray() else "Forbidden".toByteArray()
+            ex.sendResponseHeaders(if (ok) 200 else 403, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+
+        server.createContext("/sonypal.m3u8") { ex ->
+            sonyProbeGeneration++
+            val tok = if (sonyProbeGeneration == 1) "exp=1600000000~hmac=v1" else "exp=2999999999~hmac=v2"
+            ex.responseHeaders.add("Location", "/sony/master.m3u8?hdnea=$tok")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        server.createContext("/sony/master.m3u8") { ex ->
+            val isV2 = ex.requestURI.rawQuery.orEmpty().contains("hmac=v2")
+            val sc = if (isV2) "hdntl=exp=2999999999~hmac=ck2; Path=/" else "hdntl=exp=1600000000~hmac=ck1; Path=/"
+            ex.responseHeaders.add("Set-Cookie", sc)
+            val body = "#EXTM3U\n#EXT-X-VERSION:3\nseg1.ts\n".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/sony/seg1.ts") { ex ->
+            val q = ex.requestURI.rawQuery.orEmpty()
+            val ck = ex.requestHeaders.getFirst("Cookie").orEmpty()
+            // Reject v1 token with HTTP 403; accept refreshed v2 token + fresh cookie with HTTP 200
+            val ok = q.contains("hmac=v2") && ck.contains("hmac=ck2")
+            val body = if (ok) byteArrayOf(0x47, 0x40, 0x11, 0x10) else "403".toByteArray()
+            ex.sendResponseHeaders(if (ok) 200 else 403, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+
+        server.createContext("/playlist.m3u") { ex ->
+            playlistFetchCount++
+            val hmac = if (playlistFetchCount == 1) "expired_star" else "fresh_star"
+            val exp = if (playlistFetchCount == 1) "1600000000" else "2999999999"
+            val m3u = """
+                #EXTM3U
+                #EXTINF:-1 tvg-id="1132" group-title="JioTV+ | Entertainment",Star Plus HD
+                #KODIPROP:inputstream.adaptive.manifest_type=mpd
+                #KODIPROP:inputstream.adaptive.license_type=clearkey
+                #KODIPROP:inputstream.adaptive.license_key=https://btskeys.streamxwala.workers.dev/key/1132
+                #EXTHTTP:{"User-Agent":"Pixel9/15","cookie":"__hdnea__=st=1798729329~exp=$exp~acl=/bpk-tv/Star_Plus_HD_BTS/WDVLive/*~hmac=$hmac"}
+                http://127.0.0.1:${ex.localAddress.port}/bpk-tv/Star_Plus_HD_BTS/WDVLive/index.mpd
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.sendResponseHeaders(200, m3u.size.toLong())
+            ex.responseBody.use { it.write(m3u) }
+        }
+
+        server.start()
+        try {
+            val port = server.address.port
+            val baseOk = okhttp3.OkHttpClient()
+
+            // (A) Star Plus HD cookie-only request must keep URL unmodified (no ?__hdnea__= appended)
+            val starUrl = "http://127.0.0.1:$port/bpk-tv/Star_Plus_HD_BTS/WDVLive/index.mpd"
+            val starSession = com.example.player.StreamSessionState(
+                initialAuthQuery = VortixDrmEngine.extractAuthQueryFromUrl(starUrl),
+                initialCookies = "__hdnea__=st=1798729329~exp=2999999999~acl=/bpk-tv/Star_Plus_HD_BTS/WDVLive/*~hmac=fresh_star",
+                entryUrl = starUrl,
+                streamHeaders = mapOf("Cookie" to "__hdnea__=st=1798729329~exp=2999999999~acl=/bpk-tv/Star_Plus_HD_BTS/WDVLive/*~hmac=fresh_star"),
+                isCookieOnlyInitially = true
+            )
+            val starClient = VortixDrmEngine.buildStreamOkHttpClient(baseOk, starSession, propagateAuthQuery = true)
+            starClient.newCall(
+                okhttp3.Request.Builder()
+                    .url(starUrl)
+                    .header("Cookie", "__hdnea__=st=1798729329~exp=2999999999~acl=/bpk-tv/Star_Plus_HD_BTS/WDVLive/*~hmac=fresh_star")
+                    .build()
+            ).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertTrue("Cookie-only JioTV+ BTS URL must not have ?__hdnea__= appended", starRequestedQuery.isNullOrEmpty())
+                assertTrue(starRequestedCookie.contains("hmac=fresh_star"))
+            }
+
+            // (B) Sony Pal 302 -> Akamai mid-stream HTTP 403 auto-recovers in-place with fresh token + cookie
+            val sonyEntry = "http://127.0.0.1:$port/sonypal.m3u8"
+            val sonySession = com.example.player.StreamSessionState(
+                initialAuthQuery = "",
+                entryUrl = sonyEntry,
+                streamHeaders = mapOf("User-Agent" to "Mozilla/5.0")
+            )
+            val sonyClient = VortixDrmEngine.buildStreamOkHttpClient(baseOk, sonySession, propagateAuthQuery = true, userAgent = "Mozilla/5.0")
+            sonyClient.newCall(okhttp3.Request.Builder().url(sonyEntry).build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+            }
+            sonyClient.newCall(okhttp3.Request.Builder().url("http://127.0.0.1:$port/sony/seg1.ts?hdnea=exp=1600000000~hmac=v1").build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertTrue("403 must trigger coalesced CDN re-probe to obtain fresh v2 token", sonyProbeGeneration >= 2)
+            }
+
+            // (C) VortixRepository.refreshStreamCredentials re-fetches M3U and updates expired Star Plus HD cookie in Room DB
+            val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            val memDb = androidx.room.Room.inMemoryDatabaseBuilder(ctx, com.example.data.local.VortixDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val repo = com.example.data.repository.VortixRepository(ctx, memDb, baseOk, baseOk)
+                val prov = repo.addAndSyncProvider(
+                    com.example.data.model.ProviderEntity(
+                        name = "StreamX India",
+                        type = com.example.data.model.ProviderType.M3U,
+                        url = "http://127.0.0.1:$port/playlist.m3u"
+                    )
+                ).getOrThrow()
+                val stored = memDb.streamDao().getByProviderAndType(prov.id, com.example.data.model.ContentType.LIVE).first()
+                assertTrue(stored.httpHeadersJson.contains("hmac=expired_star"))
+                assertTrue(VortixDrmEngine.isTokenExpiredOrExpiringSoon(stored.streamUrl, stored.httpHeadersJson))
+
+                val (refreshedItem, refreshedUrl) = repo.refreshStreamCredentials(stored, forcePlaylistFetch = true)
+                assertEquals(starUrl, refreshedUrl)
+                assertTrue(refreshedItem.httpHeadersJson.contains("hmac=fresh_star"))
+                val reloadedFromDb = memDb.streamDao().getById(stored.id)!!
+                assertTrue(reloadedFromDb.httpHeadersJson.contains("hmac=fresh_star"))
+            } finally {
+                memDb.close()
+            }
+
+            // (D) ClearKey MediaItem must NOT force DRM sessions on clear audio/video tracks (fixes 121 clear HLS JioTV+ channels)
+            val clearHlsJio = com.example.data.model.StreamItemEntity(
+                providerId = 1L,
+                externalId = "b4u",
+                categoryExternalId = "movies",
+                categoryName = "JioTV+ | Movies",
+                contentType = com.example.data.model.ContentType.LIVE,
+                title = "B4U Movies",
+                streamUrl = "https://jiotvmblive.cdn.jio.com/bpk-tv/b4u_movies/HLSPartner/index.m3u8",
+                drmScheme = DrmScheme.CLEARKEY,
+                drmLicenseUri = "https://mobkeys.streamxwala.workers.dev/key/182",
+                containerExt = "m3u8"
+            )
+            val ckItem = VortixDrmEngine.buildMediaItem(clearHlsJio, clearHlsJio.streamUrl)
+            val drmCfg = ckItem.localConfiguration?.drmConfiguration
+            assertNotNull(drmCfg)
+            assertTrue(
+                "ClearKey MediaItem must not force DRM sessions on clear content",
+                drmCfg!!.forcedSessionTrackTypes.isEmpty()
+            )
+            assertTrue(
+                VortixDrmEngine.isDummyClearKeyPayload(
+                    """{"base64":{"keys":[{"kty":"oct","k":"AAA","kid":"AAA"}],"type":"temporary"}}"""
+                )
+            )
+        } finally {
+            server.stop(0)
+        }
+    }
 }

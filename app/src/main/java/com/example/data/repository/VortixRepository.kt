@@ -27,8 +27,12 @@ import com.example.data.remote.EnrichedMediaMetadata
 import com.example.data.remote.StalkerPortalClient
 import com.example.data.remote.XtreamCodesClient
 import com.example.data.sync.ScheduledDvrScheduler
+import com.example.player.VortixDrmEngine
 import java.io.ByteArrayInputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +55,13 @@ class VortixRepository(
 ) {
     private val xtreamClient = XtreamCodesClient(syncOkHttpClient)
     private val stalkerClient = StalkerPortalClient(syncOkHttpClient)
+
+    private data class CachedM3uRefresh(
+        val fetchedAtMs: Long,
+        val items: List<StreamItemEntity>
+    )
+    private val m3uRefreshCache = ConcurrentHashMap<Long, CachedM3uRefresh>()
+    private val m3uRefreshLocks = ConcurrentHashMap<Long, Mutex>()
 
     private val _syncProgress = MutableStateFlow(SyncProgress())
     val syncProgress: StateFlow<SyncProgress> = _syncProgress.asStateFlow()
@@ -990,6 +1001,193 @@ class VortixRepository(
             }
         }
         item.streamUrl
+    }
+
+    /**
+     * Refreshes dynamic stream credentials (fresh signed URLs, `#EXTHTTP` Akamai `__hdnea__` cookies,
+     * and DRM license URIs/keys) for M3U, Stalker, and Xtream streams.
+     *
+     * For remote HTTP M3U playlists, coalesces & throttles playlist fetches per provider so parallel
+     * 403 retries never spam the playlist worker, and updates sibling channels in Room DB at the same time.
+     */
+    suspend fun refreshStreamCredentials(
+        item: StreamItemEntity,
+        preferredFormat: StreamOutputFormat = StreamOutputFormat.HLS,
+        forcePlaylistFetch: Boolean = false
+    ): Pair<StreamItemEntity, String> = withContext(Dispatchers.IO) {
+        val provider = database.providerDao().getById(item.providerId)
+        if (provider == null) {
+            return@withContext item to item.streamUrl
+        }
+        if (provider.type == ProviderType.STALKER || provider.type == ProviderType.XTREAM) {
+            val resolved = resolvePlayableUrl(item, preferredFormat)
+            return@withContext item to resolved
+        }
+        val playlistUrl = provider.url.trim()
+        if (provider.type != ProviderType.M3U ||
+            (!playlistUrl.startsWith("http://", ignoreCase = true) && !playlistUrl.startsWith("https://", ignoreCase = true))
+        ) {
+            return@withContext item to item.streamUrl
+        }
+
+        val lock = m3uRefreshLocks.computeIfAbsent(provider.id) { Mutex() }
+        val freshList = lock.withLock {
+            val now = System.currentTimeMillis()
+            val cached = m3uRefreshCache[provider.id]
+            val ttlMs = if (forcePlaylistFetch) 8_000L else 25_000L
+            if (cached != null && (now - cached.fetchedAtMs) < ttlMs) {
+                cached.items
+            } else {
+                val parsedItems = runCatching {
+                    val ua = provider.customUserAgent.trim().ifBlank { "VortixTV-Android/2.1" }
+                    val req = Request.Builder()
+                        .url(playlistUrl)
+                        .header("User-Agent", ua)
+                        .header("Cache-Control", "no-cache")
+                        .build()
+                    syncOkHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) error("Playlist HTTP ${resp.code}")
+                        val bodyStream = resp.body?.byteStream() ?: error("Empty playlist body")
+                        M3uPlaylistParser.parse(bodyStream, provider.id, sourceUrl = playlistUrl).items
+                    }
+                }.getOrNull()
+                if (!parsedItems.isNullOrEmpty()) {
+                    m3uRefreshCache[provider.id] = CachedM3uRefresh(System.currentTimeMillis(), parsedItems)
+                    persistRefreshedM3uCredentials(provider.id, item.contentType, parsedItems)
+                    parsedItems
+                } else {
+                    cached?.items.orEmpty()
+                }
+            }
+        }
+
+        if (freshList.isEmpty()) {
+            return@withContext item to item.streamUrl
+        }
+
+        val matched = matchFreshM3uItem(item, freshList) ?: return@withContext item to item.streamUrl
+        val updated = item.copy(
+            streamUrl = matched.streamUrl,
+            httpHeadersJson = matched.httpHeadersJson.ifBlank { item.httpHeadersJson },
+            drmLicenseUri = matched.drmLicenseUri.ifBlank { item.drmLicenseUri },
+            drmHeadersJson = matched.drmHeadersJson.ifBlank { item.drmHeadersJson },
+            drmClearKeyJson = matched.drmClearKeyJson.ifBlank { item.drmClearKeyJson }
+        )
+        if (item.id > 0L && (
+                updated.streamUrl != item.streamUrl ||
+                    updated.httpHeadersJson != item.httpHeadersJson ||
+                    updated.drmLicenseUri != item.drmLicenseUri ||
+                    updated.drmHeadersJson != item.drmHeadersJson ||
+                    updated.drmClearKeyJson != item.drmClearKeyJson
+                )
+        ) {
+            runCatching {
+                database.streamDao().updateStreamCredentials(
+                    id = item.id,
+                    streamUrl = updated.streamUrl,
+                    httpHeadersJson = updated.httpHeadersJson,
+                    drmLicenseUri = updated.drmLicenseUri,
+                    drmHeadersJson = updated.drmHeadersJson,
+                    drmClearKeyJson = updated.drmClearKeyJson
+                )
+            }
+        }
+        updated to updated.streamUrl
+    }
+
+    private suspend fun persistRefreshedM3uCredentials(
+        providerId: Long,
+        contentType: ContentType,
+        freshItems: List<StreamItemEntity>
+    ) {
+        val existing = runCatching {
+            database.streamDao().getByProviderAndType(providerId, contentType)
+        }.getOrDefault(emptyList())
+        if (existing.isEmpty()) return
+
+        val byHostPath = HashMap<String, StreamItemEntity>(freshItems.size)
+        val byEpgAndTitle = HashMap<String, StreamItemEntity>(freshItems.size)
+        val byTitle = HashMap<String, StreamItemEntity>(freshItems.size)
+        for (f in freshItems) {
+            if (f.contentType != contentType) continue
+            val hp = normalizeUrlHostAndPath(f.streamUrl)
+            if (hp.isNotEmpty()) byHostPath.putIfAbsent(hp, f)
+            if (f.epgChannelId.isNotBlank()) {
+                byEpgAndTitle.putIfAbsent("${f.epgChannelId.trim().lowercase(Locale.US)}|${f.title.trim().lowercase(Locale.US)}", f)
+            }
+            byTitle.putIfAbsent(f.title.trim().lowercase(Locale.US), f)
+        }
+
+        for (cur in existing) {
+            val hp = normalizeUrlHostAndPath(cur.streamUrl)
+            val fresh = (if (hp.isNotEmpty()) byHostPath[hp] else null)
+                ?: (if (cur.epgChannelId.isNotBlank()) byEpgAndTitle["${cur.epgChannelId.trim().lowercase(Locale.US)}|${cur.title.trim().lowercase(Locale.US)}"] else null)
+                ?: byTitle[cur.title.trim().lowercase(Locale.US)]
+                ?: continue
+            val newHeaders = fresh.httpHeadersJson.ifBlank { cur.httpHeadersJson }
+            val newLic = fresh.drmLicenseUri.ifBlank { cur.drmLicenseUri }
+            val newDrmHdrs = fresh.drmHeadersJson.ifBlank { cur.drmHeadersJson }
+            val newCk = fresh.drmClearKeyJson.ifBlank { cur.drmClearKeyJson }
+            if (fresh.streamUrl != cur.streamUrl ||
+                newHeaders != cur.httpHeadersJson ||
+                newLic != cur.drmLicenseUri ||
+                newDrmHdrs != cur.drmHeadersJson ||
+                newCk != cur.drmClearKeyJson
+            ) {
+                runCatching {
+                    database.streamDao().updateStreamCredentials(
+                        id = cur.id,
+                        streamUrl = fresh.streamUrl,
+                        httpHeadersJson = newHeaders,
+                        drmLicenseUri = newLic,
+                        drmHeadersJson = newDrmHdrs,
+                        drmClearKeyJson = newCk
+                    )
+                }
+            }
+        }
+    }
+
+    private fun matchFreshM3uItem(target: StreamItemEntity, candidates: List<StreamItemEntity>): StreamItemEntity? {
+        val targetHostPath = normalizeUrlHostAndPath(target.streamUrl)
+        val targetEpg = target.epgChannelId.trim().lowercase(Locale.US)
+        val targetTitle = target.title.trim().lowercase(Locale.US)
+        var best: StreamItemEntity? = null
+        var bestScore = 0
+        for (cand in candidates) {
+            var score = 0
+            if (targetHostPath.isNotEmpty() && normalizeUrlHostAndPath(cand.streamUrl) == targetHostPath) {
+                score = 4
+            } else if (targetEpg.isNotEmpty() && cand.epgChannelId.trim().lowercase(Locale.US) == targetEpg &&
+                cand.title.trim().lowercase(Locale.US) == targetTitle
+            ) {
+                score = 3
+            } else if (targetEpg.isNotEmpty() && cand.epgChannelId.trim().lowercase(Locale.US) == targetEpg) {
+                score = 2
+            } else if (targetTitle.isNotEmpty() && cand.title.trim().lowercase(Locale.US) == targetTitle) {
+                score = 1
+            }
+            if (score > bestScore) {
+                bestScore = score
+                best = cand
+                if (score == 4) break
+            }
+        }
+        return best
+    }
+
+    private fun normalizeUrlHostAndPath(rawUrl: String): String {
+        val clean = rawUrl.substringBefore('|').substringBefore('?').substringBefore('#').trim()
+        if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
+            return ""
+        }
+        val withoutScheme = clean.substringAfter("://")
+        val slash = withoutScheme.indexOf('/')
+        return if (slash == -1) {
+            withoutScheme.lowercase(Locale.US) + "/"
+        } else {
+            withoutScheme.substring(0, slash).lowercase(Locale.US) + withoutScheme.substring(slash)
+        }
     }
 
     suspend fun resolveEpisodePlayableUrl(series: StreamItemEntity, episode: EpisodeEntity): String = withContext(Dispatchers.IO) {

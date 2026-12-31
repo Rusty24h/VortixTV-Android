@@ -364,6 +364,17 @@ class VortixViewModel(
         return repository.resolvePlayableUrl(item, settings.value.preferredStreamFormat)
     }
 
+    suspend fun refreshStreamCredentials(
+        item: StreamItemEntity,
+        forcePlaylistFetch: Boolean = true
+    ): Pair<StreamItemEntity, String> {
+        return repository.refreshStreamCredentials(
+            item = item,
+            preferredFormat = settings.value.preferredStreamFormat,
+            forcePlaylistFetch = forcePlaylistFetch
+        )
+    }
+
     private val _selectedProviderFilter = MutableStateFlow(0L)
     val selectedProviderFilter: StateFlow<Long> = _selectedProviderFilter.asStateFlow()
 
@@ -1675,22 +1686,35 @@ class VortixViewModel(
             if (idx >= 0 && idx + 1 < pool.size) pool[idx + 1] else pool.firstOrNull { it.id != item.id }
         } else null
         viewModelScope.launch {
-            val resolved = repository.resolvePlayableUrl(item, settings.value.preferredStreamFormat)
-            repository.recordWatchProgress(item.id, item.resumePositionMs, item.durationMs, pid)
-            if (item.contentType == ContentType.LIVE && item.id > 0L) {
-                preferencesRepository.update { it.copy(lastPlayedChannelId = item.id) }
+            val effectiveItem: StreamItemEntity
+            val resolved: String
+            if (VortixDrmEngine.isTokenExpiredOrExpiringSoon(item.streamUrl, item.httpHeadersJson, leadSeconds = 120L)) {
+                val (refreshedItem, refreshedUrl) = repository.refreshStreamCredentials(
+                    item = item,
+                    preferredFormat = settings.value.preferredStreamFormat,
+                    forcePlaylistFetch = false
+                )
+                effectiveItem = refreshedItem
+                resolved = refreshedUrl
+            } else {
+                effectiveItem = item
+                resolved = repository.resolvePlayableUrl(item, settings.value.preferredStreamFormat)
+            }
+            repository.recordWatchProgress(effectiveItem.id, effectiveItem.resumePositionMs, effectiveItem.durationMs, pid)
+            if (effectiveItem.contentType == ContentType.LIVE && effectiveItem.id > 0L) {
+                preferencesRepository.update { it.copy(lastPlayedChannelId = effectiveItem.id) }
             }
             _playbackSession.value = PlaybackSession(
-                stream = item,
+                stream = effectiveItem,
                 resolvedUrl = resolved,
-                channelList = if (item.contentType == ContentType.LIVE || item.contentType == ContentType.RADIO) channelList else emptyList(),
-                startPositionMs = if (item.contentType == ContentType.VOD) item.resumePositionMs else 0L,
+                channelList = if (effectiveItem.contentType == ContentType.LIVE || effectiveItem.contentType == ContentType.RADIO) channelList else emptyList(),
+                startPositionMs = if (effectiveItem.contentType == ContentType.VOD) effectiveItem.resumePositionMs else 0L,
                 nextStream = nextVod
             )
-            if (item.contentType == ContentType.LIVE) {
-                repository.hydrateChannelShortEpg(item)
-            } else if (item.contentType == ContentType.VOD) {
-                scrobbleTraktIfEnabled(item, "start", 0f)
+            if (effectiveItem.contentType == ContentType.LIVE) {
+                repository.hydrateChannelShortEpg(effectiveItem)
+            } else if (effectiveItem.contentType == ContentType.VOD) {
+                scrobbleTraktIfEnabled(effectiveItem, "start", 0f)
             }
         }
     }

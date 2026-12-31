@@ -1,6 +1,6 @@
 # 📺 VortixTV — Native Android TV, Tablet & Phone IPTV Player
 
-![Version](https://img.shields.io/badge/Version-1.2.0-00e676?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-1.2.1-00e676?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Android_TV_%7C_Phone_%7C_Tablet-7.0%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white)
 ![Languages](https://img.shields.io/badge/Languages-43_%2B_RTL-06b6d4?style=for-the-badge)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20This%20Project-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/rusty24h)

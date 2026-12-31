@@ -353,6 +353,23 @@ interface StreamDao {
         trailerUrl: String
     )
 
+    @Query("SELECT * FROM stream_items WHERE providerId = :providerId AND contentType = :type")
+    suspend fun getByProviderAndType(providerId: Long, type: ContentType): List<StreamItemEntity>
+
+    @Query(
+        "UPDATE stream_items SET streamUrl = :streamUrl, httpHeadersJson = :httpHeadersJson, " +
+            "drmLicenseUri = :drmLicenseUri, drmHeadersJson = :drmHeadersJson, drmClearKeyJson = :drmClearKeyJson " +
+            "WHERE id = :id"
+    )
+    suspend fun updateStreamCredentials(
+        id: Long,
+        streamUrl: String,
+        httpHeadersJson: String,
+        drmLicenseUri: String,
+        drmHeadersJson: String,
+        drmClearKeyJson: String
+    )
+
     @Query("UPDATE stream_items SET lastWatchedAt = :timestamp, resumePositionMs = :positionMs, durationMs = :durationMs WHERE id = :id")
     suspend fun updateWatchProgress(id: Long, timestamp: Long, positionMs: Long, durationMs: Long)
 

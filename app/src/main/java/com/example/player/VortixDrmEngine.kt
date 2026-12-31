@@ -36,7 +36,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 data class DeviceDrmCapabilities(
@@ -47,19 +53,90 @@ data class DeviceDrmCapabilities(
     val isProbed: Boolean = false
 )
 
+data class RefreshedStreamCredentials(
+    val streamUrl: String = "",
+    val cookieHeader: String = "",
+    val authQuery: String = "",
+    val expiryEpochSec: Long = 0L
+)
+
 /**
  * Per-playback session state shared natively across ExoPlayer's manifest, segment,
  * key, and DRM license HTTP calls via OkHttp interceptors (zero local proxy needed).
+ *
+ * Handles:
+ * - Host-scoped Set-Cookie capture & automatic expired-cookie pruning (prevents stale Akamai
+ *   short-lived `hdntl` / `_alid_` cookies from triggering mid-stream HTTP 403)
+ * - Redirect & refreshed auth-query tracking (`hdnea`, `__hdnea__`, `hdntl`, `hdnts`, etc.)
+ * - Coalesced HTTP 401/403 recovery & proactive background CDN probe + M3U playlist fallback.
  */
 class StreamSessionState(
     initialAuthQuery: String = "",
-    initialCookies: String = ""
+    initialCookies: String = "",
+    val entryUrl: String = "",
+    val streamHeaders: Map<String, String> = emptyMap(),
+    val isCookieOnlyInitially: Boolean = false,
+    private val credentialRefresher: ((reason: String) -> RefreshedStreamCredentials?)? = null
 ) {
+    val entryHost: String = entryUrl.toHttpUrlOrNull()?.host?.lowercase(Locale.US).orEmpty()
+    val finalHost = AtomicReference(entryHost)
     val runtimeAuthQuery = AtomicReference(initialAuthQuery)
     val carriedCookies = AtomicReference(initialCookies)
+    val hasRefreshedAuthQuery = AtomicBoolean(false)
+    val cookieMirroredToQuery = AtomicBoolean(false)
+    val earliestExpiryEpochSec = AtomicLong(0L)
+
+    private val cookieExpiriesSec = ConcurrentHashMap<String, Long>()
+    private val refreshLock = Any()
+    @Volatile
+    private var lastRefreshAtMs: Long = 0L
+    @Volatile
+    private var lastRefreshResult: RefreshedStreamCredentials? = null
+
+    init {
+        considerExpiry(VortixDrmEngine.parseTokenExpiryEpochSec(initialAuthQuery))
+        if (initialCookies.isNotBlank()) {
+            recordCookieExpiries(initialCookies, emptyList(), System.currentTimeMillis())
+        }
+    }
+
+    fun considerExpiry(epochSec: Long) {
+        if (epochSec <= 0L) return
+        while (true) {
+            val cur = earliestExpiryEpochSec.get()
+            if (cur == 0L || epochSec < cur) {
+                if (earliestExpiryEpochSec.compareAndSet(cur, epochSec)) return
+            } else {
+                return
+            }
+        }
+    }
+
+    fun updateFinalHost(host: String?) {
+        val clean = host?.trim()?.lowercase(Locale.US).orEmpty()
+        if (clean.isNotEmpty()) {
+            finalHost.set(clean)
+        }
+    }
+
+    fun isHostMatchingSession(hostname: String?): Boolean {
+        val clean = hostname?.trim()?.lowercase(Locale.US).orEmpty()
+        if (clean.isEmpty()) return false
+        val eHost = entryHost
+        val fHost = finalHost.get()
+        if (eHost.isEmpty() && fHost.isEmpty()) return true
+        if (eHost.isNotEmpty() && clean == eHost) return true
+        if (fHost.isNotEmpty() && clean == fHost) return true
+        val cleanTail = VortixDrmEngine.registrableHostTail(clean)
+        if (cleanTail.isEmpty()) return false
+        if (eHost.isNotEmpty() && VortixDrmEngine.registrableHostTail(eHost) == cleanTail) return true
+        if (fHost.isNotEmpty() && VortixDrmEngine.registrableHostTail(fHost) == cleanTail) return true
+        return false
+    }
 
     fun mergeAuthQuery(extraQuery: String, overrideExisting: Boolean = true) {
         if (extraQuery.isBlank()) return
+        considerExpiry(VortixDrmEngine.parseTokenExpiryEpochSec(extraQuery))
         while (true) {
             val cur = runtimeAuthQuery.get()
             val merged = VortixDrmEngine.mergeAuthQueryStrings(cur, extraQuery, overrideExisting)
@@ -67,12 +144,165 @@ class StreamSessionState(
         }
     }
 
-    fun mergeCarriedCookies(extraCookies: String) {
+    fun applyRefreshedAuthQuery(newQuery: String) {
+        if (newQuery.isBlank()) return
+        val exp = VortixDrmEngine.parseTokenExpiryEpochSec(newQuery)
+        if (exp > 0L) {
+            earliestExpiryEpochSec.set(exp)
+        }
+        while (true) {
+            val cur = runtimeAuthQuery.get()
+            val merged = VortixDrmEngine.mergeAuthQueryStrings(cur, newQuery, overrideExisting = true)
+            if (merged == cur || runtimeAuthQuery.compareAndSet(cur, merged)) {
+                hasRefreshedAuthQuery.set(true)
+                return
+            }
+        }
+    }
+
+    fun mergeCarriedCookies(
+        extraCookies: String,
+        setCookieHeaders: List<String> = emptyList(),
+        nowMs: Long = System.currentTimeMillis()
+    ) {
         if (extraCookies.isBlank()) return
+        recordCookieExpiries(extraCookies, setCookieHeaders, nowMs)
         while (true) {
             val cur = carriedCookies.get()
             val merged = VortixDrmEngine.mergeCookieStrings(cur, extraCookies)
             if (merged == cur || carriedCookies.compareAndSet(cur, merged)) return
+        }
+    }
+
+    fun replaceCarriedCookies(
+        freshCookies: String,
+        setCookieHeaders: List<String> = emptyList(),
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        if (freshCookies.isBlank()) return
+        cookieExpiriesSec.clear()
+        earliestExpiryEpochSec.set(0L)
+        recordCookieExpiries(freshCookies, setCookieHeaders, nowMs)
+        carriedCookies.set(VortixDrmEngine.mergeCookieStrings("", freshCookies))
+    }
+
+    /**
+     * Returns only non-expired carried cookies so an expired Akamai `hdntl` / `_alid_`
+     * cookie never poisons subsequent manifest or segment requests with HTTP 403.
+     */
+    fun getActiveCarriedCookies(nowMs: Long = System.currentTimeMillis()): String {
+        val raw = carriedCookies.get()
+        if (raw.isBlank()) return ""
+        val nowSec = nowMs / 1000L
+        val kept = ArrayList<String>()
+        var pruned = false
+        for (part in raw.split(';')) {
+            val seg = part.trim()
+            val eq = seg.indexOf('=')
+            if (eq <= 0) continue
+            val lowName = seg.substring(0, eq).trim().lowercase(Locale.US)
+            val expSec = cookieExpiriesSec[lowName] ?: 0L
+            if (expSec > 0L && nowSec >= expSec) {
+                pruned = true
+                cookieExpiriesSec.remove(lowName)
+            } else {
+                kept.add(seg)
+            }
+        }
+        val active = kept.joinToString("; ")
+        if (pruned) {
+            carriedCookies.compareAndSet(raw, active)
+        }
+        return active
+    }
+
+    /**
+     * Coalesced CDN probe + M3U playlist credential refresh (ported from VortixTV Tizen).
+     * Concurrent HTTP 401/403 retries share a single refresh pass with a short cooldown.
+     */
+    fun coalescedRefresh(
+        reason: String,
+        okHttpClient: OkHttpClient,
+        userAgent: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): RefreshedStreamCredentials? {
+        synchronized(refreshLock) {
+            if (lastRefreshAtMs > 0L && (nowMs - lastRefreshAtMs) < 8_000L && lastRefreshResult != null) {
+                return lastRefreshResult
+            }
+            var best: RefreshedStreamCredentials? = null
+
+            // Step 1: Direct CDN / 302 worker re-probe (captures fresh Location hdnea + fresh Set-Cookie)
+            if (entryUrl.startsWith("http://", ignoreCase = true) || entryUrl.startsWith("https://", ignoreCase = true)) {
+                val probed = VortixDrmEngine.probeCdnSession(
+                    okHttpClient = okHttpClient,
+                    entryUrl = entryUrl,
+                    baseHeaders = streamHeaders,
+                    userAgent = userAgent,
+                    session = this
+                )
+                if (probed != null && (probed.authQuery.isNotBlank() || probed.cookieHeader.isNotBlank())) {
+                    best = probed
+                }
+            }
+
+            // Step 2: M3U playlist / provider credential refresh fallback when CDN probe rejected or yielded no update
+            val refresher = credentialRefresher
+            if (best == null && refresher != null) {
+                val fromProvider = runCatching { refresher.invoke(reason) }.getOrNull()
+                if (fromProvider != null && (
+                        fromProvider.authQuery.isNotBlank() ||
+                            fromProvider.cookieHeader.isNotBlank() ||
+                            fromProvider.streamUrl.isNotBlank()
+                        )
+                ) {
+                    best = fromProvider
+                }
+            }
+
+            if (best != null) {
+                if (best.authQuery.isNotBlank()) {
+                    applyRefreshedAuthQuery(best.authQuery)
+                }
+                if (best.cookieHeader.isNotBlank()) {
+                    replaceCarriedCookies(best.cookieHeader, nowMs = nowMs)
+                }
+                if (best.expiryEpochSec > 0L) {
+                    earliestExpiryEpochSec.set(best.expiryEpochSec)
+                }
+                lastRefreshAtMs = System.currentTimeMillis()
+                lastRefreshResult = best
+            }
+            return best
+        }
+    }
+
+    private fun recordCookieExpiries(
+        cookiePairs: String,
+        setCookieHeaders: List<String>,
+        nowMs: Long
+    ) {
+        for (hdr in setCookieHeaders) {
+            val first = hdr.substringBefore(';').trim()
+            val eq = first.indexOf('=')
+            if (eq <= 0) continue
+            val lowName = first.substring(0, eq).trim().lowercase(Locale.US)
+            val exp = VortixDrmEngine.parseTokenExpiryEpochSec(hdr, nowMs)
+            if (exp > 0L) {
+                cookieExpiriesSec[lowName] = exp
+                considerExpiry(exp)
+            }
+        }
+        for (part in cookiePairs.split(';')) {
+            val seg = part.trim()
+            val eq = seg.indexOf('=')
+            if (eq <= 0) continue
+            val lowName = seg.substring(0, eq).trim().lowercase(Locale.US)
+            val exp = VortixDrmEngine.parseTokenExpiryEpochSec(seg, nowMs)
+            if (exp > 0L) {
+                cookieExpiriesSec[lowName] = exp
+                considerExpiry(exp)
+            }
         }
     }
 }
@@ -583,63 +813,359 @@ object VortixDrmEngine {
     }
 
     /**
+     * Extracts the earliest valid Unix epoch expiry timestamp (seconds) from an Akamai/CloudFront
+     * token string, URL query, Cookie pair, or Set-Cookie header (`exp=`, `expires=`, `Max-Age=`, `Expires=`).
+     */
+    fun parseTokenExpiryEpochSec(raw: String?, nowMs: Long = System.currentTimeMillis()): Long {
+        if (raw.isNullOrBlank()) return 0L
+        val nowSec = nowMs / 1000L
+        var earliest = 0L
+        fun consider(epochSec: Long) {
+            if (epochSec in 1_577_836_800L..4_102_444_800L) {
+                if (earliest == 0L || epochSec < earliest) {
+                    earliest = epochSec
+                }
+            }
+        }
+        TOKEN_EXP_REGEX.findAll(raw).forEach { m ->
+            m.groupValues[1].toLongOrNull()?.let { consider(it) }
+        }
+        CF_EXPIRES_REGEX.findAll(raw).forEach { m ->
+            m.groupValues[1].toLongOrNull()?.let { consider(it) }
+        }
+        COOKIE_MAX_AGE_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { ma ->
+            if (ma in 1L..31_536_000L) consider(nowSec + ma)
+        }
+        COOKIE_EXPIRES_REGEX.find(raw)?.groupValues?.getOrNull(1)?.trim()?.let { dateStr ->
+            parseHttpDateEpochSec(dateStr)?.let { consider(it) }
+        }
+        return earliest
+    }
+
+    /**
+     * Returns true when a stream URL or stored `#EXTHTTP` Cookie contains a signed token (`exp=`)
+     * that is already expired or will expire within [leadSeconds].
+     */
+    fun isTokenExpiredOrExpiringSoon(
+        streamUrl: String,
+        httpHeadersJson: String = "",
+        leadSeconds: Long = 120L,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val urlExp = parseTokenExpiryEpochSec(streamUrl, nowMs)
+        val headers = parseJsonMap(httpHeadersJson)
+        val cookieExp = parseTokenExpiryEpochSec(
+            headers.entries.firstOrNull { it.key.equals("Cookie", ignoreCase = true) }?.value,
+            nowMs
+        )
+        val earliest = when {
+            urlExp > 0L && cookieExp > 0L -> minOf(urlExp, cookieExp)
+            urlExp > 0L -> urlExp
+            cookieExp > 0L -> cookieExp
+            else -> 0L
+        }
+        if (earliest <= 0L) return false
+        return earliest <= (nowMs / 1000L) + leadSeconds
+    }
+
+    /**
+     * Replaces existing auth query parameters (`hdnea`, `__hdnea__`, `hdntl`, `hdnts`, `token`, etc.)
+     * in [targetUrl] with fresh values from [newAuthQuery], preserving non-auth query params and hash.
+     * Also updates Akamai path-embedded `/hdntl=.../` segments if a fresh `hdntl=` is supplied.
+     */
+    fun replaceAuthQueryInUrl(targetUrl: String, newAuthQuery: String?): String {
+        val q = newAuthQuery?.trim()?.trimStart('?', '&').orEmpty()
+        if (targetUrl.isBlank() || q.isEmpty() ||
+            (!targetUrl.startsWith("http://", ignoreCase = true) && !targetUrl.startsWith("https://", ignoreCase = true))
+        ) {
+            return targetUrl
+        }
+        val hashIdx = targetUrl.indexOf('#')
+        val hash = if (hashIdx != -1) targetUrl.substring(hashIdx) else ""
+        val withoutHash = if (hashIdx != -1) targetUrl.substring(0, hashIdx) else targetUrl
+        val qIdx = withoutHash.indexOf('?')
+        var basePath = if (qIdx != -1) withoutHash.substring(0, qIdx) else withoutHash
+        val existingQ = if (qIdx != -1) withoutHash.substring(qIdx + 1) else ""
+
+        val newMap = LinkedHashMap<String, String>()
+        for (pair in q.split('&')) {
+            if (pair.isEmpty()) continue
+            val eq = pair.indexOf('=')
+            val key = (if (eq != -1) pair.substring(0, eq) else pair).trim()
+            val low = key.lowercase(Locale.US)
+            if (low.isEmpty() || low !in AUTH_QUERY_KEYS) continue
+            newMap[low] = pair
+        }
+        if (newMap.isEmpty()) return targetUrl
+
+        // If Akamai embedded /hdntl=.../ in the path and we have a refreshed hdntl, update it cleanly
+        val freshHdntl = newMap["hdntl"]
+        if (freshHdntl != null && basePath.contains("/hdntl=", ignoreCase = true)) {
+            basePath = AKAMAI_PATH_HDNTL_REGEX.replace(basePath, "/$freshHdntl/")
+        }
+
+        val outPairs = ArrayList<String>()
+        val used = HashSet<String>()
+        if (existingQ.isNotEmpty()) {
+            for (cp in existingQ.split('&')) {
+                if (cp.isEmpty()) continue
+                val ceq = cp.indexOf('=')
+                val cLow = (if (ceq != -1) cp.substring(0, ceq) else cp).trim().lowercase(Locale.US)
+                if (newMap.containsKey(cLow)) {
+                    if (used.add(cLow)) {
+                        outPairs.add(newMap[cLow]!!)
+                    }
+                } else {
+                    outPairs.add(cp)
+                }
+            }
+        }
+        for ((k, pair) in newMap) {
+            if (used.add(k) && !(k == "hdntl" && basePath.contains("/hdntl=", ignoreCase = true))) {
+                outPairs.add(pair)
+            }
+        }
+        return basePath + (if (outPairs.isNotEmpty()) "?" + outPairs.joinToString("&") else "") + hash
+    }
+
+    internal fun registrableHostTail(hostname: String): String {
+        val clean = hostname.trim().lowercase(Locale.US)
+        if (clean.isEmpty() || clean.all { it.isDigit() || it == '.' || it == ':' }) return clean
+        val parts = clean.split('.')
+        return if (parts.size <= 2) clean else "${parts[parts.size - 2]}.${parts[parts.size - 1]}"
+    }
+
+    /**
+     * Lightweight manual-redirect CDN probe (ported from Tizen proxy.js `probeCdnCookiesForStream`):
+     * Re-hits the channel's entry URL (e.g. a 302 Cloudflare Worker or `master.m3u8?hdnea=...`),
+     * captures fresh `Location` auth tokens + fresh `Set-Cookie` headers across hops, and aborts
+     * reading the body immediately so zero unnecessary bandwidth is spent.
+     */
+    fun probeCdnSession(
+        okHttpClient: OkHttpClient,
+        entryUrl: String,
+        baseHeaders: Map<String, String>,
+        userAgent: String,
+        session: StreamSessionState? = null,
+        maxHops: Int = 6
+    ): RefreshedStreamCredentials? {
+        if (!entryUrl.startsWith("http://", ignoreCase = true) && !entryUrl.startsWith("https://", ignoreCase = true)) {
+            return null
+        }
+        val probeClient = okHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+
+        var curUrl = entryUrl
+        var carriedCookies = ""
+        var capturedAuthQuery = ""
+        var earliestExp = 0L
+        var anyFreshCookie = false
+        var finalHttpCode = 0
+        val initialAuthQuery = extractAuthQueryFromUrl(entryUrl)
+        val baseCookie = baseHeaders.entries.firstOrNull { it.key.equals("Cookie", ignoreCase = true) }?.value.orEmpty()
+        val nowMs = System.currentTimeMillis()
+        val nowSec = nowMs / 1000L
+
+        // Don't send an already-expired initial Cookie on the probe itself
+        val baseCookieExp = parseTokenExpiryEpochSec(baseCookie, nowMs)
+        val sendBaseCookie = if (baseCookieExp > 0L && nowSec >= baseCookieExp) "" else baseCookie
+
+        fun noteExp(sec: Long) {
+            if (sec > 0L && (earliestExp == 0L || sec < earliestExp)) {
+                earliestExp = sec
+            }
+        }
+
+        for (hop in 0 until maxHops) {
+            val reqBuilder = Request.Builder().url(curUrl).get()
+            reqBuilder.header("User-Agent", userAgent.ifBlank { DEFAULT_EXOPLAYER_UA })
+            for ((k, v) in baseHeaders) {
+                val low = k.lowercase(Locale.US)
+                if (low == "user-agent" || low == "cookie" || low == "host" || low == "range") continue
+                reqBuilder.header(k, v)
+            }
+            val mergedCookie = mergeCookieStrings(sendBaseCookie, carriedCookies)
+            if (mergedCookie.isNotBlank()) {
+                reqBuilder.header("Cookie", mergedCookie)
+            }
+            val lowerPath = curUrl.substringBefore('?').lowercase(Locale.US)
+            val isManifest = lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".mpd") || lowerPath.endsWith(".m3u")
+            if (!isManifest) {
+                reqBuilder.header("Range", "bytes=0-0")
+            }
+
+            val resp = runCatching { probeClient.newCall(reqBuilder.build()).execute() }.getOrNull() ?: break
+            try {
+                finalHttpCode = resp.code
+                session?.updateFinalHost(resp.request.url.host)
+                val setCookies = resp.headers("Set-Cookie")
+                if (setCookies.isNotEmpty()) {
+                    val pairs = extractSetCookiePairs(setCookies)
+                    if (pairs.isNotBlank()) {
+                        carriedCookies = mergeCookieStrings(carriedCookies, pairs)
+                        anyFreshCookie = true
+                    }
+                    for (sc in setCookies) {
+                        noteExp(parseTokenExpiryEpochSec(sc, nowMs))
+                    }
+                }
+                if (resp.isRedirect) {
+                    val loc = resp.header("Location")
+                    if (!loc.isNullOrBlank()) {
+                        val resolved = resp.request.url.resolve(loc)?.toString() ?: loc
+                        val locAuth = extractAuthQueryFromUrl(resolved)
+                        if (locAuth.isNotBlank()) {
+                            capturedAuthQuery = locAuth
+                            noteExp(parseTokenExpiryEpochSec(locAuth, nowMs))
+                        }
+                        curUrl = resolved
+                        continue
+                    }
+                }
+                break
+            } finally {
+                runCatching { resp.close() }
+            }
+        }
+
+        val hasNewAuth = capturedAuthQuery.isNotBlank() &&
+            (capturedAuthQuery != initialAuthQuery || finalHttpCode in 200..399)
+        if (!anyFreshCookie && !hasNewAuth) {
+            return null
+        }
+        return RefreshedStreamCredentials(
+            streamUrl = curUrl,
+            cookieHeader = if (anyFreshCookie) carriedCookies else "",
+            authQuery = capturedAuthQuery,
+            expiryEpochSec = earliestExp
+        )
+    }
+
+    /**
      * Builds a stream-scoped OkHttpClient sharing the parent connection pool that natively:
-     * 1. Propagates redirected manifest auth-query tokens (`__hdnea__`, `hdntl`, `hdnts`, `token`, etc.)
-     *    onto subsequent sub-playlists, init segments, media segments, and AES-128 keys.
-     * 2. Captures `Set-Cookie` headers across redirects and merges them case-insensitively with
-     *    explicit M3U `Cookie` headers on every hop (fresh `Set-Cookie` overrides stale cookie).
+     * 1. Propagates redirected manifest auth-query tokens (`__hdnea__`, `hdnea`, `hdntl`, `hdnts`, `token`, etc.)
+     *    onto subsequent sub-playlists, init segments, media segments, and AES-128 keys — and replaces
+     *    expired auth tokens in-place when a CDN probe or M3U refresh issues a newer token.
+     * 2. Captures `Set-Cookie` headers across redirects, scopes them to matching session hosts,
+     *    prunes expired short-lived Akamai cookies (`hdntl` / `_alid_`), and merges active cookies
+     *    case-insensitively with explicit M3U `Cookie` headers on every hop.
+     * 3. On HTTP 401/403 from a matching media host, runs coalesced CDN re-probe + M3U refresh
+     *    and transparently retries the request once so playback continues uninterrupted.
      */
     fun buildStreamOkHttpClient(
         baseClient: OkHttpClient,
         session: StreamSessionState,
-        propagateAuthQuery: Boolean
+        propagateAuthQuery: Boolean,
+        userAgent: String = DEFAULT_EXOPLAYER_UA
     ): OkHttpClient {
         val builder = baseClient.newBuilder()
 
         if (propagateAuthQuery) {
             builder.addInterceptor(Interceptor { chain ->
-                val req = chain.request()
-                val curAuthQ = session.runtimeAuthQuery.get()
-                val finalReq = if (curAuthQ.isNotBlank()) {
-                    val origUrl = req.url.toString()
-                    val updatedUrl = appendAuthQueryIfMissing(origUrl, curAuthQ)
-                    if (updatedUrl != origUrl) {
-                        val parsed = updatedUrl.toHttpUrlOrNull()
-                        if (parsed != null) req.newBuilder().url(parsed).build() else req
+                val origReq = chain.request()
+                val reqHost = origReq.url.host
+
+                fun applySessionToRequest(baseReq: Request, forceReplaceAuth: Boolean, forceCookieMirror: Boolean): Request {
+                    var req = baseReq
+                    val curAuthQ = if (forceCookieMirror) {
+                        mergeAuthQueryStrings(
+                            extractAuthQueryFromHeaders(session.streamHeaders),
+                            session.runtimeAuthQuery.get(),
+                            overrideExisting = true
+                        )
                     } else {
-                        req
+                        session.runtimeAuthQuery.get()
                     }
-                } else {
-                    req
-                }
-
-                val resp = chain.proceed(finalReq)
-
-                // Walk redirect chain + final URL to capture fresh CDN auth tokens
-                var cursor: okhttp3.Response? = resp
-                while (cursor != null) {
-                    val hopAuth = extractAuthQueryFromUrl(cursor.request.url.toString())
-                    if (hopAuth.isNotBlank()) {
-                        session.mergeAuthQuery(hopAuth, overrideExisting = true)
-                    }
-                    val loc = cursor.header("Location")
-                    if (!loc.isNullOrBlank()) {
-                        val resolvedLoc = cursor.request.url.resolve(loc)?.toString() ?: loc
-                        val locAuth = extractAuthQueryFromUrl(resolvedLoc)
-                        if (locAuth.isNotBlank()) {
-                            session.mergeAuthQuery(locAuth, overrideExisting = true)
+                    if (curAuthQ.isNotBlank() && session.isHostMatchingSession(req.url.host)) {
+                        val origUrl = req.url.toString()
+                        val updatedUrl = if (forceReplaceAuth || session.hasRefreshedAuthQuery.get()) {
+                            replaceAuthQueryInUrl(origUrl, curAuthQ)
+                        } else {
+                            appendAuthQueryIfMissing(origUrl, curAuthQ)
+                        }
+                        if (updatedUrl != origUrl) {
+                            val parsed = updatedUrl.toHttpUrlOrNull()
+                            if (parsed != null) {
+                                req = req.newBuilder().url(parsed).build()
+                            }
                         }
                     }
-                    cursor = cursor.priorResponse
+                    // Ensure refreshed cookies replace any stale defaultRequestProperties Cookie on this hop
+                    val activeCarried = session.getActiveCarriedCookies()
+                    if (activeCarried.isNotBlank() && session.isHostMatchingSession(req.url.host)) {
+                        val explicit = req.header("Cookie").orEmpty()
+                        val merged = mergeCookieStrings(explicit, activeCarried)
+                        if (merged.isNotBlank() && merged != explicit) {
+                            req = req.newBuilder().header("Cookie", merged).build()
+                        }
+                    }
+                    return req
                 }
+
+                val firstReq = applySessionToRequest(origReq, forceReplaceAuth = false, forceCookieMirror = false)
+                var resp = chain.proceed(firstReq)
+
+                // Walk redirect chain + final URL to capture fresh CDN auth tokens & final host
+                fun ingestRedirectChain(response: okhttp3.Response) {
+                    var cursor: okhttp3.Response? = response
+                    while (cursor != null) {
+                        session.updateFinalHost(cursor.request.url.host)
+                        val hopAuth = extractAuthQueryFromUrl(cursor.request.url.toString())
+                        if (hopAuth.isNotBlank()) {
+                            session.mergeAuthQuery(hopAuth, overrideExisting = true)
+                        }
+                        val loc = cursor.header("Location")
+                        if (!loc.isNullOrBlank()) {
+                            val resolvedLoc = cursor.request.url.resolve(loc)?.toString() ?: loc
+                            resolvedLoc.toHttpUrlOrNull()?.host?.let { session.updateFinalHost(it) }
+                            val locAuth = extractAuthQueryFromUrl(resolvedLoc)
+                            if (locAuth.isNotBlank()) {
+                                session.mergeAuthQuery(locAuth, overrideExisting = true)
+                            }
+                        }
+                        cursor = cursor.priorResponse
+                    }
+                }
+
+                ingestRedirectChain(resp)
+
+                // Seamless coalesced HTTP 401/403 recovery (CDN re-probe + M3U playlist refresh + optional cookie->query fallback)
+                if ((resp.code == 401 || resp.code == 403) && session.isHostMatchingSession(reqHost)) {
+                    val effectiveUa = origReq.header("User-Agent").orEmpty().ifBlank { userAgent }
+                    val refreshed = session.coalescedRefresh("http_${resp.code}", baseClient, effectiveUa)
+                    if (refreshed != null) {
+                        runCatching { resp.close() }
+                        val retryReq = applySessionToRequest(origReq, forceReplaceAuth = true, forceCookieMirror = false)
+                        resp = chain.proceed(retryReq)
+                        ingestRedirectChain(resp)
+                    } else if (session.isCookieOnlyInitially &&
+                        session.cookieMirroredToQuery.compareAndSet(false, true)
+                    ) {
+                        val headerAuth = extractAuthQueryFromHeaders(session.streamHeaders)
+                        if (headerAuth.isNotBlank()) {
+                            runCatching { resp.close() }
+                            val mirroredReq = applySessionToRequest(origReq, forceReplaceAuth = false, forceCookieMirror = true)
+                            val mirroredResp = chain.proceed(mirroredReq)
+                            if (mirroredResp.isSuccessful) {
+                                session.mergeAuthQuery(headerAuth, overrideExisting = false)
+                            }
+                            resp = mirroredResp
+                            ingestRedirectChain(resp)
+                        }
+                    }
+                }
+
                 normalizeHlsManifestResponseIfNeeded(resp)
             })
         }
 
-        // Network interceptor runs on EVERY HTTP hop (including redirect hops) for both media and DRM
+        // Network interceptor runs on EVERY HTTP hop (including redirect hops) for host-scoped cookie carry
         builder.addNetworkInterceptor(Interceptor { chain ->
             val req = chain.request()
-            val carried = session.carriedCookies.get()
+            val matchesHost = session.isHostMatchingSession(req.url.host)
+            val carried = if (matchesHost) session.getActiveCarriedCookies() else ""
             val hopReq = if (carried.isNotBlank()) {
                 val explicit = req.header("Cookie").orEmpty()
                 val mergedCookie = mergeCookieStrings(explicit, carried)
@@ -655,16 +1181,17 @@ object VortixDrmEngine {
             val resp = chain.proceed(hopReq)
 
             val setCookies = resp.headers("Set-Cookie")
-            if (setCookies.isNotEmpty()) {
+            if (setCookies.isNotEmpty() && session.isHostMatchingSession(resp.request.url.host)) {
                 val pairs = extractSetCookiePairs(setCookies)
                 if (pairs.isNotBlank()) {
-                    session.mergeCarriedCookies(pairs)
+                    session.mergeCarriedCookies(pairs, setCookieHeaders = setCookies)
                 }
             }
             if (propagateAuthQuery && resp.isRedirect) {
                 val loc = resp.header("Location")
                 if (!loc.isNullOrBlank()) {
                     val resolvedLoc = resp.request.url.resolve(loc)?.toString() ?: loc
+                    resolvedLoc.toHttpUrlOrNull()?.host?.let { session.updateFinalHost(it) }
                     val locAuth = extractAuthQueryFromUrl(resolvedLoc)
                     if (locAuth.isNotBlank()) {
                         session.mergeAuthQuery(locAuth, overrideExisting = true)
@@ -758,24 +1285,40 @@ object VortixDrmEngine {
         okHttpClient: OkHttpClient,
         stream: StreamItemEntity,
         defaultUserAgent: String = "VortixTV-Android/2.0 (ExoPlayer/Media3)",
-        resolvedUrl: String = stream.streamUrl
+        resolvedUrl: String = stream.streamUrl,
+        credentialRefresher: ((reason: String) -> RefreshedStreamCredentials?)? = null,
+        onSessionCreated: ((StreamSessionState) -> Unit)? = null
     ): MediaSource.Factory {
+        val effectiveUrl = resolvedUrl.ifBlank { stream.streamUrl }
         val httpHeaders = mergeHeadersCI(parseJsonMap(stream.httpHeadersJson), null)
-        val initialAuthQuery = mergeAuthQueryStrings(
-            extractAuthQueryFromHeaders(httpHeaders),
-            extractAuthQueryFromUrl(resolvedUrl.ifBlank { stream.streamUrl }),
-            overrideExisting = true
-        )
-        val sessionState = StreamSessionState(initialAuthQuery = initialAuthQuery)
+        val initialCookieHeader = httpHeaders.entries
+            .firstOrNull { it.key.equals("Cookie", ignoreCase = true) }?.value.orEmpty()
+        // Keep URL clean on attempt #1 when auth lives solely in `#EXTHTTP` Cookie (e.g. JioTV+ BTS
+        // `jiotvpllive.cdn.jio.com`), sending native HTTP Cookie headers without mutating the URL.
+        // URL-originated auth query params (e.g. SonyLiv `?hdnea=...`) still propagate natively.
+        val initialUrlAuthQuery = extractAuthQueryFromUrl(effectiveUrl)
+        val isCookieOnlyInitially = initialUrlAuthQuery.isBlank() &&
+            extractAuthQueryFromHeaders(httpHeaders).isNotBlank()
 
-        val mediaHttpClient = buildStreamOkHttpClient(
-            baseClient = okHttpClient,
-            session = sessionState,
-            propagateAuthQuery = true
+        val sessionState = StreamSessionState(
+            initialAuthQuery = initialUrlAuthQuery,
+            initialCookies = initialCookieHeader,
+            entryUrl = effectiveUrl,
+            streamHeaders = httpHeaders,
+            isCookieOnlyInitially = isCookieOnlyInitially,
+            credentialRefresher = credentialRefresher
         )
+        onSessionCreated?.invoke(sessionState)
 
         val mediaUa = httpHeaders.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
             ?: defaultUserAgent
+        val mediaHttpClient = buildStreamOkHttpClient(
+            baseClient = okHttpClient,
+            session = sessionState,
+            propagateAuthQuery = true,
+            userAgent = mediaUa
+        )
+
         val mediaNonUaHeaders = httpHeaders.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
 
         val okHttpFactory = OkHttpDataSource.Factory(mediaHttpClient).apply {
@@ -798,7 +1341,8 @@ object VortixDrmEngine {
                 val drmHttpClient = buildStreamOkHttpClient(
                     baseClient = okHttpClient,
                     session = sessionState,
-                    propagateAuthQuery = false
+                    propagateAuthQuery = false,
+                    userAgent = mediaUa
                 )
                 val provider = DrmSessionManagerProvider {
                     buildDrmSessionManager(
@@ -833,7 +1377,8 @@ object VortixDrmEngine {
         drmOkHttpClient: OkHttpClient,
         defaultUserAgent: String
     ): DrmSessionManager {
-        // 1. Inline ClearKey via LocalMediaDrmCallback
+        // 1. Inline ClearKey via LocalMediaDrmCallback (do NOT force DRM sessions on clear content,
+        //    so clear HLS streams tagged with unused ClearKey props play cleanly without CDM stalls)
         if (uuid == C.CLEARKEY_UUID && clearKeyRaw.isNotBlank()) {
             val jwkJson = buildClearKeyJwkJson(clearKeyRaw)
             if (jwkJson.isNotBlank()) {
@@ -841,7 +1386,6 @@ object VortixDrmEngine {
                 return DefaultDrmSessionManager.Builder()
                     .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
                     .setMultiSession(multiSession)
-                    .setUseDrmSessionsForClearContent(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
                     .build(callback)
             }
         }
@@ -875,7 +1419,6 @@ object VortixDrmEngine {
             return DefaultDrmSessionManager.Builder()
                 .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
                 .setMultiSession(multiSession)
-                .setUseDrmSessionsForClearContent(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)
                 .build(callback)
         }
 
@@ -967,7 +1510,9 @@ object VortixDrmEngine {
                 .setLicenseUri(stream.drmLicenseUri)
                 .setForceDefaultLicenseUri(true)
                 .setMultiSession(stream.drmMultiSession)
-                .setForceSessionsForAudioAndVideoTracks(true)
+            if (uuid != C.CLEARKEY_UUID) {
+                drmConfigBuilder.setForceSessionsForAudioAndVideoTracks(true)
+            }
             val drmHeaders = mergeHeadersCI(
                 parseJsonMap(stream.httpHeadersJson),
                 parseJsonMap(stream.drmHeadersJson)
@@ -1069,6 +1614,34 @@ object VortixDrmEngine {
     internal val CLEARKEY_RETRY_CODES = CLEARKEY_GET_RETRY_STATUSES
     private val HEX_CHARS = "0123456789abcdef".toCharArray()
     private val HLS_UNQUOTED_URI_REGEX = Regex("""([,:])URI=([^",\s\r\n]+)""", RegexOption.IGNORE_CASE)
+    private val TOKEN_EXP_REGEX = Regex(
+        """(?:^|[;&~?=]|%7e|%3d)exp(?:=|%3d)(\d{9,11})(?=$|[;&~,\s]|%7e|%26)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val CF_EXPIRES_REGEX = Regex(
+        """(?:^|[;&?])(?:expires|CloudFront-Expires)=(\d{9,11})(?=$|[;&\s])""",
+        RegexOption.IGNORE_CASE
+    )
+    private val COOKIE_MAX_AGE_REGEX = Regex(""";\s*max-age\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
+    private val COOKIE_EXPIRES_REGEX = Regex(""";\s*expires\s*=\s*([^;]+)""", RegexOption.IGNORE_CASE)
+    private val AKAMAI_PATH_HDNTL_REGEX = Regex("""/hdntl=[^/?#]+/""", RegexOption.IGNORE_CASE)
+
+    private fun parseHttpDateEpochSec(rawDate: String): Long? {
+        val patterns = arrayOf(
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEE, dd-MMM-yyyy HH:mm:ss zzz",
+            "EEE, dd MMM yy HH:mm:ss zzz"
+        )
+        for (pat in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pat, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("GMT")
+                }.parse(rawDate)
+            }.getOrNull()
+            if (parsed != null) return parsed.time / 1000L
+        }
+        return null
+    }
 }
 
 /**
@@ -1156,12 +1729,19 @@ class VortixClearKeyDrmCallback(
                 postHeaders = resp.headers.toMultimap()
                 val raw = resp.body?.bytes() ?: ByteArray(0)
                 if (resp.isSuccessful) {
-                    postBytes = raw
                     if (raw.size in 1..65536) {
-                        val normalized = VortixDrmEngine.normalizeClearKeyLicenseJson(raw.toString(Charsets.UTF_8))
+                        val txt = raw.toString(Charsets.UTF_8)
+                        val normalized = VortixDrmEngine.normalizeClearKeyLicenseJson(txt)
                         if (normalized != null) {
                             return normalized.toByteArray(Charsets.UTF_8)
                         }
+                        if (VortixDrmEngine.isDummyClearKeyPayload(txt)) {
+                            lastError = IOException("Dummy ClearKey placeholder returned by license server")
+                        } else {
+                            postBytes = raw
+                        }
+                    } else {
+                        postBytes = raw
                     }
                 }
             }
@@ -1180,9 +1760,14 @@ class VortixClearKeyDrmCallback(
                     if (getResp.isSuccessful) {
                         val getRaw = getResp.body?.bytes() ?: ByteArray(0)
                         if (getRaw.size in 1..65536) {
-                            val normalized = VortixDrmEngine.normalizeClearKeyLicenseJson(getRaw.toString(Charsets.UTF_8))
+                            val txt = getRaw.toString(Charsets.UTF_8)
+                            val normalized = VortixDrmEngine.normalizeClearKeyLicenseJson(txt)
                             if (normalized != null) {
                                 return normalized.toByteArray(Charsets.UTF_8)
+                            }
+                            if (VortixDrmEngine.isDummyClearKeyPayload(txt)) {
+                                lastError = IOException("Dummy ClearKey placeholder returned by license server")
+                                return@use
                             }
                         }
                         if (postBytes == null && getRaw.isNotEmpty()) {

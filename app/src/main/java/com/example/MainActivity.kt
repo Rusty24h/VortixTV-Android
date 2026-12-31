@@ -492,6 +492,7 @@ fun VortixTVRoot(
                     isFavorite = activeProfileFavoriteIds.contains(activeSession.stream.id),
                     isRecordingActive = activeRecordings.values.any { it.channelId == activeSession.stream.id },
                     resolvePlayableUrl = viewModel::resolvePlayableUrl,
+                    onRefreshStream = { ch -> viewModel.refreshStreamCredentials(ch, forcePlaylistFetch = true) },
                     effectiveUserAgentFor = viewModel::effectiveUserAgentFor,
                     onlineSubtitleResults = onlineSubtitleResults,
                     isSearchingOnlineSubtitles = isSearchingOnlineSubtitles,
