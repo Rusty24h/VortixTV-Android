@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AccentTheme
 import com.example.data.model.SurfaceStyle
@@ -29,9 +31,24 @@ val VortixShapes = Shapes(
 fun VortixTVTheme(
     accentTheme: AccentTheme = AccentTheme.CLASSIC_BLUE,
     surfaceStyle: SurfaceStyle = SurfaceStyle.LIQUID_GLASS,
+    focusHighlightColorHex: Long = 0xFFFFFFFFL,
+    uiFontScale: Float = 1.0f,
+    overlayTransparency: Float = 0.85f,
+    lowRamMode: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val extended = buildExtendedColors(accentTheme, surfaceStyle)
+    val extended = buildExtendedColors(
+        accentTheme = accentTheme,
+        surfaceStyle = surfaceStyle,
+        focusHighlightColorHex = focusHighlightColorHex,
+        overlayTransparency = overlayTransparency,
+        lowRamMode = lowRamMode
+    )
+    val baseDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = baseDensity.density,
+        fontScale = baseDensity.fontScale * uiFontScale.coerceIn(0.8f, 1.35f)
+    )
 
     val colorScheme = darkColorScheme(
         primary = extended.accent,
@@ -58,6 +75,7 @@ fun VortixTVTheme(
 
     CompositionLocalProvider(
         LocalVortixColors provides extended,
+        LocalDensity provides scaledDensity,
         LocalContentColor provides Color.White
     ) {
         MaterialTheme(
@@ -71,3 +89,22 @@ fun VortixTVTheme(
         }
     }
 }
+
+@Composable
+fun VortixTheme(
+    accentTheme: AccentTheme = AccentTheme.CLASSIC_BLUE,
+    surfaceStyle: SurfaceStyle = SurfaceStyle.LIQUID_GLASS,
+    focusHighlightColorHex: Long = 0xFFFFFFFFL,
+    uiFontScale: Float = 1.0f,
+    overlayTransparency: Float = 0.85f,
+    lowRamMode: Boolean = false,
+    content: @Composable () -> Unit
+) = VortixTVTheme(
+    accentTheme = accentTheme,
+    surfaceStyle = surfaceStyle,
+    focusHighlightColorHex = focusHighlightColorHex,
+    uiFontScale = uiFontScale,
+    overlayTransparency = overlayTransparency,
+    lowRamMode = lowRamMode,
+    content = content
+)

@@ -31,36 +31,88 @@ data class VortixExtendedColors(
     val glassBorder: Color,
     val focusedBorder: Color,
     val textMuted: Color,
-    val isLiquidGlass: Boolean
+    val isLiquidGlass: Boolean,
+    val glassPanel: Color = glassSurface,
+    val lowRamMode: Boolean = false
 )
 
-fun buildExtendedColors(accentTheme: AccentTheme, surfaceStyle: SurfaceStyle): VortixExtendedColors {
+fun buildExtendedColors(
+    accentTheme: AccentTheme,
+    surfaceStyle: SurfaceStyle,
+    focusHighlightColorHex: Long = 0xFFFFFFFFL,
+    overlayTransparency: Float = 0.85f,
+    lowRamMode: Boolean = false
+): VortixExtendedColors {
     val accent = Color(accentTheme.primaryHex)
     val glow = Color(accentTheme.glowHex)
-    val isGlass = surfaceStyle == SurfaceStyle.LIQUID_GLASS
-    return if (isGlass) {
-        VortixExtendedColors(
-            accent = accent,
-            accentGlow = glow,
-            canvasBackground = MidnightCanvas,
-            glassSurface = Color(0xD40E1420),
-            glassSurfaceElevated = Color(0xF6101726),
-            glassBorder = Color(0x20FFFFFF),
-            focusedBorder = Color(0xFFFFFFFF),
-            textMuted = TextSecondary,
-            isLiquidGlass = true
-        )
-    } else {
-        VortixExtendedColors(
-            accent = accent,
-            accentGlow = glow,
-            canvasBackground = ObsidianVoid,
-            glassSurface = Color(0xFF0F141E),
-            glassSurfaceElevated = Color(0xFF18202F),
-            glassBorder = Color(0x1AFFFFFF),
-            focusedBorder = Color(0xFFFFFFFF),
-            textMuted = TextSecondary,
-            isLiquidGlass = false
-        )
+    val alpha = overlayTransparency.coerceIn(0.45f, 0.98f)
+    val focusColor = if (focusHighlightColorHex == 0L) accent else Color(focusHighlightColorHex)
+
+    return when (surfaceStyle) {
+        SurfaceStyle.LIQUID_GLASS -> {
+            val surfaceColor = Color(0xFF0E131D).copy(alpha = (alpha * 0.96f).coerceIn(0.48f, 0.98f))
+            val elevatedColor = Color(0xFF151C2B).copy(alpha = (alpha + 0.09f).coerceIn(0.56f, 0.99f))
+            val panelColor = Color(0xFF0C1019).copy(alpha = (alpha * 0.96f).coerceIn(0.48f, 0.98f))
+            VortixExtendedColors(
+                accent = accent,
+                accentGlow = glow,
+                canvasBackground = Color(0xFF07090E),
+                glassSurface = surfaceColor,
+                glassSurfaceElevated = elevatedColor,
+                glassBorder = Color(0x18FFFFFF),
+                focusedBorder = focusColor,
+                textMuted = TextSecondary,
+                isLiquidGlass = !lowRamMode,
+                glassPanel = panelColor,
+                lowRamMode = lowRamMode
+            )
+        }
+        SurfaceStyle.CLASSIC_DARK -> {
+            val surfaceColor = Color(0xFF0F131B).copy(alpha = (alpha + 0.08f).coerceIn(0.52f, 0.99f))
+            val elevatedColor = Color(0xFF171D29).copy(alpha = (alpha + 0.13f).coerceIn(0.60f, 1.0f))
+            val panelColor = Color(0xFF0B0E14).copy(alpha = (alpha + 0.06f).coerceIn(0.50f, 0.99f))
+            VortixExtendedColors(
+                accent = accent,
+                accentGlow = glow,
+                canvasBackground = ObsidianVoid,
+                glassSurface = surfaceColor,
+                glassSurfaceElevated = elevatedColor,
+                glassBorder = Color(0x16FFFFFF),
+                focusedBorder = focusColor,
+                textMuted = TextSecondary,
+                isLiquidGlass = false,
+                glassPanel = panelColor,
+                lowRamMode = lowRamMode
+            )
+        }
+        SurfaceStyle.BLACK_OLED -> {
+            VortixExtendedColors(
+                accent = accent,
+                accentGlow = glow,
+                canvasBackground = Color.Black,
+                glassSurface = Color(0xFF0A0A0D),
+                glassSurfaceElevated = Color(0xFF141418),
+                glassBorder = Color(0x1CFFFFFF),
+                focusedBorder = focusColor,
+                textMuted = TextSecondary,
+                isLiquidGlass = false,
+                glassPanel = Color(0xFF070709),
+                lowRamMode = lowRamMode
+            )
+        }
     }
 }
+
+fun vortixColorsFor(
+    accent: AccentTheme,
+    surfaceStyle: SurfaceStyle,
+    focusHighlightColorHex: Long = 0xFFFFFFFFL,
+    overlayTransparency: Float = 0.85f,
+    lowRamMode: Boolean = false
+): VortixExtendedColors = buildExtendedColors(
+    accentTheme = accent,
+    surfaceStyle = surfaceStyle,
+    focusHighlightColorHex = focusHighlightColorHex,
+    overlayTransparency = overlayTransparency,
+    lowRamMode = lowRamMode
+)

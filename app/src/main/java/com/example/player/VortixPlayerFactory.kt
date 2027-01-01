@@ -79,7 +79,8 @@ object VortixPlayerFactory {
         preferredSubtitleLanguage: String = "",
         audioSyncProcessor: AudioSyncOffsetProcessor? = null,
         timeshiftBackBufferMinutes: Int = 0,
-        handleAudioFocus: Boolean = true
+        handleAudioFocus: Boolean = true,
+        audioPassthroughEnabled: Boolean = false
     ): ExoPlayer {
         val backBufferMs = (timeshiftBackBufferMinutes.coerceIn(0, 30) * 60_000)
         val loadControlBuilder = DefaultLoadControl.Builder()
@@ -99,12 +100,22 @@ object VortixPlayerFactory {
         }
         val loadControl = loadControlBuilder.build()
 
+        val audioSyncOffsetMs = audioSyncProcessor?.getOffsetMs() ?: 0L
+        val useDirectPassthrough = audioPassthroughEnabled && audioSyncOffsetMs == 0L
+
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 ctx: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink? {
+                if (useDirectPassthrough) {
+                    // Omit PCM AudioSyncOffsetProcessor so Media3 passes AC3/E-AC3/DTS bitstreams directly over HDMI
+                    return DefaultAudioSink.Builder(ctx)
+                        .setEnableFloatOutput(false)
+                        .setEnableAudioTrackPlaybackParams(false)
+                        .build()
+                }
                 if (audioSyncProcessor == null) {
                     return super.buildAudioSink(ctx, enableFloatOutput, enableAudioTrackPlaybackParams)
                 }
@@ -116,7 +127,7 @@ object VortixPlayerFactory {
             }
         }.apply {
             setExtensionRendererMode(
-                if (preferHardwareDecoding) {
+                if (useDirectPassthrough || preferHardwareDecoding) {
                     DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
                 } else {
                     DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
@@ -181,6 +192,67 @@ object VortixPlayerFactory {
             builder.setPreferredTextLanguages(subCode)
         }
         player.trackSelectionParameters = builder.build()
+    }
+
+    private val TS_EXT_PATH_RE = Regex("""\.ts(?=$|[?#])""", RegexOption.IGNORE_CASE)
+    private val TS_QUERY_EXT_RE = Regex("""([?&](?:extension|output|format|type)=)(?:mpegts|ts)(?=$|[&#])""", RegexOption.IGNORE_CASE)
+    private val XTREAM_LIVE_NO_EXT_RE = Regex("""^(https?://[^/?#]+)(/live)?(/[^/?#]+/[^/?#]+/\d+)(/?)$""", RegexOption.IGNORE_CASE)
+    private val NON_TS_MEDIA_EXT_RE = Regex("""\.(?:m3u8|mpd|ism|mp4|mkv|avi|mov|webm|flv|mp3|aac|flac|ogg)(?=$|[?#])""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Converts a failed MPEG-TS live stream URL into its equivalent HLS (`.m3u8`) fallback URL.
+     * Supports explicit `.ts` paths, query parameters (`extension=ts`, `output=ts`, `output=mpegts`,
+     * `format=ts`, `type=ts`), pipe-header suffixes (`url|User-Agent=...`), and extensionless
+     * Xtream raw MPEG-TS endpoints (`/user/pass/12345` or `/live/user/pass/12345`).
+     * Returns `null` if the URL is already HLS/DASH/VOD or cannot safely be rewritten to HLS.
+     */
+    fun buildTsToHlsFallbackUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val pipeIdx = trimmed.indexOf('|')
+        val basePart = if (pipeIdx >= 0) trimmed.substring(0, pipeIdx) else trimmed
+        val pipeSuffix = if (pipeIdx >= 0) trimmed.substring(pipeIdx) else ""
+
+        // Never rewrite URLs that are already HLS, DASH, or VOD containers
+        if (NON_TS_MEDIA_EXT_RE.containsMatchIn(basePart) ||
+            basePart.contains("extension=m3u8", ignoreCase = true) ||
+            basePart.contains("output=m3u8", ignoreCase = true) ||
+            basePart.contains("output=hls", ignoreCase = true) ||
+            basePart.contains("format=m3u8", ignoreCase = true)
+        ) {
+            return null
+        }
+
+        // 1. Explicit query parameter: extension=ts / output=ts / output=mpegts / format=ts / type=ts
+        if (TS_QUERY_EXT_RE.containsMatchIn(basePart)) {
+            val rewritten = TS_QUERY_EXT_RE.replace(basePart) { m ->
+                val prefix = m.groupValues[1]
+                val replacement = if (m.value.endsWith("mpegts", ignoreCase = true) &&
+                    prefix.contains("output=", ignoreCase = true)
+                ) "hls" else "m3u8"
+                "$prefix$replacement"
+            }
+            if (rewritten != basePart) return rewritten + pipeSuffix
+        }
+
+        // 2. Explicit `.ts` path segment before query/fragment/end
+        if (TS_EXT_PATH_RE.containsMatchIn(basePart)) {
+            val rewritten = TS_EXT_PATH_RE.replaceFirst(basePart, ".m3u8")
+            if (rewritten != basePart) return rewritten + pipeSuffix
+        }
+
+        // 3. Extensionless Xtream MPEG-TS live endpoint: http://host/user/pass/12345 or /live/user/pass/12345
+        val qIdx = basePart.indexOf('?')
+        val pathOnly = if (qIdx >= 0) basePart.substring(0, qIdx) else basePart
+        val querySuffix = if (qIdx >= 0) basePart.substring(qIdx) else ""
+        val xtMatch = XTREAM_LIVE_NO_EXT_RE.matchEntire(pathOnly)
+        if (xtMatch != null) {
+            val host = xtMatch.groupValues[1]
+            val rest = xtMatch.groupValues[3]
+            return "$host/live$rest.m3u8$querySuffix$pipeSuffix"
+        }
+
+        return null
     }
 
     fun prepareStream(

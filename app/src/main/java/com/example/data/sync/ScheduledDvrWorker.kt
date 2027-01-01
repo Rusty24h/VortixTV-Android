@@ -48,7 +48,8 @@ class ScheduledDvrWorker(
             container.dvrRecorderManager.startRecording(
                 channel = channel,
                 resolvedUrl = resolvedUrl,
-                programTitle = scheduled.programTitle
+                programTitle = scheduled.programTitle,
+                customFolderTreeUri = cfg.dvrFolderTreeUri
             )
             delay(remainingMs)
             container.dvrRecorderManager.stopRecordingByChannel(channel.id)

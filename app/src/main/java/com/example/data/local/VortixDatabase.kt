@@ -16,6 +16,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.CategoryEntity
 import com.example.data.model.ContentType
+import com.example.data.model.CustomGroupEntity
+import com.example.data.model.CustomGroupMemberEntity
 import com.example.data.model.DownloadStatus
 import com.example.data.model.DrmScheme
 import com.example.data.model.DvrRecordingEntity
@@ -27,9 +29,11 @@ import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProfileStreamStateEntity
 import com.example.data.model.ProgramReminderEntity
+import com.example.data.model.ProgramWatchHistoryEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
 import com.example.data.model.ScheduledDvrEntity
+import com.example.data.model.SeriesLinkRuleEntity
 import com.example.data.model.StbModel
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.UserProfileEntity
@@ -97,6 +101,19 @@ interface ProfileStreamStateDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(state: ProfileStreamStateEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(states: List<ProfileStreamStateEntity>)
+
+    @Query(
+        "SELECT p.* FROM profile_stream_state p " +
+            "INNER JOIN stream_items s ON p.streamId = s.id " +
+            "WHERE s.providerId = :providerId"
+    )
+    suspend fun getStatesForProvider(providerId: Long): List<ProfileStreamStateEntity>
+
+    @Query("DELETE FROM profile_stream_state WHERE streamId IN (SELECT id FROM stream_items WHERE providerId = :providerId)")
+    suspend fun deleteForProvider(providerId: Long)
 
     @Query("DELETE FROM profile_stream_state WHERE profileId = :profileId")
     suspend fun deleteForProfile(profileId: Long)
@@ -172,6 +189,15 @@ interface CategoryDao {
 
     @Query("UPDATE categories SET isLocked = :locked WHERE id = :id")
     suspend fun setLocked(id: Long, locked: Boolean)
+
+    @Query("UPDATE categories SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setSortOrder(id: Long, sortOrder: Int)
+
+    @Query("UPDATE categories SET customName = :customName WHERE id = :id")
+    suspend fun setCustomName(id: Long, customName: String)
+
+    @Query("SELECT * FROM categories WHERE providerId = :providerId")
+    suspend fun getByProvider(providerId: Long): List<CategoryEntity>
 
     @Query("SELECT * FROM categories WHERE providerId = :providerId AND contentType = :type ORDER BY sortOrder ASC")
     suspend fun getForProviderAndType(providerId: Long, type: ContentType): List<CategoryEntity>
@@ -326,6 +352,18 @@ interface StreamDao {
     @Query("UPDATE stream_items SET customLogoUrl = :logoUrl WHERE id = :id")
     suspend fun setCustomLogoUrl(id: Long, logoUrl: String)
 
+    @Query("UPDATE stream_items SET customTitle = :customTitle WHERE id = :id")
+    suspend fun setCustomTitle(id: Long, customTitle: String)
+
+    @Query("UPDATE stream_items SET epgOffsetMinutes = :offsetMinutes WHERE id = :id")
+    suspend fun setEpgOffsetMinutes(id: Long, offsetMinutes: Int)
+
+    @Query(
+        "UPDATE stream_items SET preferredAudioLang = :audioLang, " +
+            "preferredSubtitleLang = :subLang, preferredAspectMode = :aspectMode WHERE id = :id"
+    )
+    suspend fun setTrackPreferences(id: Long, audioLang: String, subLang: String, aspectMode: String)
+
     @Query("UPDATE stream_items SET customEpgChannelId = :epgId WHERE id = :id")
     suspend fun setCustomEpgChannelId(id: Long, epgId: String)
 
@@ -334,6 +372,18 @@ interface StreamDao {
 
     @Query("UPDATE stream_items SET favoriteSortOrder = :sortOrder WHERE id = :id")
     suspend fun setFavoriteSortOrder(id: Long, sortOrder: Int)
+
+    @Query("UPDATE stream_items SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setSortOrder(id: Long, sortOrder: Int)
+
+    @Query("UPDATE stream_items SET categoryExternalId = :categoryExternalId, categoryName = :categoryName WHERE id = :id")
+    suspend fun setCategoryExternalId(id: Long, categoryExternalId: String, categoryName: String)
+
+    @Query("SELECT * FROM stream_items WHERE contentType = 'LIVE' AND isHidden = 0 AND lastWatchedAt > 0 ORDER BY lastWatchedAt DESC LIMIT :limit")
+    fun observeRecentLiveChannels(limit: Int = 20): Flow<List<StreamItemEntity>>
+
+    @Query("SELECT * FROM stream_items WHERE providerId = :providerId")
+    suspend fun getByProvider(providerId: Long): List<StreamItemEntity>
 
     @Query(
         "UPDATE stream_items SET logoUrl = :logoUrl, backdropUrl = :backdropUrl, plot = :plot, " +
@@ -426,6 +476,18 @@ interface EpgDao {
 
     @Query("DELETE FROM epg_programs WHERE providerId = :providerId")
     suspend fun deleteForProvider(providerId: Long)
+
+    @Query(
+        "DELETE FROM epg_programs WHERE providerId = :providerId AND epgChannelId = :epgChannelId " +
+            "AND startTimeMs >= :minStartMs AND startTimeMs <= :maxStartMs"
+    )
+    suspend fun deleteForChannelInRange(providerId: Long, epgChannelId: String, minStartMs: Long, maxStartMs: Long)
+
+    @Query(
+        "SELECT * FROM epg_programs WHERE epgChannelId IN (:epgChannelIds) " +
+            "AND endTimeMs >= :fromMs AND startTimeMs <= :toMs ORDER BY startTimeMs ASC"
+    )
+    suspend fun getProgramsForChannelInRange(epgChannelIds: List<String>, fromMs: Long, toMs: Long): List<EpgProgramEntity>
 
     @Query("DELETE FROM epg_programs")
     suspend fun clearAll()
@@ -537,6 +599,154 @@ interface EpgSourceDao {
     suspend fun deleteById(id: Long)
 }
 
+data class CustomGroupCount(
+    val customGroupId: Long,
+    val count: Int
+)
+
+@Dao
+interface CustomGroupDao {
+    @Query("SELECT * FROM custom_groups ORDER BY sortOrder ASC, name ASC, id ASC")
+    fun observeAll(): Flow<List<CustomGroupEntity>>
+
+    @Query("SELECT * FROM custom_groups ORDER BY sortOrder ASC, name ASC, id ASC")
+    suspend fun getAll(): List<CustomGroupEntity>
+
+    @Query("SELECT * FROM custom_groups WHERE id = :id")
+    suspend fun getById(id: Long): CustomGroupEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGroup(group: CustomGroupEntity): Long
+
+    @Update
+    suspend fun updateGroup(group: CustomGroupEntity)
+
+    @Query("DELETE FROM custom_groups WHERE id = :id")
+    suspend fun deleteGroupById(id: Long)
+
+    @Query("UPDATE custom_groups SET isHidden = :hidden WHERE id = :id")
+    suspend fun setHidden(id: Long, hidden: Boolean)
+
+    @Query("UPDATE custom_groups SET isLocked = :locked WHERE id = :id")
+    suspend fun setLocked(id: Long, locked: Boolean)
+
+    @Query("UPDATE custom_groups SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setSortOrder(id: Long, sortOrder: Int)
+
+    @Query("UPDATE custom_groups SET name = :name WHERE id = :id")
+    suspend fun renameGroup(id: Long, name: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMember(member: CustomGroupMemberEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMembers(members: List<CustomGroupMemberEntity>)
+
+    @Query("DELETE FROM custom_group_members WHERE customGroupId = :groupId AND streamId = :streamId")
+    suspend fun deleteMember(groupId: Long, streamId: Long)
+
+    @Query("DELETE FROM custom_group_members WHERE customGroupId = :groupId")
+    suspend fun deleteMembersForGroup(groupId: Long)
+
+    @Query(
+        "SELECT m.* FROM custom_group_members m " +
+            "INNER JOIN stream_items s ON m.streamId = s.id " +
+            "WHERE s.providerId = :providerId"
+    )
+    suspend fun getMembershipsForProvider(providerId: Long): List<CustomGroupMemberEntity>
+
+    @Query("DELETE FROM custom_group_members WHERE streamId IN (SELECT id FROM stream_items WHERE providerId = :providerId)")
+    suspend fun deleteMembersForProvider(providerId: Long)
+
+    @Query(
+        "SELECT s.* FROM stream_items s " +
+            "INNER JOIN custom_group_members m ON s.id = m.streamId " +
+            "WHERE m.customGroupId = :groupId AND s.isHidden = 0 " +
+            "ORDER BY m.sortOrder ASC, s.sortOrder ASC, s.id ASC"
+    )
+    fun observeMembersForGroup(groupId: Long): Flow<List<StreamItemEntity>>
+
+    @Query(
+        "SELECT s.* FROM stream_items s " +
+            "INNER JOIN custom_group_members m ON s.id = m.streamId " +
+            "WHERE m.customGroupId = :groupId " +
+            "ORDER BY m.sortOrder ASC, s.sortOrder ASC, s.id ASC"
+    )
+    suspend fun getMemberStreamsForGroup(groupId: Long): List<StreamItemEntity>
+
+    @Query("SELECT streamId FROM custom_group_members WHERE customGroupId = :groupId ORDER BY sortOrder ASC")
+    suspend fun getMemberIdsForGroup(groupId: Long): List<Long>
+
+    @Query("SELECT customGroupId, COUNT(*) as count FROM custom_group_members GROUP BY customGroupId")
+    fun observeGroupMemberCounts(): Flow<List<CustomGroupCount>>
+
+    @Query("UPDATE custom_group_members SET sortOrder = :sortOrder WHERE customGroupId = :groupId AND streamId = :streamId")
+    suspend fun setMemberSortOrder(groupId: Long, streamId: Long, sortOrder: Int)
+}
+
+@Dao
+interface ProgramWatchHistoryDao {
+    @Query(
+        "SELECT * FROM program_watch_history " +
+            "WHERE watchedAtMs >= :minWatchedAtMs " +
+            "ORDER BY watchedAtMs DESC LIMIT :limit"
+    )
+    fun observeRecent(minWatchedAtMs: Long = 0L, limit: Int = 100): Flow<List<ProgramWatchHistoryEntity>>
+
+    @Query(
+        "SELECT * FROM program_watch_history " +
+            "WHERE channelId = :channelId AND startTimeMs = :startTimeMs LIMIT 1"
+    )
+    suspend fun findByChannelAndStart(channelId: Long, startTimeMs: Long): ProgramWatchHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: ProgramWatchHistoryEntity): Long
+
+    @Update
+    suspend fun update(entry: ProgramWatchHistoryEntity)
+
+    @Transaction
+    suspend fun upsertRecent(entry: ProgramWatchHistoryEntity): Long {
+        val existing = findByChannelAndStart(entry.channelId, entry.startTimeMs)
+        return if (existing != null) {
+            update(entry.copy(id = existing.id))
+            existing.id
+        } else {
+            insert(entry)
+        }
+    }
+
+    @Query("DELETE FROM program_watch_history WHERE watchedAtMs < :cutoffMs")
+    suspend fun deleteOlderThan(cutoffMs: Long)
+
+    @Query("DELETE FROM program_watch_history")
+    suspend fun clearAll()
+
+    @Query("DELETE FROM program_watch_history WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface SeriesLinkDao {
+    @Query("SELECT * FROM series_link_rules ORDER BY createdAtMs DESC")
+    fun observeAll(): Flow<List<SeriesLinkRuleEntity>>
+
+    @Query("SELECT * FROM series_link_rules ORDER BY createdAtMs DESC")
+    suspend fun getAll(): List<SeriesLinkRuleEntity>
+
+    @Query("SELECT * FROM series_link_rules WHERE isEnabled = 1 ORDER BY createdAtMs DESC")
+    suspend fun getEnabled(): List<SeriesLinkRuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(rule: SeriesLinkRuleEntity): Long
+
+    @Query("UPDATE series_link_rules SET isEnabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean)
+
+    @Query("DELETE FROM series_link_rules WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
 @Database(
     entities = [
         UserProfileEntity::class,
@@ -551,9 +761,13 @@ interface EpgSourceDao {
         DvrRecordingEntity::class,
         ScheduledDvrEntity::class,
         ProgramReminderEntity::class,
-        EpgSourceEntity::class
+        EpgSourceEntity::class,
+        CustomGroupEntity::class,
+        CustomGroupMemberEntity::class,
+        ProgramWatchHistoryEntity::class,
+        SeriesLinkRuleEntity::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(VortixTypeConverters::class)
@@ -571,6 +785,9 @@ abstract class VortixDatabase : RoomDatabase() {
     abstract fun scheduledDvrDao(): ScheduledDvrDao
     abstract fun programReminderDao(): ProgramReminderDao
     abstract fun epgSourceDao(): EpgSourceDao
+    abstract fun customGroupDao(): CustomGroupDao
+    abstract fun programWatchHistoryDao(): ProgramWatchHistoryDao
+    abstract fun seriesLinkDao(): SeriesLinkDao
 
     companion object {
         @Volatile
@@ -712,6 +929,145 @@ abstract class VortixDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `custom_groups` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`providerId` INTEGER NOT NULL, " +
+                        "`sortOrder` INTEGER NOT NULL, " +
+                        "`isHidden` INTEGER NOT NULL, " +
+                        "`isLocked` INTEGER NOT NULL, " +
+                        "`createdAtMs` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `custom_group_members` (" +
+                        "`customGroupId` INTEGER NOT NULL, " +
+                        "`streamId` INTEGER NOT NULL, " +
+                        "`sortOrder` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`customGroupId`, `streamId`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_custom_group_members_streamId` " +
+                        "ON `custom_group_members` (`streamId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_custom_group_members_customGroupId_sortOrder` " +
+                        "ON `custom_group_members` (`customGroupId`, `sortOrder`)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `program_watch_history` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`channelId` INTEGER NOT NULL, " +
+                        "`channelTitle` TEXT NOT NULL, " +
+                        "`channelLogo` TEXT NOT NULL, " +
+                        "`programTitle` TEXT NOT NULL, " +
+                        "`programDescription` TEXT NOT NULL, " +
+                        "`startTimeMs` INTEGER NOT NULL, " +
+                        "`endTimeMs` INTEGER NOT NULL, " +
+                        "`watchedAtMs` INTEGER NOT NULL, " +
+                        "`hasCatchUp` INTEGER NOT NULL, " +
+                        "`catchUpUrl` TEXT NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_program_watch_history_watchedAtMs` " +
+                        "ON `program_watch_history` (`watchedAtMs`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_program_watch_history_channelId_startTimeMs` " +
+                        "ON `program_watch_history` (`channelId`, `startTimeMs`)"
+                )
+
+                // Migrate legacy distinct stream_items.customGroupName rows into custom_groups + custom_group_members
+                val hasStreamItems = db.query(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='stream_items'"
+                ).use { it.moveToFirst() }
+                if (hasStreamItems) {
+                    val hasCol = db.query("PRAGMA table_info(`stream_items`)").use { c ->
+                        var found = false
+                        val nameIdx = c.getColumnIndex("name")
+                        while (c.moveToNext()) {
+                            if (nameIdx >= 0 && c.getString(nameIdx) == "customGroupName") {
+                                found = true
+                                break
+                            }
+                        }
+                        found
+                    }
+                    if (hasCol) {
+                        val legacyGroupNames = ArrayList<String>()
+                        db.query(
+                            "SELECT DISTINCT TRIM(customGroupName) FROM stream_items " +
+                                "WHERE customGroupName IS NOT NULL AND TRIM(customGroupName) != '' " +
+                                "ORDER BY TRIM(customGroupName) ASC"
+                        ).use { c ->
+                            while (c.moveToNext()) {
+                                val g = c.getString(0)?.trim().orEmpty()
+                                if (g.isNotEmpty()) legacyGroupNames.add(g)
+                            }
+                        }
+                        val nowMs = System.currentTimeMillis()
+                        legacyGroupNames.forEachIndexed { groupIdx, groupName ->
+                            db.execSQL(
+                                "INSERT INTO custom_groups (name, providerId, sortOrder, isHidden, isLocked, createdAtMs) " +
+                                    "VALUES (?, 0, ?, 0, 0, ?)",
+                                arrayOf<Any>(groupName, groupIdx, nowMs)
+                            )
+                            val groupId = db.query("SELECT last_insert_rowid()").use { c ->
+                                if (c.moveToFirst()) c.getLong(0) else 0L
+                            }
+                            if (groupId > 0L) {
+                                val streamIds = ArrayList<Long>()
+                                db.query(
+                                    "SELECT id FROM stream_items WHERE TRIM(customGroupName) = ? " +
+                                        "ORDER BY favoriteSortOrder ASC, sortOrder ASC, id ASC",
+                                    arrayOf<Any>(groupName)
+                                ).use { c ->
+                                    while (c.moveToNext()) {
+                                        streamIds.add(c.getLong(0))
+                                    }
+                                }
+                                streamIds.forEachIndexed { memberIdx, streamId ->
+                                    db.execSQL(
+                                        "INSERT OR IGNORE INTO custom_group_members (customGroupId, streamId, sortOrder) " +
+                                            "VALUES (?, ?, ?)",
+                                        arrayOf<Any>(groupId, streamId, memberIdx)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE categories ADD COLUMN customName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN customTitle TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN epgOffsetMinutes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN preferredAudioLang TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN preferredSubtitleLang TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE stream_items ADD COLUMN preferredAspectMode TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE program_reminders ADD COLUMN autoTune INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `series_link_rules` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`titleQuery` TEXT NOT NULL, " +
+                        "`channelId` INTEGER NOT NULL, " +
+                        "`channelTitle` TEXT NOT NULL, " +
+                        "`providerId` INTEGER NOT NULL, " +
+                        "`isEnabled` INTEGER NOT NULL, " +
+                        "`createdAtMs` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `idx_series_link_rules_enabled` " +
+                        "ON `series_link_rules` (`isEnabled`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): VortixDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -719,7 +1075,7 @@ abstract class VortixDatabase : RoomDatabase() {
                     VortixDatabase::class.java,
                     "vortix_tv.db"
                 ).setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+                    .addMigrations(MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1, 2, 3, 4, 5)
                     .build()
                     .also { INSTANCE = it }

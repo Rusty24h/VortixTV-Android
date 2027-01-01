@@ -4,6 +4,7 @@ import com.example.data.model.DrmScheme
 import com.example.data.parser.M3uPlaylistParser
 import com.example.data.remote.StalkerPortalClient
 import com.example.player.VortixDrmEngine
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -1734,6 +1735,620 @@ class VortixCoreEngineTest {
             )
         } finally {
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun tivimateFeaturesProtocolFixesCustomGroupsHistoryAndBackupV7WorkEndToEnd() = kotlinx.coroutines.runBlocking {
+        // 1. ChannelNameCleaner: comma-separated prefixes/suffixes, spaces preserved, blank fallback
+        assertEquals(
+            "NPO 1",
+            com.example.data.util.ChannelNameCleaner.clean(
+                rawTitle = "NL | 4K | NPO 1 UHD VIP",
+                enabled = true,
+                prefixesCsv = "NL | , 4K | ",
+                suffixesCsv = " VIP, UHD"
+            )
+        )
+        assertEquals(
+            "NL | ",
+            com.example.data.util.ChannelNameCleaner.clean(
+                rawTitle = "NL | ",
+                enabled = true,
+                prefixesCsv = "NL | ",
+                suffixesCsv = ""
+            )
+        )
+        assertEquals(
+            "NL | NPO 1 SD",
+            com.example.data.util.ChannelNameCleaner.clean(
+                rawTitle = "NL | NPO 1 SD",
+                enabled = false,
+                prefixesCsv = "NL | ",
+                suffixesCsv = " SD"
+            )
+        )
+
+        // 2. RemoteKeyBindings (16 keys / 22 targets) & TvGuideKeyBindings (9 keys / 9 targets)
+        val encodedPlayer = com.example.data.model.RemoteKeyBindings.encode(
+            mapOf(
+                com.example.data.model.RemoteButtonKey.LONG_RIGHT to com.example.data.model.RemoteActionTarget.CORNER_PROGRAM_INFO,
+                com.example.data.model.RemoteButtonKey.LONG_LEFT to com.example.data.model.RemoteActionTarget.CHANNELS_PREVIEW_LIST,
+                com.example.data.model.RemoteButtonKey.LONG_UP to com.example.data.model.RemoteActionTarget.CATCHUP_HISTORY,
+                com.example.data.model.RemoteButtonKey.DPAD_RIGHT to com.example.data.model.RemoteActionTarget.PREVIOUS_CHANNEL
+            )
+        )
+        val parsedPlayer = com.example.data.model.RemoteKeyBindings.parse(encodedPlayer)
+        assertEquals(com.example.data.model.RemoteActionTarget.CORNER_PROGRAM_INFO, parsedPlayer[com.example.data.model.RemoteButtonKey.LONG_RIGHT])
+        assertEquals(com.example.data.model.RemoteActionTarget.PREVIOUS_CHANNEL, parsedPlayer[com.example.data.model.RemoteButtonKey.DPAD_RIGHT])
+
+        val encodedGuide = com.example.data.model.TvGuideKeyBindings.encode(
+            mapOf(
+                com.example.data.model.TvGuideButtonKey.LONG_BACK to com.example.data.model.TvGuideActionTarget.RETURN_TO_PLAYER,
+                com.example.data.model.TvGuideButtonKey.LONG_OK to com.example.data.model.TvGuideActionTarget.MANAGE_FAVORITES
+            )
+        )
+        val parsedGuide = com.example.data.model.TvGuideKeyBindings.parse(encodedGuide)
+        assertEquals(com.example.data.model.TvGuideActionTarget.RETURN_TO_PLAYER, parsedGuide[com.example.data.model.TvGuideButtonKey.LONG_BACK])
+        assertEquals(com.example.data.model.TvGuideActionTarget.MANAGE_FAVORITES, parsedGuide[com.example.data.model.TvGuideButtonKey.LONG_OK])
+
+        // 3. Mock HTTP server testing Xtream (series UA + catch-up URL), Stalker (tv_archive + <24h days), and M3U (resync preservation + catch-up templates)
+        var capturedSeriesUa = ""
+        var capturedStalkerArchiveQuery = ""
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+
+        server.createContext("/player_api.php") { ex ->
+            val q = ex.requestURI.rawQuery.orEmpty()
+            if (q.contains("action=get_series_info")) {
+                capturedSeriesUa = ex.requestHeaders.getFirst("User-Agent").orEmpty()
+                val body = """{"episodes":{"1":[{"id":"901","episode_num":"1","title":"Pilot","container_extension":"mkv","info":{"duration_secs":2400,"plot":"Opening"}}]}}""".toByteArray()
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(200, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            } else {
+                val body = "[]".toByteArray()
+                ex.sendResponseHeaders(200, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            }
+        }
+
+        server.createContext("/portal.php") { ex ->
+            val q = ex.requestURI.rawQuery.orEmpty()
+            val bodyStr = when {
+                q.contains("action=handshake") -> """{"js":{"token":"tok_stalker_123"}}"""
+                q.contains("type=tv_archive") && q.contains("action=create_link") -> {
+                    capturedStalkerArchiveQuery = q
+                    """{"js":{"cmd":"ffmpeg http://127.0.0.1:$port/archive/ch77/play.m3u8?token=arch99"}}"""
+                }
+                else -> """{"js":{"data":[]}}"""
+            }
+            val bytes = bodyStr.toByteArray()
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+
+        val m3uBody = """
+            #EXTM3U
+            #EXTINF:-1 tvg-id="ch.one" group-title="News" catchup="append" catchup-days="3" catchup-source="?start=${'$'}{start}&end=${'$'}{end}&ts=${'$'}{timestamp}&off=${'$'}{offset}",NL | Channel One HD
+            http://127.0.0.1:$port/live/ch1.m3u8
+            #EXTINF:-1 tvg-id="ch.two" group-title="Sports" catchup="shift" catchup-days="2",Sports Two
+            http://127.0.0.1:$port/live/ch2.m3u8
+        """.trimIndent()
+        server.createContext("/resync.m3u") { ex ->
+            val bytes = m3uBody.toByteArray()
+            ex.responseHeaders.add("Content-Type", "audio/x-mpegurl")
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+
+        server.start()
+        try {
+            val ok = okhttp3.OkHttpClient.Builder().build()
+
+            // (3a) Xtream fetchSeriesEpisodes honors provider.customUserAgent & buildCatchUpUrl URL-encodes + honors extension
+            val xtreamClient = com.example.data.remote.XtreamCodesClient(ok)
+            val xtreamProv = com.example.data.model.ProviderEntity(
+                id = 5L,
+                name = "TestXtream",
+                type = com.example.data.model.ProviderType.XTREAM,
+                url = "http://127.0.0.1:$port",
+                username = "user+1",
+                password = "p@ss/2",
+                customUserAgent = "CustomSeriesUA/9.9"
+            )
+            val eps = xtreamClient.fetchSeriesEpisodes(xtreamProv, "42")
+            assertEquals(1, eps.size)
+            assertEquals("CustomSeriesUA/9.9", capturedSeriesUa)
+
+            val dummyCh = com.example.data.model.StreamItemEntity(
+                providerId = 5L,
+                externalId = "88",
+                categoryExternalId = "1",
+                contentType = com.example.data.model.ContentType.LIVE,
+                title = "News",
+                streamUrl = "http://127.0.0.1:$port/live/u/p/88.m3u8"
+            )
+            val xtreamCatchUp = xtreamClient.buildCatchUpUrl(xtreamProv, dummyCh, 1_700_000_000_000L, 60, "m3u8")
+            assertTrue("Expected URL-encoded user+1 in $xtreamCatchUp", xtreamCatchUp.contains("user%2B1"))
+            assertTrue("Expected .m3u8 extension in $xtreamCatchUp", xtreamCatchUp.endsWith("/88.m3u8"))
+
+            // (3b) Stalker createArchiveLink calls type=tv_archive&action=create_link and strips ffmpeg prefix
+            val stalkerClient = com.example.data.remote.StalkerPortalClient(ok)
+            val stalkerProv = com.example.data.model.ProviderEntity(
+                id = 6L,
+                name = "TestStalker",
+                type = com.example.data.model.ProviderType.STALKER,
+                url = "http://127.0.0.1:$port/c/",
+                portalEndpoint = "http://127.0.0.1:$port/portal.php",
+                macAddress = "00:1A:79:AA:BB:CC",
+                stalkerToken = "tok_stalker_123"
+            )
+            val archUrl = stalkerClient.createArchiveLink(stalkerProv, "77", 1_700_000_000L, 1800) { _, _ -> }
+            assertEquals("http://127.0.0.1:$port/archive/ch77/play.m3u8?token=arch99", archUrl)
+            assertTrue("Expected tv_archive query", capturedStalkerArchiveQuery.contains("type=tv_archive"))
+
+            // (3c) Room v12: M3U resync preserves user customizations + Custom Groups Copy/Move + M3U catch-up placeholders + History + BackupManager v7
+            val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            val memDb = androidx.room.Room.inMemoryDatabaseBuilder(ctx, com.example.data.local.VortixDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val repo = com.example.data.repository.VortixRepository(ctx, memDb, ok, ok)
+                val prov = repo.addAndSyncProvider(
+                    com.example.data.model.ProviderEntity(
+                        name = "M3U Local",
+                        type = com.example.data.model.ProviderType.M3U,
+                        url = "http://127.0.0.1:$port/resync.m3u"
+                    )
+                ).getOrThrow()
+
+                val catsBefore = memDb.categoryDao().getForProviderAndType(prov.id, com.example.data.model.ContentType.LIVE)
+                val newsCat = catsBefore.first { it.name == "News" }
+                memDb.categoryDao().setPinned(newsCat.id, true)
+                memDb.categoryDao().setLocked(newsCat.id, true)
+
+                val streamsBefore = memDb.streamDao().getByProviderAndType(prov.id, com.example.data.model.ContentType.LIVE)
+                val ch1 = streamsBefore.first { it.title.contains("Channel One") }
+                val ch2 = streamsBefore.first { it.title.contains("Sports Two") }
+                memDb.streamDao().setFavorite(ch1.id, true)
+                memDb.streamDao().setCustomEpgChannelId(ch1.id, "custom.epg.1")
+
+                val grpA = repo.createCustomGroup("My Picks", providerId = 0L)
+                val grpB = repo.createCustomGroup("Weekend", providerId = 0L)
+                repo.bulkCopyOrMoveChannelsToCustomGroup(listOf(ch1.id, ch2.id), grpA, moveFromSourceGroupId = null)
+                assertEquals(2, memDb.customGroupDao().getMemberIdsForGroup(grpA).size)
+                // Move ch2 from grpA -> grpB
+                repo.bulkCopyOrMoveChannelsToCustomGroup(listOf(ch2.id), grpB, moveFromSourceGroupId = grpA)
+                assertEquals(listOf(ch1.id), memDb.customGroupDao().getMemberIdsForGroup(grpA))
+                assertEquals(listOf(ch2.id), memDb.customGroupDao().getMemberIdsForGroup(grpB))
+
+                // M3U catch-up placeholders: append (${start}/${end}/${timestamp}/${offset}) & shift
+                val sampleProg = com.example.data.model.EpgProgramEntity(
+                    providerId = prov.id,
+                    epgChannelId = "ch.one",
+                    title = "Evening News",
+                    startTimeMs = 1_700_000_000_000L,
+                    endTimeMs = 1_700_003_600_000L,
+                    hasArchive = true
+                )
+                val appendUrl = repo.buildCatchUpUrl(ch1, sampleProg)
+                assertTrue("Expected append catch-up start=1700000000 in $appendUrl", appendUrl.contains("start=1700000000"))
+                assertTrue("Expected append catch-up end=1700003600 in $appendUrl", appendUrl.contains("end=1700003600"))
+                assertTrue("Expected append catch-up ts=1700000000 in $appendUrl", appendUrl.contains("ts=1700000000"))
+                val shiftUrl = repo.buildCatchUpUrl(ch2, sampleProg)
+                assertTrue("Expected shift catch-up utc=1700000000 in $shiftUrl", shiftUrl.contains("utc=1700000000"))
+
+                // Resync provider and verify customizations + custom group memberships survive!
+                repo.resyncProvider(prov).getOrThrow()
+                val newsCatAfter = memDb.categoryDao().getForProviderAndType(prov.id, com.example.data.model.ContentType.LIVE)
+                    .first { it.name == "News" }
+                assertTrue("Category pin must survive resync", newsCatAfter.isPinned)
+                assertTrue("Category lock must survive resync", newsCatAfter.isLocked)
+
+                val ch1After = memDb.streamDao().getByProviderAndType(prov.id, com.example.data.model.ContentType.LIVE)
+                    .first { it.title.contains("Channel One") }
+                assertTrue("Channel favorite must survive resync", ch1After.isFavorite)
+                assertEquals("custom.epg.1", ch1After.customEpgChannelId)
+                assertEquals(listOf(ch1After.id), memDb.customGroupDao().getMemberIdsForGroup(grpA))
+
+                // Program Watch History retention & insert
+                repo.recordProgramWatch(
+                    channel = ch1After,
+                    programTitle = "Evening News",
+                    programDescription = "Top stories",
+                    startTimeMs = sampleProg.startTimeMs,
+                    endTimeMs = sampleProg.endTimeMs,
+                    hasCatchUp = true,
+                    catchUpUrl = appendUrl,
+                    retentionDays = 7
+                )
+                val hist = memDb.programWatchHistoryDao().observeRecent(0L, 10).first()
+                assertEquals(1, hist.size)
+                assertEquals("Evening News", hist.first().programTitle)
+
+                // BackupManager Schema v7 round-trip
+                val prefs = com.example.data.local.PreferencesRepository(ctx)
+                prefs.update {
+                    it.copy(
+                        channelNameEditorEnabled = true,
+                        channelPrefixesToRemove = "NL | ",
+                        channelSuffixesToRemove = " HD",
+                        dvrStartPaddingMinutes = 3,
+                        dvrEndPaddingMinutes = 10,
+                        audioPassthroughEnabled = true,
+                        focusHighlightColorHex = 0xFF22D3EEL,
+                        uiFontScale = 1.12f,
+                        overlayTransparency = 0.75f,
+                        requirePinForSettings = true,
+                        recentChannelsCount = 15,
+                        externalPlayerMode = com.example.data.model.ExternalPlayerMode.VOD_ONLY,
+                        tvGuideKeyBindingsJson = encodedGuide,
+                        nonSeamlessAutoFrameRate = true,
+                        autoTuneReminders = true,
+                        lowRamMode = true
+                    )
+                }
+                val backupMgr = com.example.data.backup.BackupManager(ctx, memDb, prefs)
+                val exported = backupMgr.exportToJson()
+                assertTrue(exported.contains("\"schemaVersion\": 8"))
+                assertTrue(exported.contains("\"My Picks\""))
+                // Reset prefs and re-import to verify full restore
+                prefs.update { com.example.data.model.VortixSettings() }
+                backupMgr.importFromJson(exported)
+                val restored = prefs.getCurrent()
+                assertTrue(restored.channelNameEditorEnabled)
+                assertEquals("NL | ", restored.channelPrefixesToRemove)
+                assertEquals(3, restored.dvrStartPaddingMinutes)
+                assertEquals(10, restored.dvrEndPaddingMinutes)
+                assertTrue(restored.audioPassthroughEnabled)
+                assertEquals(0xFF22D3EEL, restored.focusHighlightColorHex)
+                assertEquals(1.12f, restored.uiFontScale, 0.01f)
+                assertEquals(0.75f, restored.overlayTransparency, 0.01f)
+                assertTrue(restored.requirePinForSettings)
+                assertEquals(15, restored.recentChannelsCount)
+                assertEquals(com.example.data.model.ExternalPlayerMode.VOD_ONLY, restored.externalPlayerMode)
+                assertTrue(restored.nonSeamlessAutoFrameRate)
+                assertTrue(restored.autoTuneReminders)
+                assertTrue(restored.lowRamMode)
+            } finally {
+                memDb.close()
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun autoTsToHlsFallbackCoversXtreamStalkerM3uAndIgnoresHlsDashVod() {
+        // Explicit .ts path (with & without query or pipe headers)
+        assertEquals(
+            "http://iptv.example.com/live/u/p/1234.m3u8",
+            com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://iptv.example.com/live/u/p/1234.ts")
+        )
+        assertEquals(
+            "http://iptv.example.com/live/u/p/1234.m3u8?token=abc",
+            com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://iptv.example.com/live/u/p/1234.ts?token=abc")
+        )
+        assertEquals(
+            "http://iptv.example.com/live/1234.m3u8|User-Agent=Vortix",
+            com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://iptv.example.com/live/1234.ts|User-Agent=Vortix")
+        )
+        // Stalker & query-param TS streams
+        assertEquals(
+            "http://mag.example.com/play/live.php?mac=00:1A&stream=55&extension=m3u8",
+            com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://mag.example.com/play/live.php?mac=00:1A&stream=55&extension=ts")
+        )
+        assertEquals(
+            "http://host.example.com/play?id=55&output=hls",
+            com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://host.example.com/play?id=55&output=mpegts")
+        )
+        // Extensionless Xtream MPEG-TS live URLs
+        assertEquals(
+            "http://xtream.example.com:8080/live/alice/secret/9876.m3u8",
+            com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://xtream.example.com:8080/alice/secret/9876")
+        )
+        assertEquals(
+            "http://xtream.example.com:8080/live/alice/secret/9876.m3u8",
+            com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://xtream.example.com:8080/live/alice/secret/9876")
+        )
+        // Already HLS, DASH, or VOD must return null (no false rewrite!)
+        assertNull(com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://cdn.example.com/live/master.m3u8"))
+        assertNull(com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://cdn.example.com/live/manifest.mpd"))
+        assertNull(com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://cdn.example.com/movie/film.mp4"))
+        assertNull(com.example.player.VortixPlayerFactory.buildTsToHlsFallbackUrl("http://mag.example.com/play/live.php?extension=m3u8"))
+    }
+
+    @Test
+    fun vtx1SyncCodecRoundTripsAndParsesCrossPlatformAliases() {
+        val payload = com.example.data.sync.Vtx1SyncPayload(
+            sourcePlatform = "android",
+            providers = listOf(
+                com.example.data.sync.Vtx1ProviderEntry(
+                    name = "Xtream Prime",
+                    type = "XTREAM",
+                    url = "http://xtream.example.com:8080",
+                    username = "demo",
+                    password = "secret"
+                ),
+                com.example.data.sync.Vtx1ProviderEntry(
+                    name = "Stalker MAG",
+                    type = "STALKER",
+                    url = "http://mag.example.com",
+                    macAddress = "00:1A:79:11:22:33",
+                    stbModel = "MAG254"
+                )
+            ),
+            favoriteTitles = listOf("BBC One HD", "beIN Sports 1"),
+            accentTheme = "SKY",
+            surfaceStyle = "BLACK_OLED",
+            appLanguage = "en"
+        )
+        val encoded = com.example.data.sync.Vtx1SyncCodec.encode(payload)
+        assertTrue(encoded.startsWith("VTX1:"))
+        val decoded = com.example.data.sync.Vtx1SyncCodec.decode(encoded).getOrThrow()
+        assertEquals(2, decoded.providers.size)
+        assertEquals("Xtream Prime", decoded.providers[0].name)
+        assertEquals("00:1A:79:11:22:33", decoded.providers[1].macAddress)
+        assertEquals(listOf("BBC One HD", "beIN Sports 1"), decoded.favoriteTitles)
+        assertEquals("BLACK_OLED", decoded.surfaceStyle)
+
+        // Plain Base64 JSON with Tizen/Windows cross-platform alias field names
+        val tizenJson = """{"sourcePlatform":"tizen","profiles":[{"name":"Living Room","type":"mag","portalUrl":"http://portal.test","mac":"00:1A:79:AA:BB:CC"}],"favorites":[{"title":"Sky Sports F1"}],"accent":"ROSE_QUARTZ"}"""
+        val b64 = android.util.Base64.encodeToString(tizenJson.toByteArray(Charsets.UTF_8), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        val fromTizen = com.example.data.sync.Vtx1SyncCodec.decode("vtx1:$b64").getOrThrow()
+        assertEquals("tizen", fromTizen.sourcePlatform)
+        assertEquals(1, fromTizen.providers.size)
+        assertEquals("STALKER", fromTizen.providers.first().type)
+        assertEquals("http://portal.test", fromTizen.providers.first().url)
+        assertEquals("00:1A:79:AA:BB:CC", fromTizen.providers.first().macAddress)
+        assertEquals(listOf("Sky Sports F1"), fromTizen.favoriteTitles)
+        assertEquals("ROSE_QUARTZ", fromTizen.accentTheme)
+    }
+
+    @Test
+    fun quickCleanPrefixUtilExtractsAndGroupsPrefixesAccurately() {
+        val util = com.example.data.util.QuickCleanPrefixUtil
+        assertEquals("UK", util.extractPrefix("UK | Sports FHD"))
+        assertEquals("US", util.extractPrefix("US: Entertainment"))
+        assertEquals("AR", util.extractPrefix("AR - Movies"))
+        assertEquals("FR", util.extractPrefix("[FR] Cinema"))
+        assertEquals("4K", util.extractPrefix("4K | Ultra HD"))
+        assertEquals("24/7", util.extractPrefix("24/7 | Sitcoms"))
+        assertNull(util.extractPrefix("Sci-Fi Movies"))
+        assertNull(util.extractPrefix("Action & Adventure"))
+
+        val cats = listOf(
+            com.example.data.model.CategoryEntity(id = 1, providerId = 1, externalId = "1", contentType = com.example.data.model.ContentType.LIVE, name = "UK | Sports", isHidden = false),
+            com.example.data.model.CategoryEntity(id = 2, providerId = 1, externalId = "2", contentType = com.example.data.model.ContentType.LIVE, name = "UK | News", isHidden = true),
+            com.example.data.model.CategoryEntity(id = 3, providerId = 1, externalId = "3", contentType = com.example.data.model.ContentType.LIVE, name = "UK | Cinema", isHidden = false),
+            com.example.data.model.CategoryEntity(id = 4, providerId = 1, externalId = "4", contentType = com.example.data.model.ContentType.LIVE, name = "AR - Sports", isHidden = false),
+            com.example.data.model.CategoryEntity(id = 5, providerId = 1, externalId = "5", contentType = com.example.data.model.ContentType.LIVE, name = "Sci-Fi", isHidden = false)
+        )
+        val groups = util.groupCategoriesByPrefix(cats)
+        assertEquals("UK", groups.first().prefix)
+        assertEquals(3, groups.first().categoryIds.size)
+        assertEquals(2, groups.first().visibleCount)
+        assertEquals(1, groups.first().hiddenCount)
+    }
+
+    @Test
+    fun speedDiagnosticsEvaluatorAssignsAccurateIptvBufferTiers() {
+        val eval = com.example.data.remote.SpeedDiagnosticsClient
+        assertEquals(com.example.data.model.BufferProfile.LOW_LATENCY, eval.evaluate(18L, 3L, 85.0).recommendedBuffer)
+        assertEquals(com.example.data.model.BufferProfile.BALANCED, eval.evaluate(45L, 8L, 28.0).recommendedBuffer)
+        assertEquals(com.example.data.model.BufferProfile.HIGH_STABILITY, eval.evaluate(75L, 14L, 12.0).recommendedBuffer)
+        assertEquals(com.example.data.model.BufferProfile.VERY_LARGE, eval.evaluate(180L, 45L, 4.5).recommendedBuffer)
+    }
+
+    @Test
+    fun dvrAes128HlsKeyParserIvAndDecryptorWorkEndToEnd() {
+        val keyInfo = com.example.player.DvrRecorderManager.parseHlsKeyTag(
+            """#EXT-X-KEY:METHOD=AES-128,URI="keys/seg.key",IV=0x0000000000000000000000000000002A""",
+            "https://cdn.example.com/live/ch1/index.m3u8"
+        )
+        assertNotNull(keyInfo)
+        assertEquals("AES-128", keyInfo!!.method)
+        assertEquals("https://cdn.example.com/live/ch1/keys/seg.key", keyInfo.keyUri)
+        assertEquals(16, keyInfo.explicitIv?.size)
+        assertEquals(0x2A.toByte(), keyInfo.explicitIv!![15])
+
+        val seqIv = com.example.player.DvrRecorderManager.mediaSequenceToIv(0x0102L)
+        assertEquals(16, seqIv.size)
+        assertEquals(0x01.toByte(), seqIv[14])
+        assertEquals(0x02.toByte(), seqIv[15])
+
+        val key = ByteArray(16) { (it + 1).toByte() }
+        val plaintext = "VORTIX-TS-PACKET-PAYLOAD-AES128-VERIFY".toByteArray(Charsets.UTF_8)
+        val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(
+            javax.crypto.Cipher.ENCRYPT_MODE,
+            javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.IvParameterSpec(seqIv)
+        )
+        val encrypted = cipher.doFinal(plaintext)
+        val decrypted = com.example.player.DvrRecorderManager.decryptAes128Segment(encrypted, key, seqIv)
+        assertEquals(String(plaintext, Charsets.UTF_8), String(decrypted, Charsets.UTF_8))
+    }
+
+    @Test
+    fun stalkerPaginationAdaptiveSeekAfrAndMultiViewGuardBehaveAccurately() {
+        assertEquals(1, com.example.data.remote.StalkerPortalClient.computeTotalPages(10, 14))
+        assertEquals(4, com.example.data.remote.StalkerPortalClient.computeTotalPages(50, 14))
+        assertEquals(20, com.example.data.remote.StalkerPortalClient.computeTotalPages(1000, 10))
+
+        assertEquals(10_000L, com.example.ui.screens.computeAdaptiveSeekStepMs(1))
+        assertEquals(30_000L, com.example.ui.screens.computeAdaptiveSeekStepMs(5))
+        assertEquals(120_000L, com.example.ui.screens.computeAdaptiveSeekStepMs(9))
+        assertEquals(300_000L, com.example.ui.screens.computeAdaptiveSeekStepMs(15))
+
+        assertEquals(
+            23.976f,
+            com.example.ui.screens.selectBestDisplayRefreshRate(23.976f, listOf(60f, 59.94f, 50f, 24f, 23.976f))!!,
+            0.01f
+        )
+        assertEquals(
+            50f,
+            com.example.ui.screens.selectBestDisplayRefreshRate(25f, listOf(60f, 50f))!!,
+            0.01f
+        )
+
+        val p1 = com.example.data.model.ProviderEntity(
+            id = 10L, name = "Xtream", type = com.example.data.model.ProviderType.XTREAM,
+            url = "http://x.test", maxConnections = "1"
+        )
+        val ch1 = com.example.data.model.StreamItemEntity(
+            id = 1L, providerId = 10L, externalId = "1", categoryExternalId = "c",
+            contentType = com.example.data.model.ContentType.LIVE, title = "Ch1", streamUrl = "http://x.test/1"
+        )
+        val ch2 = ch1.copy(id = 2L, externalId = "2", title = "Ch2")
+        val (active, maxConn) = com.example.ui.screens.computeProviderConnectionUsage(
+            slots = listOf(ch1, null),
+            targetChannel = ch2,
+            providers = listOf(p1)
+        )
+        assertEquals(1, active)
+        assertEquals(1, maxConn)
+    }
+
+    @Test
+    fun diagnosticLogExporterRedactsCredentialsTokensAndMacAddresses() {
+        val dirty = """
+            GET http://alice:supersecret@iptv.test:8080/live/alice/supersecret/123.ts
+            GET http://iptv.test/player_api.php?username=bob&password=myPass123&api_key=TMDB999
+            Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret
+            Cookie: hdntl=exp=123~hmac=deadbeef
+            MAC=00:1A:79:C6:F2:62 sync=VTX1:eJyrVkrLz1eyUgIA
+        """.trimIndent()
+        val clean = com.example.data.util.DiagnosticLogExporter.sanitizeText(dirty)
+        assertTrue(!clean.contains("supersecret"))
+        assertTrue(!clean.contains("myPass123"))
+        assertTrue(!clean.contains("TMDB999"))
+        assertTrue(!clean.contains("eyJhbGciOiJIUzI1NiJ9"))
+        assertTrue(!clean.contains("deadbeef"))
+        assertTrue(!clean.contains("00:1A:79:C6:F2:62"))
+        assertTrue(!clean.contains("eJyrVkrLz1eyUgIA"))
+    }
+
+    @Test
+    fun roomMigration12To13AddsRenameEpgOffsetTrackMemoryAndSeriesLinkTable() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dbFile = ctx.getDatabasePath("migration_test_v12_v13.db")
+        if (dbFile.exists()) dbFile.delete()
+        try {
+            val helper = object : android.database.sqlite.SQLiteOpenHelper(ctx, dbFile.name, null, 12) {
+                override fun onCreate(db: android.database.sqlite.SQLiteDatabase) {
+                    db.execSQL("CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, providerId INTEGER NOT NULL, externalId TEXT NOT NULL, name TEXT NOT NULL, contentType TEXT NOT NULL, sortOrder INTEGER NOT NULL, isPinned INTEGER NOT NULL, isHidden INTEGER NOT NULL, isLocked INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE stream_items (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, providerId INTEGER NOT NULL, externalId TEXT NOT NULL, categoryExternalId TEXT NOT NULL, categoryName TEXT NOT NULL, contentType TEXT NOT NULL, title TEXT NOT NULL, streamUrl TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE program_reminders (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, channelId INTEGER NOT NULL, channelTitle TEXT NOT NULL, programTitle TEXT NOT NULL, startTimeMs INTEGER NOT NULL, endTimeMs INTEGER NOT NULL, isTriggered INTEGER NOT NULL, createdAtMs INTEGER NOT NULL)")
+                    db.execSQL("INSERT INTO categories VALUES (1,1,'c1','Sports','LIVE',0,0,0,0)")
+                    db.execSQL("INSERT INTO stream_items VALUES (1,1,'e1','c1','Sports','LIVE','ESPN','http://x.test/1.m3u8')")
+                }
+                override fun onUpgrade(db: android.database.sqlite.SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }
+            helper.writableDatabase.close()
+            helper.close()
+
+            val supportDb = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory()
+            val cfg = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(ctx)
+                .name(dbFile.name)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(13) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        com.example.data.local.VortixDatabase.MIGRATION_12_13.migrate(db)
+                    }
+                }).build()
+            val migrated = supportDb.create(cfg).writableDatabase
+            migrated.query("SELECT name, customName FROM categories").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Sports", c.getString(0))
+                assertEquals("", c.getString(1))
+            }
+            migrated.query("SELECT title, customTitle, epgOffsetMinutes, preferredAudioLang, preferredSubtitleLang, preferredAspectMode FROM stream_items").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("ESPN", c.getString(0))
+                assertEquals("", c.getString(1))
+                assertEquals(0, c.getInt(2))
+                assertEquals("", c.getString(3))
+            }
+            migrated.execSQL("INSERT INTO series_link_rules (titleQuery, channelId, channelTitle, providerId, isEnabled, createdAtMs) VALUES ('Champions League', 1, 'ESPN', 1, 1, 1000)")
+            migrated.query("SELECT titleQuery, isEnabled FROM series_link_rules").use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Champions League", c.getString(0))
+                assertEquals(1, c.getInt(1))
+            }
+            migrated.close()
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    @Test
+    fun lanCompanionUpgradedEndpointsServeNowPlayingChannelsSubtitleUploadAndDvrDownload() {
+        val tempRec = java.io.File.createTempFile("vortix_test_rec", ".ts")
+        tempRec.writeBytes("TS-RECORDING-BYTES".toByteArray(Charsets.UTF_8))
+        var uploadedSubName = ""
+        var pushedVtx1 = ""
+        var switchedId = 0L
+
+        val server = com.example.data.remote.LanRemoteSetupServer(
+            onSourceReceived = {},
+            onRemoteCommand = {},
+            onGetNowPlaying = { com.example.data.remote.CompanionNowPlaying("Sky Sports F1", "Qualifying", 42L, true) },
+            onGetLiveChannels = { listOf(com.example.data.remote.CompanionChannelEntry(42L, 101, "Sky Sports F1", "Sports")) },
+            onSwitchChannelId = { id -> switchedId = id; true to "Switched" },
+            onUploadSubtitle = { name, bytes -> uploadedSubName = "$name:${bytes.size}"; true to "Loaded" },
+            onPushSyncConfig = { vtx, _, _ -> pushedVtx1 = vtx; true to "Queued" },
+            onGetDvrRecordings = { listOf(com.example.data.remote.CompanionDvrEntry(7L, "F1 Race", tempRec.absolutePath, tempRec.length())) }
+        )
+        server.start(preferredPort = 0)
+        try {
+            var waited = 0
+            while (!server.state.value.isRunning && waited < 40) { Thread.sleep(50); waited++ }
+            val st = server.state.value
+            val port = st.portalUrl.substringAfterLast(':').substringBefore('/').toInt()
+            val client = okhttp3.OkHttpClient()
+            val jsonType = okhttp3.MediaType.Companion.run { "application/json".toMediaType() }
+
+            val np = client.newCall(okhttp3.Request.Builder().url("http://127.0.0.1:$port/api/now-playing?pin=${st.sessionPin}").build()).execute()
+            assertEquals(200, np.code)
+            assertTrue(np.body?.string()?.contains("Sky Sports F1") == true)
+            np.close()
+
+            val chs = client.newCall(okhttp3.Request.Builder().url("http://127.0.0.1:$port/api/channels?pin=${st.sessionPin}&q=Sky").build()).execute()
+            assertEquals(200, chs.code)
+            assertTrue(chs.body?.string()?.contains("Sky Sports F1") == true)
+            chs.close()
+
+            val sw = client.newCall(
+                okhttp3.Request.Builder().url("http://127.0.0.1:$port/api/switch-channel")
+                    .post(okhttp3.RequestBody.Companion.run { """{"pin":"${st.sessionPin}","channelId":42}""".toRequestBody(jsonType) }).build()
+            ).execute()
+            assertEquals(200, sw.code); sw.close()
+            assertEquals(42L, switchedId)
+
+            val sub = client.newCall(
+                okhttp3.Request.Builder().url("http://127.0.0.1:$port/api/subtitle")
+                    .post(okhttp3.RequestBody.Companion.run { """{"pin":"${st.sessionPin}","fileName":"movie.srt","text":"1\n00:00:01,000 --> 00:00:02,000\nHi"}""".toRequestBody(jsonType) }).build()
+            ).execute()
+            assertEquals(200, sub.code); sub.close()
+            assertTrue(uploadedSubName.startsWith("movie.srt:"))
+
+            val cfg = client.newCall(
+                okhttp3.Request.Builder().url("http://127.0.0.1:$port/api/sync-config")
+                    .post(okhttp3.RequestBody.Companion.run { """{"pin":"${st.sessionPin}","vtx1Code":"VTX1:TEST"}""".toRequestBody(jsonType) }).build()
+            ).execute()
+            assertEquals(200, cfg.code); cfg.close()
+            assertEquals("VTX1:TEST", pushedVtx1)
+
+            val dl = client.newCall(okhttp3.Request.Builder().url("http://127.0.0.1:$port/api/recordings/download?pin=${st.sessionPin}&id=7").build()).execute()
+            assertEquals(200, dl.code)
+            assertEquals("TS-RECORDING-BYTES", dl.body?.string())
+            dl.close()
+        } finally {
+            server.stop()
+            tempRec.delete()
         }
     }
 }

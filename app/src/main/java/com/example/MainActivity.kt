@@ -96,6 +96,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -123,8 +124,12 @@ import com.example.di.AppContainer
 import com.example.i18n.LocalVortixI18n
 import com.example.i18n.VortixI18n
 import com.example.i18n.tr
+import com.example.player.ExternalPlayerLauncher
+import com.example.player.VortixDrmEngine
 import com.example.ui.components.ParentalPinDialog
 import com.example.ui.components.VortixAtmosphericCanvas
+import com.example.ui.components.VortixBrandMark
+import com.example.ui.components.VortixWordmark
 import com.example.ui.screens.AddSourceDialog
 import com.example.ui.screens.CinemaCatalogScreen
 import com.example.ui.screens.CinemaDetailsScreen
@@ -141,6 +146,7 @@ import com.example.ui.screens.ProgramReminderAlertBanner
 import com.example.ui.screens.QrRemoteSetupDialog
 import com.example.ui.screens.RadioVisualizerScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.resolveSidebarDestinations
 import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.VortixTVTheme
@@ -360,8 +366,14 @@ fun VortixTVRoot(
     val scheduledDvrRecordings by viewModel.scheduledDvrRecordings.collectAsStateWithLifecycle()
     val hiddenChannels by viewModel.hiddenChannels.collectAsStateWithLifecycle()
     val customGroupNames by viewModel.customGroupNames.collectAsStateWithLifecycle()
+    val customGroups by viewModel.customGroups.collectAsStateWithLifecycle()
+    val allCustomGroups by viewModel.allCustomGroups.collectAsStateWithLifecycle()
+    val customGroupCounts by viewModel.customGroupCounts.collectAsStateWithLifecycle()
     val selectedCustomGroup by viewModel.selectedCustomGroup.collectAsStateWithLifecycle()
+    val selectedCustomGroupId by viewModel.selectedCustomGroupId.collectAsStateWithLifecycle()
     val customGroupChannels by viewModel.customGroupChannels.collectAsStateWithLifecycle()
+    val pendingPinCustomGroup by viewModel.pendingPinCustomGroup.collectAsStateWithLifecycle()
+    val programWatchHistory by viewModel.programWatchHistory.collectAsStateWithLifecycle()
     val isEnrichingMetadata by viewModel.isEnrichingMetadata.collectAsStateWithLifecycle()
     val hasLoadedLibrary by viewModel.hasLoadedLibrary.collectAsStateWithLifecycle()
     val activeRecordings by viewModel.activeRecordings.collectAsStateWithLifecycle()
@@ -375,10 +387,15 @@ fun VortixTVRoot(
     val playbackSession by viewModel.playbackSession.collectAsStateWithLifecycle()
     val miniPlayerSession by viewModel.miniPlayerSession.collectAsStateWithLifecycle()
     val upcomingReminders by viewModel.upcomingReminders.collectAsStateWithLifecycle()
+    val seriesLinkRules by viewModel.seriesLinkRules.collectAsStateWithLifecycle()
     val activeReminderAlert by viewModel.activeReminderAlert.collectAsStateWithLifecycle()
     val epgSources by viewModel.epgSources.collectAsStateWithLifecycle()
     val isCloudSyncing by viewModel.isCloudSyncing.collectAsStateWithLifecycle()
     val cloudSyncStatusText by viewModel.cloudSyncStatusText.collectAsStateWithLifecycle()
+    val speedDiagnosticReport by viewModel.speedDiagnosticReport.collectAsStateWithLifecycle()
+    val isRunningSpeedTest by viewModel.isRunningSpeedTest.collectAsStateWithLifecycle()
+    val vtx1GeneratedCode by viewModel.vtx1GeneratedCode.collectAsStateWithLifecycle()
+    val nasStatusText by viewModel.nasStatusText.collectAsStateWithLifecycle()
     val showAddSource by viewModel.showAddSourceSheet.collectAsStateWithLifecycle()
     val showProfileSwitcher by viewModel.showProfileSwitcher.collectAsStateWithLifecycle()
     val showQrRemoteSetup by viewModel.showQrRemoteSetup.collectAsStateWithLifecycle()
@@ -428,6 +445,51 @@ fun VortixTVRoot(
 
     val lastInteractionMs = remember { java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis()) }
 
+    var settingsPinUnlocked by remember { mutableStateOf(false) }
+    var pendingSettingsNavigation by remember { mutableStateOf(false) }
+    var pendingPinAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+
+    LaunchedEffect(settings.parentalLockEnabled, settings.parentalPin) {
+        settingsPinUnlocked = false
+    }
+
+    val navigateWithPinGuard: (VortixDestination) -> Unit = { target ->
+        val needsSettingsPin = target == VortixDestination.SETTINGS &&
+            settings.parentalLockEnabled &&
+            settings.parentalPin.length == 4 &&
+            settings.requirePinForSettings &&
+            !settingsPinUnlocked
+        if (needsSettingsPin) {
+            pendingSettingsNavigation = true
+        } else {
+            viewModel.navigateTo(target)
+        }
+    }
+
+    val orderedSidebarDestinations = remember(settings.sidebarOrderCsv) {
+        resolveSidebarDestinations(settings.sidebarOrderCsv)
+    }
+
+    LaunchedEffect(viewModel.externalPlayerLaunchEvent) {
+        viewModel.externalPlayerLaunchEvent.collect { session ->
+            val rawUrl = session.resolvedUrl.ifBlank { session.stream.streamUrl }
+            val headers = VortixDrmEngine.parseJsonMap(session.stream.httpHeadersJson).toMutableMap()
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                headers["User-Agent"] = viewModel.effectiveUserAgentFor(session.stream)
+            }
+            val opened = ExternalPlayerLauncher.openInExternalPlayer(
+                context = context,
+                streamUrl = rawUrl,
+                title = session.stream.title,
+                headers = headers,
+                positionMs = session.startPositionMs
+            )
+            if (!opened) {
+                viewModel.showStatus(VortixI18n.t("and_no_external_player"))
+            }
+        }
+    }
+
     // Trigger OLED Ambient Screensaver automatically after configured idle minutes on menus
     LaunchedEffect(settings.oledIdleMinutes, playbackSession, miniPlayerSession, showOledScreensaver, destination, multiViewSlots) {
         val idleMins = settings.oledIdleMinutes
@@ -452,7 +514,11 @@ fun VortixTVRoot(
     ) {
     VortixTVTheme(
         accentTheme = settings.accentTheme,
-        surfaceStyle = settings.surfaceStyle
+        surfaceStyle = settings.surfaceStyle,
+        focusHighlightColorHex = settings.focusHighlightColorHex,
+        uiFontScale = settings.uiFontScale,
+        overlayTransparency = settings.overlayTransparency,
+        lowRamMode = settings.lowRamMode
     ) {
         Box(
             modifier = Modifier
@@ -508,6 +574,8 @@ fun VortixTVRoot(
                     onClose = { pos, dur -> viewModel.closePlayback(pos, dur) },
                     onSwitchChannel = { ch -> viewModel.playStream(ch, liveChannels.ifEmpty { activeSession.channelList }) },
                     onPlayNextEpisode = viewModel::playNextInSession,
+                    onPlayEpisode = viewModel::playEpisodeInSession,
+                    onSaveChannelTrackPrefs = viewModel::saveChannelTrackPrefs,
                     onToggleFavorite = viewModel::toggleFavorite,
                     onToggleRecord = { ch -> viewModel.startOrToggleDvr(ch) },
                     onToggleRecordWithTitle = { ch, progTitle -> viewModel.startOrToggleDvr(ch, progTitle) },
@@ -522,7 +590,22 @@ fun VortixTVRoot(
                     onUpdateSubtitleOffset = viewModel::setSubtitleOffsetMs,
                     onUpdateAudioSyncOffset = viewModel::setAudioSyncOffsetMs,
                     onAttachLocalSubtitle = viewModel::attachLocalSubtitle,
-                    onMinimizeToMiniPlayer = { pos, dur -> viewModel.minimizeToMiniPlayer(pos, dur) }
+                    onMinimizeToMiniPlayer = { pos, dur -> viewModel.minimizeToMiniPlayer(pos, dur) },
+                    programWatchHistory = programWatchHistory,
+                    onSwitchToPreviousChannel = viewModel::switchToPreviousChannel,
+                    onReturnToLiveFromCatchUp = viewModel::returnToLiveFromCatchUp,
+                    onRecordProgramWatch = viewModel::recordProgramWatch,
+                    onPlayHistoryItem = viewModel::playHistoryItem,
+                    onLoadChannelCatchUpDays = { ch -> viewModel.loadChannelCatchUpDays(ch) },
+                    onPlayCatchUpProgram = viewModel::playCatchUp,
+                    onOpenGlobalSearch = {
+                        viewModel.closePlayback()
+                        viewModel.navigateTo(VortixDestination.SEARCH)
+                    },
+                    onOpenLiveEpg = {
+                        viewModel.closePlayback()
+                        viewModel.navigateTo(VortixDestination.LIVE_EPG)
+                    }
                 )
             } else if (selectedCinemaItem != null) {
                 val cinemaItem = selectedCinemaItem!!
@@ -539,6 +622,7 @@ fun VortixTVRoot(
                     isFavoriteOverride = activeProfileFavoriteIds.contains(cinemaItem.id),
                     onBack = viewModel::closeCinemaDetails,
                     onPlayMovie = { viewModel.playStream(it, vodItems) },
+                    onPlayMovieFromStart = { viewModel.playStreamFromStart(it, vodItems) },
                     onPlayEpisode = viewModel::playEpisode,
                     onDownloadMovie = viewModel::downloadMovie,
                     onDownloadEpisode = viewModel::downloadEpisode,
@@ -550,6 +634,9 @@ fun VortixTVRoot(
                     onRefreshArtwork = { viewModel.enrichCinemaItem(it, force = true) },
                     onSelectSimilar = viewModel::openCinemaDetails,
                     onDiscoverChip = { tag ->
+                        viewModel.discoverByTag(tag, cinemaItem.contentType)
+                    },
+                    onDiscoverQuery = { tag ->
                         viewModel.discoverByTag(tag, cinemaItem.contentType)
                     }
                 )
@@ -611,7 +698,7 @@ fun VortixTVRoot(
                                     CompactBottomNav(
                                         current = destination,
                                         hasUpdateAvailable = appUpdateState.stage == UpdateStage.UPDATE_AVAILABLE,
-                                        onSelect = viewModel::navigateTo
+                                        onSelect = navigateWithPinGuard
                                     )
                                 }
                             }
@@ -651,9 +738,11 @@ fun VortixTVRoot(
                                             hasLoadedLibrary = hasLoadedLibrary,
                                             onAddSource = { viewModel.openAddSourceSheet(true) },
                                             onOpenProfileSwitcher = { viewModel.openProfileSwitcher(true) },
-                                            onNavigate = viewModel::navigateTo,
+                                            onNavigate = navigateWithPinGuard,
                                             onPlayStream = { viewModel.playStream(it, liveChannels) },
-                                            onOpenCinema = viewModel::openCinemaDetails
+                                            onOpenCinema = viewModel::openCinemaDetails,
+                                            epgPrograms = epgPrograms,
+                                            onJumpToChannelNumber = viewModel::playChannelByNumber
                                         )
 
                                         VortixDestination.SEARCH -> GlobalSearchScreen(
@@ -709,7 +798,50 @@ fun VortixTVRoot(
                                             onMoveFavorite = viewModel::moveFavoriteChannel,
                                             onScheduleDvr = viewModel::scheduleDvrRecording,
                                             onScheduleReminder = viewModel::scheduleProgramReminder,
-                                            onAddSource = { viewModel.openAddSourceSheet(true) }
+                                            onAddSource = { viewModel.openAddSourceSheet(true) },
+                                            customGroups = customGroups,
+                                            customGroupCounts = customGroupCounts,
+                                            selectedCustomGroupId = selectedCustomGroupId,
+                                            onSelectCustomGroupById = viewModel::selectCustomGroupById,
+                                            onCreateCustomGroup = { name, provId -> viewModel.createCustomGroup(name, provId) },
+                                            onDeleteCustomGroup = viewModel::deleteCustomGroup,
+                                            onToggleCustomGroupHidden = viewModel::toggleCustomGroupHidden,
+                                            onToggleCustomGroupLocked = viewModel::toggleCustomGroupLocked,
+                                            onToggleCategoryHidden = viewModel::toggleCategoryHidden,
+                                            onToggleCategoryLocked = viewModel::toggleCategoryLocked,
+                                            onReorderCategory = viewModel::reorderCategory,
+                                            onReorderCustomGroup = viewModel::reorderCustomGroup,
+                                            onReorderChannel = viewModel::reorderChannelInCurrentList,
+                                            onBulkCopyOrMoveToCustomGroup = viewModel::bulkCopyOrMoveToCustomGroup,
+                                            onBulkSetFavorites = viewModel::bulkSetFavorites,
+                                            onLoadChannelCatchUpDays = { ch -> viewModel.loadChannelCatchUpDays(ch) },
+                                            onRefreshCredentials = viewModel::refreshStreamCredentialsForMiniOrPreview,
+                                            onOpenGlobalSearch = { viewModel.navigateTo(VortixDestination.SEARCH) },
+                                            onReturnToPlayer = {
+                                                if (miniPlayerSession != null) {
+                                                    viewModel.expandMiniPlayer()
+                                                } else if (settings.lastPlayedChannelId > 0L) {
+                                                    viewModel.playStreamById(settings.lastPlayedChannelId)
+                                                } else {
+                                                    recentChannels.firstOrNull()?.let { ch ->
+                                                        viewModel.playStream(ch, liveChannels.ifEmpty { allLiveChannelsUnfiltered })
+                                                    }
+                                                }
+                                            },
+                                            onSetGroupsSortMode = viewModel::setGroupsSortMode,
+                                            onSetChannelsSortMode = viewModel::setChannelsSortMode,
+                                            onRenameChannel = viewModel::renameChannel,
+                                            onSetChannelEpgOffset = viewModel::setChannelEpgOffset,
+                                            onRenameCategory = viewModel::renameCategory,
+                                            onRenameCustomGroup = viewModel::renameCustomGroup,
+                                            onCreateSeriesLinkRule = viewModel::createSeriesLinkRule,
+                                            onVerifyParentalPin = { title, onUnlocked ->
+                                                if (settings.parentalLockEnabled && settings.parentalPin.length == 4) {
+                                                    pendingPinAction = title to onUnlocked
+                                                } else {
+                                                    onUnlocked()
+                                                }
+                                            }
                                         )
 
                                         VortixDestination.MULTIVIEW -> MultiViewScreen(
@@ -717,6 +849,7 @@ fun VortixTVRoot(
                                             slots = multiViewSlots,
                                             activeSlotIndex = activeMultiViewSlot,
                                             availableChannels = allLiveChannelsUnfiltered.ifEmpty { liveChannels },
+                                            providers = providers,
                                             okHttpClient = viewModel.okHttpClient,
                                             resolvePlayableUrl = viewModel::resolvePlayableUrl,
                                             effectiveUserAgentFor = viewModel::effectiveUserAgentFor,
@@ -783,7 +916,14 @@ fun VortixTVRoot(
                                             onPlayOfflineDownload = viewModel::playOfflineDownload,
                                             onDeleteOfflineDownload = viewModel::deleteDownload,
                                             onPlayCatchUp = viewModel::playCatchUp,
-                                            onPlayCatchUpProgram = viewModel::playCatchUpByProgram
+                                            onPlayCatchUpProgram = viewModel::playCatchUpByProgram,
+                                            programWatchHistory = programWatchHistory,
+                                            onPlayHistoryItem = viewModel::playHistoryItem,
+                                            onDeleteHistoryItem = viewModel::deleteProgramHistoryItem,
+                                            onClearProgramHistory = viewModel::clearProgramHistory,
+                                            seriesLinkRules = seriesLinkRules,
+                                            onToggleSeriesLinkRule = viewModel::toggleSeriesLinkRule,
+                                            onDeleteSeriesLinkRule = viewModel::deleteSeriesLinkRule
                                         )
 
                                         VortixDestination.RADIO -> RadioVisualizerScreen(
@@ -791,120 +931,11 @@ fun VortixTVRoot(
                                             onPlayStation = { viewModel.playStream(it, radioStations) }
                                         )
 
-                                        VortixDestination.SETTINGS -> SettingsScreen(
+                                        VortixDestination.SETTINGS -> VortixSettingsRoute(
+                                            viewModel = viewModel,
                                             settings = settings,
                                             activeProfile = activeProfile,
-                                            providers = providers,
-                                            categories = allCategories,
-                                            hiddenChannels = hiddenChannels,
-                                            offlineStorageMb = offlineDownloads.sumOf { it.bytesDownloaded } / 1_048_576f,
-                                            dvrStorageMb = dvrRecordings.sumOf { it.fileSizeBytes } / 1_048_576f,
-                                            drmCapabilities = drmCapabilities,
-                                            appUpdateState = appUpdateState,
-                                            traktDeviceCode = traktDeviceCode,
-                                            isTraktSyncing = isTraktSyncing,
-                                            traktStatusText = traktStatusText,
-                                            onAddSource = { viewModel.openAddSourceSheet(true) },
-                                            onOpenQrSetup = { viewModel.openQrRemoteSetup(true) },
-                                            onOpenProfileSwitcher = { viewModel.openProfileSwitcher(true) },
-                                            onUpdateProvider = viewModel::updateProvider,
-                                            onResyncProvider = viewModel::resyncProvider,
-                                            onDeleteProvider = viewModel::deleteProvider,
-                                            onSetStartupBehavior = viewModel::setStartupBehavior,
-                                            onSetAutoStartOnBoot = viewModel::setAutoStartOnBoot,
-                                            onSetSyncPlaylistsOnStartup = viewModel::setSyncPlaylistsOnStartup,
-                                            onSetPreferredAudioLanguage = viewModel::setPreferredAudioLanguage,
-                                            onSetPreferredSubtitleLanguage = viewModel::setPreferredSubtitleLanguage,
-                                            onSetAutoCheckUpdates = viewModel::setAutoCheckUpdates,
-                                            onSetAutoRotatePlayerLandscape = viewModel::setAutoRotatePlayerLandscape,
-                                            onSetAudioSyncOffsetMs = viewModel::setAudioSyncOffsetMs,
-                                            onSetTimeshiftBufferMinutes = viewModel::setTimeshiftBufferMinutes,
-                                            onSetTraktAutoScrobble = viewModel::setTraktAutoScrobble,
-                                            onStartTraktLogin = viewModel::startTraktDeviceLogin,
-                                            onCancelTraktLogin = viewModel::cancelTraktDeviceLogin,
-                                            onSyncTraktNow = viewModel::syncTraktNow,
-                                            onDisconnectTrakt = viewModel::disconnectTrakt,
-                                            onSetTmdbApiKey = {
-                                                viewModel.setTmdbApiKey(it)
-                                                viewModel.showStatus(
-                                                    if (it.isBlank()) "TMDB key cleared (using Cinemeta fallback)"
-                                                    else "TMDB API key saved"
-                                                )
-                                            },
-                                            onSetTmdbEnrichmentEnabled = viewModel::setTmdbEnrichmentEnabled,
-                                            onSyncTvHomeChannels = { viewModel.syncAndroidTvHomeChannels(showFeedback = true) },
-                                            onUnhideChannel = viewModel::unhideChannel,
-                                            onUnhideAllChannels = viewModel::unhideAllChannels,
-                                            onSetAccentTheme = viewModel::setAccentTheme,
-                                            onSetSurfaceStyle = viewModel::setSurfaceStyle,
-                                            onSetBufferProfile = viewModel::setBufferProfile,
-                                            onSetPreferredStreamFormat = viewModel::setPreferredStreamFormat,
-                                            onSetUserAgentPreset = viewModel::setUserAgentPreset,
-                                            onSetDefaultAspectMode = viewModel::setDefaultAspectMode,
-                                            onSetAutoReconnect = viewModel::setAutoReconnectStream,
-                                            onSetZapDebounce = viewModel::setZapDebounceMs,
-                                            onSetOsdTimeoutSeconds = viewModel::setOsdTimeoutSeconds,
-                                            onSetShowChannelNumbers = viewModel::setShowChannelNumbers,
-                                            onSetShowEpgPreview = viewModel::setShowEpgPreview,
-                                            onSetHideSeparatorChannels = viewModel::setHideSeparatorChannels,
-                                            onSetUse24HourClock = viewModel::setUse24HourClock,
-                                            onSetShowPlayerClock = viewModel::setShowPlayerClock,
-                                            onSetConfirmBackToExit = viewModel::setConfirmBackToExit,
-                                            onSetEpgOffsetMinutes = viewModel::setEpgOffsetMinutes,
-                                            onSetEpgUpdateHours = viewModel::setEpgUpdateHours,
-                                            onRefreshAllEpg = viewModel::refreshAllEpg,
-                                            onClearEpgCache = viewModel::clearEpgCache,
-                                            onSetPreferHardwareDecoding = viewModel::setPreferHardwareDecoding,
-                                            onSetAutoFrameRate = viewModel::setAutoFrameRate,
-                                            onSetAutoPlayNext = viewModel::setAutoPlayNext,
-                                            onSetSkipIntroSeconds = viewModel::setSkipIntroSeconds,
-                                            onSetOledIdleMinutes = viewModel::setOledIdleMinutes,
-                                            onSetSubtitleEncoding = viewModel::setSubtitleEncoding,
-                                            onSetSubtitleFontSize = viewModel::setSubtitleFontSize,
-                                            onSetSubtitleOffsetMs = viewModel::setSubtitleOffsetMs,
-                                            onSetSubtitleBgOpacity = viewModel::setSubtitleBgOpacity,
-                                            onSetParentalPin = viewModel::setParentalPin,
-                                            onToggleCatPin = viewModel::toggleCategoryPin,
-                                            onToggleCatHide = viewModel::toggleCategoryHidden,
-                                            onToggleCatLock = viewModel::toggleCategoryLocked,
-                                            onExportBackup = viewModel::exportBackup,
-                                            onImportBackup = viewModel::importBackup,
-                                            onLaunchOledScreensaver = { viewModel.setOledScreensaver(true) },
-                                            onProbeHardwareDrm = viewModel::runHardwareDrmProbe,
-                                            onCheckForUpdates = viewModel::checkForAppUpdates,
-                                            onDownloadAndInstallUpdate = viewModel::downloadAndInstallAppUpdate,
-                                            onInstallDownloadedUpdate = viewModel::installDownloadedAppUpdate,
-                                            onOpenUnknownSourcesSettings = viewModel::openUnknownSourcesSettings,
-                                            onOpenExternalUrl = { url ->
-                                                val opened = runCatching {
-                                                    val intent = android.content.Intent(
-                                                        android.content.Intent.ACTION_VIEW,
-                                                        android.net.Uri.parse(url)
-                                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    context.startActivity(intent)
-                                                    true
-                                                }.getOrDefault(false)
-                                                if (!opened) {
-                                                    viewModel.showStatus("Scan the QR code on your phone to open: $url")
-                                                }
-                                            },
-                                            epgSources = epgSources,
-                                            isCloudSyncing = isCloudSyncing,
-                                            cloudSyncStatusText = cloudSyncStatusText,
-                                            onSetMinimizeToMiniPlayerOnBack = viewModel::setMinimizeToMiniPlayerOnBack,
-                                            onSetRemoteKeyBinding = viewModel::setRemoteKeyBinding,
-                                            onResetRemoteKeyBindings = viewModel::resetRemoteKeyBindings,
-                                            onAddEpgSource = viewModel::addEpgSource,
-                                            onToggleEpgSourceEnabled = viewModel::toggleEpgSourceEnabled,
-                                            onMoveEpgSourcePriority = viewModel::moveEpgSourcePriority,
-                                            onRefreshEpgSource = viewModel::refreshEpgSource,
-                                            onDeleteEpgSource = viewModel::deleteEpgSource,
-                                            onSetWebDavAutoSync = viewModel::setWebDavAutoSyncEnabled,
-                                            onTestWebDavConnection = viewModel::testWebDavConnection,
-                                            onPushCloudSync = viewModel::pushCloudSyncNow,
-                                            onPullCloudSync = viewModel::pullCloudSyncNow,
-                                            i18nState = i18nState,
-                                            onSetAppLanguage = viewModel::setAppLanguage
+                                            i18nState = i18nState
                                         )
                                     }
                                 }
@@ -933,12 +964,13 @@ fun VortixTVRoot(
 
                                     VortixCollapsibleSidebar(
                                         current = destination,
+                                        destinations = orderedSidebarDestinations,
                                         activeProfile = activeProfile,
                                         isTelevision = isTelevision,
                                         hasUpdateAvailable = appUpdateState.stage == UpdateStage.UPDATE_AVAILABLE,
                                         onExpandedChange = { sidebarExpanded = it },
                                         onSelect = { dest ->
-                                            viewModel.navigateTo(dest)
+                                            navigateWithPinGuard(dest)
                                             sidebarExpanded = false
                                             if (isTelevision) {
                                                 focusManager.clearFocus(force = true)
@@ -968,6 +1000,7 @@ fun VortixTVRoot(
                     effectiveUserAgentFor = viewModel::effectiveUserAgentFor,
                     onExpandFullscreen = { pos -> viewModel.expandMiniPlayer(pos) },
                     onClose = { pos, dur -> viewModel.closeMiniPlayer(pos, dur) },
+                    onRefreshCredentials = viewModel::refreshStreamCredentialsForMiniOrPreview,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
@@ -980,6 +1013,7 @@ fun VortixTVRoot(
             if (reminderAlert != null) {
                 ProgramReminderAlertBanner(
                     reminder = reminderAlert,
+                    autoTuneEnabled = settings.autoTuneReminders,
                     onSwitchNow = viewModel::tuneActiveReminderAlert,
                     onDismiss = viewModel::dismissActiveReminderAlert,
                     modifier = Modifier
@@ -1050,6 +1084,44 @@ fun VortixTVRoot(
                     onPinConfirmed = { viewModel.unlockPendingCategory() }
                 )
             }
+
+            if (pendingPinCustomGroup != null) {
+                ParentalPinDialog(
+                    title = tr("and_locked_category"),
+                    subtitle = pendingPinCustomGroup!!.name,
+                    expectedPin = settings.parentalPin.ifBlank { null },
+                    onDismiss = viewModel::dismissCustomGroupPinGate,
+                    onPinConfirmed = { viewModel.unlockPendingCustomGroup() }
+                )
+            }
+
+            if (pendingSettingsNavigation) {
+                ParentalPinDialog(
+                    title = tr("and_enter_pin"),
+                    subtitle = tr("settings_title"),
+                    expectedPin = settings.parentalPin.ifBlank { null },
+                    onDismiss = { pendingSettingsNavigation = false },
+                    onPinConfirmed = {
+                        settingsPinUnlocked = true
+                        pendingSettingsNavigation = false
+                        viewModel.navigateTo(VortixDestination.SETTINGS)
+                    }
+                )
+            }
+
+            val pinAction = pendingPinAction
+            if (pinAction != null) {
+                ParentalPinDialog(
+                    title = tr("and_enter_pin"),
+                    subtitle = pinAction.first,
+                    expectedPin = settings.parentalPin.ifBlank { null },
+                    onDismiss = { pendingPinAction = null },
+                    onPinConfirmed = {
+                        pendingPinAction = null
+                        pinAction.second()
+                    }
+                )
+            }
         }
     }
     }
@@ -1058,6 +1130,7 @@ fun VortixTVRoot(
 @Composable
 private fun VortixCollapsibleSidebar(
     current: VortixDestination,
+    destinations: List<VortixDestination> = VortixDestination.entries,
     activeProfile: UserProfileEntity,
     isTelevision: Boolean,
     hasUpdateAvailable: Boolean = false,
@@ -1067,6 +1140,7 @@ private fun VortixCollapsibleSidebar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalVortixColors.current
+    val focusedFg = if (colors.focusedBorder.luminance() > 0.32f) Color.Black else Color.White
     val inputModeManager = LocalInputModeManager.current
     val isKeyboardOrTvInput = isTelevision || inputModeManager.inputMode == InputMode.Keyboard
     var hasDpadFocus by remember { mutableStateOf(false) }
@@ -1142,23 +1216,40 @@ private fun VortixCollapsibleSidebar(
                         .then(if (isTelevision) Modifier.focusProperties { canFocus = false } else Modifier)
                         .testTag("sidebar_toggle_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = if (expanded) tr("and_nav_collapse") else tr("and_nav_expand"),
-                        tint = colors.accentGlow,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    VortixBrandMark(size = 24.dp)
                 }
                 AnimatedVisibility(visible = expanded, enter = fadeIn(), exit = fadeOut()) {
-                    Text(
-                        text = "VORTIX",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 2.2.sp
-                        ),
-                        color = Color.White,
-                        maxLines = 1
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "VORTIX",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.8.sp
+                            ),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(percent = 50))
+                                .background(Color(0xFF3B82F6))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "TV",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.6.sp
+                                ),
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1175,17 +1266,17 @@ private fun VortixCollapsibleSidebar(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp)
             ) {
-                VortixDestination.entries.forEach { dest ->
+                destinations.forEach { dest ->
                     val isSelected = current == dest
                     var isItemFocused by remember { mutableStateOf(false) }
 
                     val rowBg = when {
-                        isItemFocused -> Color.White
+                        isItemFocused -> colors.focusedBorder
                         isSelected -> colors.accent.copy(alpha = 0.24f)
                         else -> Color.Transparent
                     }
                     val contentTint = when {
-                        isItemFocused -> Color.Black
+                        isItemFocused -> focusedFg
                         isSelected -> Color.White
                         else -> colors.textMuted
                     }
@@ -1265,10 +1356,10 @@ private fun VortixCollapsibleSidebar(
                     .padding(horizontal = 8.dp)
                     .height(44.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (isProfileFocused) Color.White else Color.Transparent)
+                    .background(if (isProfileFocused) colors.focusedBorder else Color.Transparent)
                     .border(
                         width = if (isProfileFocused) 2.dp else 0.dp,
-                        color = if (isProfileFocused) Color.White else Color.Transparent,
+                        color = if (isProfileFocused) colors.focusedBorder else Color.Transparent,
                         shape = RoundedCornerShape(10.dp)
                     )
                     .onFocusChanged { isProfileFocused = it.isFocused }
@@ -1301,7 +1392,7 @@ private fun VortixCollapsibleSidebar(
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = if (isProfileFocused) FontWeight.SemiBold else FontWeight.Normal
                             ),
-                            color = if (isProfileFocused) Color.Black else Color.White,
+                            color = if (isProfileFocused) focusedFg else Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1407,4 +1498,198 @@ private fun VortixDestination.localizedShortLabel(): String = when (this) {
     VortixDestination.DVR_CATCHUP -> tr("and_nav_dvr_short")
     VortixDestination.RADIO -> tr("and_nav_radio")
     VortixDestination.SETTINGS -> tr("mode_settings")
+}
+
+@Composable
+private fun VortixSettingsRoute(
+    viewModel: VortixViewModel,
+    settings: com.example.data.model.VortixSettings,
+    activeProfile: UserProfileEntity,
+    i18nState: com.example.i18n.VortixI18nState
+) {
+    val context = LocalContext.current
+    val providers by viewModel.providers.collectAsStateWithLifecycle()
+    val allCategories by viewModel.allCategories.collectAsStateWithLifecycle()
+    val allCustomGroups by viewModel.allCustomGroups.collectAsStateWithLifecycle()
+    val hiddenChannels by viewModel.hiddenChannels.collectAsStateWithLifecycle()
+    val offlineDownloads by viewModel.offlineDownloads.collectAsStateWithLifecycle()
+    val dvrRecordings by viewModel.dvrRecordings.collectAsStateWithLifecycle()
+    val drmCapabilities by viewModel.deviceDrmCapabilities.collectAsStateWithLifecycle()
+    val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val traktDeviceCode by viewModel.traktDeviceCode.collectAsStateWithLifecycle()
+    val isTraktSyncing by viewModel.isTraktSyncing.collectAsStateWithLifecycle()
+    val traktStatusText by viewModel.traktStatusText.collectAsStateWithLifecycle()
+    val epgSources by viewModel.epgSources.collectAsStateWithLifecycle()
+    val isCloudSyncing by viewModel.isCloudSyncing.collectAsStateWithLifecycle()
+    val cloudSyncStatusText by viewModel.cloudSyncStatusText.collectAsStateWithLifecycle()
+    val speedDiagnosticReport by viewModel.speedDiagnosticReport.collectAsStateWithLifecycle()
+    val isRunningSpeedTest by viewModel.isRunningSpeedTest.collectAsStateWithLifecycle()
+    val vtx1GeneratedCode by viewModel.vtx1GeneratedCode.collectAsStateWithLifecycle()
+    val nasStatusText by viewModel.nasStatusText.collectAsStateWithLifecycle()
+
+    SettingsScreen(
+        settings = settings,
+        activeProfile = activeProfile,
+        providers = providers,
+        categories = allCategories,
+        hiddenChannels = hiddenChannels,
+        offlineStorageMb = offlineDownloads.sumOf { it.bytesDownloaded } / 1_048_576f,
+        dvrStorageMb = dvrRecordings.sumOf { it.fileSizeBytes } / 1_048_576f,
+        drmCapabilities = drmCapabilities,
+        appUpdateState = appUpdateState,
+        traktDeviceCode = traktDeviceCode,
+        isTraktSyncing = isTraktSyncing,
+        traktStatusText = traktStatusText,
+        onAddSource = { viewModel.openAddSourceSheet(true) },
+        onOpenQrSetup = { viewModel.openQrRemoteSetup(true) },
+        onOpenProfileSwitcher = { viewModel.openProfileSwitcher(true) },
+        onUpdateProvider = viewModel::updateProvider,
+        onResyncProvider = viewModel::resyncProvider,
+        onDeleteProvider = viewModel::deleteProvider,
+        onSetStartupBehavior = viewModel::setStartupBehavior,
+        onSetAutoStartOnBoot = viewModel::setAutoStartOnBoot,
+        onSetSyncPlaylistsOnStartup = viewModel::setSyncPlaylistsOnStartup,
+        onSetPreferredAudioLanguage = viewModel::setPreferredAudioLanguage,
+        onSetPreferredSubtitleLanguage = viewModel::setPreferredSubtitleLanguage,
+        onSetAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+        onSetAutoRotatePlayerLandscape = viewModel::setAutoRotatePlayerLandscape,
+        onSetAudioSyncOffsetMs = viewModel::setAudioSyncOffsetMs,
+        onSetTimeshiftBufferMinutes = viewModel::setTimeshiftBufferMinutes,
+        onSetTraktAutoScrobble = viewModel::setTraktAutoScrobble,
+        onStartTraktLogin = viewModel::startTraktDeviceLogin,
+        onCancelTraktLogin = viewModel::cancelTraktDeviceLogin,
+        onSyncTraktNow = viewModel::syncTraktNow,
+        onDisconnectTrakt = viewModel::disconnectTrakt,
+        onSetTmdbApiKey = {
+            viewModel.setTmdbApiKey(it)
+            viewModel.showStatus(
+                if (it.isBlank()) "TMDB key cleared (using Cinemeta fallback)"
+                else "TMDB API key saved"
+            )
+        },
+        onTestTmdbConnection = viewModel::testTmdbConnection,
+        onTestOnlineSubtitles = viewModel::testOnlineSubtitleSearch,
+        onSetTmdbEnrichmentEnabled = viewModel::setTmdbEnrichmentEnabled,
+        onSyncTvHomeChannels = { viewModel.syncAndroidTvHomeChannels(showFeedback = true) },
+        onUnhideChannel = viewModel::unhideChannel,
+        onUnhideAllChannels = viewModel::unhideAllChannels,
+        onSetAccentTheme = viewModel::setAccentTheme,
+        onSetSurfaceStyle = viewModel::setSurfaceStyle,
+        onSetBufferProfile = viewModel::setBufferProfile,
+        onSetPreferredStreamFormat = viewModel::setPreferredStreamFormat,
+        onSetUserAgentPreset = viewModel::setUserAgentPreset,
+        onSetDefaultAspectMode = viewModel::setDefaultAspectMode,
+        onSetAutoReconnect = viewModel::setAutoReconnectStream,
+        onSetZapDebounce = viewModel::setZapDebounceMs,
+        onSetOsdTimeoutSeconds = viewModel::setOsdTimeoutSeconds,
+        onSetShowChannelNumbers = viewModel::setShowChannelNumbers,
+        onSetShowEpgPreview = viewModel::setShowEpgPreview,
+        onSetHideSeparatorChannels = viewModel::setHideSeparatorChannels,
+        onSetUse24HourClock = viewModel::setUse24HourClock,
+        onSetShowPlayerClock = viewModel::setShowPlayerClock,
+        onSetConfirmBackToExit = viewModel::setConfirmBackToExit,
+        onSetEpgOffsetMinutes = viewModel::setEpgOffsetMinutes,
+        onSetEpgUpdateHours = viewModel::setEpgUpdateHours,
+        onRefreshAllEpg = viewModel::refreshAllEpg,
+        onClearEpgCache = viewModel::clearEpgCache,
+        onSetPreferHardwareDecoding = viewModel::setPreferHardwareDecoding,
+        onSetAutoFrameRate = viewModel::setAutoFrameRate,
+        onSetAutoPlayNext = viewModel::setAutoPlayNext,
+        onSetSkipIntroSeconds = viewModel::setSkipIntroSeconds,
+        onSetOledIdleMinutes = viewModel::setOledIdleMinutes,
+        onSetSubtitleEncoding = viewModel::setSubtitleEncoding,
+        onSetSubtitleFontSize = viewModel::setSubtitleFontSize,
+        onSetSubtitleOffsetMs = viewModel::setSubtitleOffsetMs,
+        onSetSubtitleBgOpacity = viewModel::setSubtitleBgOpacity,
+        onSetParentalPin = viewModel::setParentalPin,
+        onToggleCatPin = viewModel::toggleCategoryPin,
+        onToggleCatHide = viewModel::toggleCategoryHidden,
+        onToggleCatLock = viewModel::toggleCategoryLocked,
+        onExportBackup = viewModel::exportBackup,
+        onImportBackup = viewModel::importBackup,
+        onLaunchOledScreensaver = { viewModel.setOledScreensaver(true) },
+        onProbeHardwareDrm = viewModel::runHardwareDrmProbe,
+        onCheckForUpdates = viewModel::checkForAppUpdates,
+        onDownloadAndInstallUpdate = viewModel::downloadAndInstallAppUpdate,
+        onInstallDownloadedUpdate = viewModel::installDownloadedAppUpdate,
+        onOpenUnknownSourcesSettings = viewModel::openUnknownSourcesSettings,
+        onOpenExternalUrl = { url ->
+            val opened = runCatching {
+                val intent = android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(url)
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (!opened) {
+                viewModel.showStatus("Scan the QR code on your phone to open: $url")
+            }
+        },
+        epgSources = epgSources,
+        isCloudSyncing = isCloudSyncing,
+        cloudSyncStatusText = cloudSyncStatusText,
+        onSetMinimizeToMiniPlayerOnBack = viewModel::setMinimizeToMiniPlayerOnBack,
+        onSetRemoteKeyBinding = viewModel::setRemoteKeyBinding,
+        onResetRemoteKeyBindings = viewModel::resetRemoteKeyBindings,
+        onAddEpgSource = viewModel::addEpgSource,
+        onToggleEpgSourceEnabled = viewModel::toggleEpgSourceEnabled,
+        onMoveEpgSourcePriority = viewModel::moveEpgSourcePriority,
+        onRefreshEpgSource = viewModel::refreshEpgSource,
+        onDeleteEpgSource = viewModel::deleteEpgSource,
+        onSetWebDavAutoSync = viewModel::setWebDavAutoSyncEnabled,
+        onTestWebDavConnection = viewModel::testWebDavConnection,
+        onPushCloudSync = viewModel::pushCloudSyncNow,
+        onPullCloudSync = viewModel::pullCloudSyncNow,
+        i18nState = i18nState,
+        onSetAppLanguage = viewModel::setAppLanguage,
+        customGroups = allCustomGroups,
+        onSetFocusHighlightColorHex = viewModel::setFocusHighlightColorHex,
+        onSetUiFontScale = viewModel::setUiFontScale,
+        onSetOverlayTransparency = viewModel::setOverlayTransparency,
+        onSetSidebarOrderCsv = viewModel::setSidebarOrderCsv,
+        onSetShowAllPlaylistsCategory = viewModel::setShowAllPlaylistsCategory,
+        onSetShowFavoritesCategory = viewModel::setShowFavoritesCategory,
+        onSetShowAllChannelsCategory = viewModel::setShowAllChannelsCategory,
+        onSetGroupsSortMode = viewModel::setGroupsSortMode,
+        onSetChannelsSortMode = viewModel::setChannelsSortMode,
+        onSetChannelNameEditorEnabled = viewModel::setChannelNameEditorEnabled,
+        onSetChannelPrefixesToRemove = viewModel::setChannelPrefixesToRemove,
+        onSetChannelSuffixesToRemove = viewModel::setChannelSuffixesToRemove,
+        onSetUpdateEpgOnPlaylistChange = viewModel::setUpdateEpgOnPlaylistChange,
+        onSetRecentChannelsCount = viewModel::setRecentChannelsCount,
+        onSetHistoryRetentionDays = viewModel::setHistoryRetentionDays,
+        onSetHistoryMinWatchSeconds = viewModel::setHistoryMinWatchSeconds,
+        onSetAudioPassthroughEnabled = viewModel::setAudioPassthroughEnabled,
+        onSetExternalPlayerMode = viewModel::setExternalPlayerMode,
+        onSetDvrFolderTreeUri = viewModel::setDvrFolderTreeUri,
+        onSetDvrStartPaddingMinutes = viewModel::setDvrStartPaddingMinutes,
+        onSetDvrEndPaddingMinutes = viewModel::setDvrEndPaddingMinutes,
+        onSetRequirePinForSettings = viewModel::setRequirePinForSettings,
+        onSetRequirePinForChannelOptions = viewModel::setRequirePinForChannelOptions,
+        onToggleCustomGroupHidden = viewModel::toggleCustomGroupHidden,
+        onToggleCustomGroupLocked = viewModel::toggleCustomGroupLocked,
+        onDeleteCustomGroup = viewModel::deleteCustomGroup,
+        onReorderCategory = viewModel::reorderCategory,
+        onReorderCustomGroup = viewModel::reorderCustomGroup,
+        onSetTvGuideKeyBinding = viewModel::setTvGuideKeyBinding,
+        onResetTvGuideKeyBindings = viewModel::resetTvGuideKeyBindings,
+        speedDiagnosticReport = speedDiagnosticReport,
+        isRunningSpeedTest = isRunningSpeedTest,
+        onRunSpeedDiagnostics = viewModel::runSpeedDiagnostics,
+        onApplyRecommendedBuffer = viewModel::applyRecommendedBuffer,
+        onBulkSetCategoriesHidden = viewModel::bulkSetCategoriesHidden,
+        vtx1GeneratedCode = vtx1GeneratedCode,
+        onGenerateVtx1SyncCode = { viewModel.generateVtx1SyncCode() },
+        onImportVtx1SyncCode = viewModel::importVtx1SyncCode,
+        onSetNonSeamlessAutoFrameRate = viewModel::setNonSeamlessAutoFrameRate,
+        onSetAutoTuneReminders = viewModel::setAutoTuneReminders,
+        onSetLowRamMode = viewModel::setLowRamMode,
+        onSaveNasShareConfig = viewModel::saveNasShareConfig,
+        onTestNasShareConnection = viewModel::testNasShareConnection,
+        onUploadBackupToNasNow = viewModel::uploadBackupToNasNow,
+        nasStatusText = nasStatusText,
+        onExportDebugReport = viewModel::exportDebugReport,
+        onShowStatus = viewModel::showStatus
+    )
 }

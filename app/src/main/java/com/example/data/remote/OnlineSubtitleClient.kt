@@ -5,9 +5,12 @@ import android.net.Uri
 import com.example.data.model.SubtitleEncoding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
 import java.net.URLEncoder
@@ -23,7 +26,8 @@ data class OnlineSubtitleResult(
     val format: String,
     val downloadUrl: String,
     val source: String = "Online",
-    val isHearingImpaired: Boolean = false
+    val isHearingImpaired: Boolean = false,
+    val openSubtitlesFileId: Long = 0L
 )
 
 /**
@@ -39,22 +43,100 @@ class OnlineSubtitleClient(
         languageCode: String = "",
         year: String = "",
         season: Int? = null,
-        episode: Int? = null
+        episode: Int? = null,
+        freeProvidersEnabled: Boolean = true,
+        openSubtitlesApiKey: String = ""
     ): Result<List<OnlineSubtitleResult>> = withContext(Dispatchers.IO) {
         val cleanedTitle = cleanMediaTitleForSearch(rawTitle)
         if (cleanedTitle.isBlank()) return@withContext Result.success(emptyList())
 
         runCatching {
             val langIso2 = languageCode.trim().lowercase(Locale.US).takeIf { it.isNotEmpty() && it != "off" && it != "auto" }.orEmpty()
+            val apiKey = openSubtitlesApiKey.trim()
 
-            // Primary: OpenSubtitles REST public catalog (reliable title-based lookup without IMDB ID)
-            val osResults = queryOpenSubtitlesRest(cleanedTitle, langIso2, season, episode)
-            if (osResults.isNotEmpty()) return@runCatching osResults
+            // 1. Official OpenSubtitles.com REST v1 API when user provides an API key
+            if (apiKey.isNotEmpty()) {
+                val officialResults = queryOpenSubtitlesComV1(cleanedTitle, langIso2, year, season, episode, apiKey)
+                if (officialResults.isNotEmpty()) return@runCatching officialResults
+            }
 
-            // Fallback: Wyzie public subtitle search
+            if (!freeProvidersEnabled) return@runCatching emptyList()
+
+            // 2. Free no-key community providers (Wyzie + OpenSubtitles Public REST)
             val wyzieResults = queryWyzieSubs(cleanedTitle, langIso2, year, season, episode)
-            wyzieResults
+            if (wyzieResults.isNotEmpty()) return@runCatching wyzieResults
+
+            queryOpenSubtitlesRest(cleanedTitle, langIso2, season, episode)
         }
+    }
+
+    suspend fun testSubtitleSearch(
+        freeProvidersEnabled: Boolean,
+        openSubtitlesApiKey: String,
+        languageCode: String = "en"
+    ): Result<Pair<String, Int>> = withContext(Dispatchers.IO) {
+        val res = searchSubtitles(
+            rawTitle = "Inception",
+            languageCode = languageCode.ifBlank { "en" },
+            year = "2010",
+            freeProvidersEnabled = freeProvidersEnabled,
+            openSubtitlesApiKey = openSubtitlesApiKey
+        )
+        res.map { list ->
+            val provider = list.firstOrNull()?.source ?: if (openSubtitlesApiKey.isNotBlank()) "OpenSubtitles v1" else "Free Providers"
+            provider to list.size
+        }
+    }
+
+    private fun queryOpenSubtitlesComV1(
+        title: String,
+        langIso2: String,
+        year: String,
+        season: Int?,
+        episode: Int?,
+        apiKey: String
+    ): List<OnlineSubtitleResult> {
+        val encoded = URLEncoder.encode(title, "UTF-8")
+        val sb = StringBuilder("https://api.opensubtitles.com/api/v1/subtitles?query=$encoded")
+        if (langIso2.isNotEmpty()) sb.append("&languages=").append(URLEncoder.encode(langIso2, "UTF-8"))
+        if (year.length == 4 && year.all { it.isDigit() }) sb.append("&year=").append(year)
+        if (season != null && season > 0) sb.append("&season_number=").append(season)
+        if (episode != null && episode > 0) sb.append("&episode_number=").append(episode)
+
+        val req = Request.Builder()
+            .url(sb.toString())
+            .header("Api-Key", apiKey)
+            .header("User-Agent", "VortixTV v1.2")
+            .header("Accept", "application/json")
+            .build()
+
+        return runCatching {
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val body = resp.body?.string().orEmpty()
+                parseOpenSubtitlesComV1Json(body)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun resolveOpenSubtitlesComDownloadUrl(fileId: Long, apiKey: String): String? {
+        if (fileId <= 0L || apiKey.isBlank()) return null
+        val payload = JSONObject().put("file_id", fileId).toString()
+        val req = Request.Builder()
+            .url("https://api.opensubtitles.com/api/v1/download")
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Api-Key", apiKey)
+            .header("User-Agent", "VortixTV v1.2")
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .build()
+        return runCatching {
+            okHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val obj = JSONObject(resp.body?.string().orEmpty())
+                obj.optString("link").trim().takeIf { it.startsWith("http") }
+            }
+        }.getOrNull()
     }
 
     private fun queryOpenSubtitlesRest(
@@ -118,11 +200,19 @@ class OnlineSubtitleClient(
 
     suspend fun downloadSubtitle(
         result: OnlineSubtitleResult,
-        encoding: SubtitleEncoding = SubtitleEncoding.UTF_8
+        encoding: SubtitleEncoding = SubtitleEncoding.UTF_8,
+        openSubtitlesApiKey: String = ""
     ): Result<Uri> = withContext(Dispatchers.IO) {
         runCatching {
+            val effectiveUrl = if (result.openSubtitlesFileId > 0L && openSubtitlesApiKey.isNotBlank()) {
+                resolveOpenSubtitlesComDownloadUrl(result.openSubtitlesFileId, openSubtitlesApiKey.trim())
+                    ?: result.downloadUrl
+            } else {
+                result.downloadUrl
+            }
+            if (effectiveUrl.isBlank()) error("No subtitle download link available")
             val req = Request.Builder()
-                .url(result.downloadUrl)
+                .url(effectiveUrl)
                 .header("User-Agent", "VortixTV-Android/2.1")
                 .header("X-User-Agent", "TemporaryUserAgent")
                 .build()
@@ -317,6 +407,40 @@ class OnlineSubtitleClient(
                         downloadUrl = osUrl,
                         source = sourceLabel,
                         isHearingImpaired = hi
+                    )
+                )
+                if (out.size >= 20) break
+            }
+            return out
+        }
+
+        fun parseOpenSubtitlesComV1Json(rawJson: String): List<OnlineSubtitleResult> {
+            val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
+            val data = root.optJSONArray("data") ?: return emptyList()
+            val out = ArrayList<OnlineSubtitleResult>(data.length().coerceAtMost(20))
+            for (i in 0 until data.length()) {
+                val item = data.optJSONObject(i) ?: continue
+                val attrs = item.optJSONObject("attributes") ?: continue
+                val files = attrs.optJSONArray("files") ?: continue
+                val firstFile = files.optJSONObject(0) ?: continue
+                val fileId = firstFile.optLong("file_id", 0L)
+                if (fileId <= 0L) continue
+                val fileName = firstFile.optString("file_name").trim()
+                    .ifBlank { attrs.optString("release").trim() }
+                    .ifBlank { "OpenSubtitles #$fileId" }
+                val lang = attrs.optString("language", "en").trim().lowercase(Locale.US).ifBlank { "en" }
+                val hi = attrs.optBoolean("hearing_impaired", false)
+                out.add(
+                    OnlineSubtitleResult(
+                        id = "osv1_$fileId",
+                        title = fileName,
+                        languageCode = lang,
+                        languageName = Locale.forLanguageTag(lang).displayLanguage.ifBlank { lang.uppercase(Locale.US) },
+                        format = "srt",
+                        downloadUrl = "",
+                        source = "OpenSubtitles API",
+                        isHearingImpaired = hi,
+                        openSubtitlesFileId = fileId
                     )
                 )
                 if (out.size >= 20) break

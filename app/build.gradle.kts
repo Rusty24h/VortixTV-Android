@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,8 +17,24 @@ android {
     applicationId = "com.rusty24h.vortixtv"
     minSdk = 24
     targetSdk = 37
-    versionCode = 7
-    versionName = "1.2.1"
+    versionCode = 8
+    versionName = "1.3.0"
+
+    val localEnvProps = Properties().apply {
+      val envFile = rootProject.file(".env")
+      if (envFile.isFile) envFile.inputStream().use { load(it) }
+    }
+    fun resolveSecret(name: String): String {
+      val raw = (System.getenv(name) ?: localEnvProps.getProperty(name) ?: "").trim()
+        .removeSurrounding("\"")
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+      return "\"$raw\""
+    }
+    buildConfigField("String", "TMDB_API_KEY", resolveSecret("TMDB_API_KEY"))
+    buildConfigField("String", "TRAKT_CLIENT_ID", resolveSecret("TRAKT_CLIENT_ID"))
+    buildConfigField("String", "TRAKT_CLIENT_SECRET", resolveSecret("TRAKT_CLIENT_SECRET"))
+    buildConfigField("String", "OPENSUBTITLES_API_KEY", resolveSecret("OPENSUBTITLES_API_KEY"))
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -71,6 +88,10 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("TMDB_API_KEY")
+  ignoreList.add("TRAKT_CLIENT_ID")
+  ignoreList.add("TRAKT_CLIENT_SECRET")
+  ignoreList.add("OPENSUBTITLES_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

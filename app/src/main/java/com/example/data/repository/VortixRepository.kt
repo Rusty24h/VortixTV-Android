@@ -3,9 +3,12 @@ package com.example.data.repository
 import android.content.Context
 import android.net.Uri
 import com.example.data.local.CategoryStreamCount
+import com.example.data.local.PreferencesRepository
 import com.example.data.local.VortixDatabase
 import com.example.data.model.CategoryEntity
 import com.example.data.model.ContentType
+import com.example.data.model.CustomGroupEntity
+import com.example.data.model.CustomGroupMemberEntity
 import com.example.data.model.DrmScheme
 import com.example.data.model.DvrStatus
 import com.example.data.model.EpgProgramEntity
@@ -14,6 +17,7 @@ import com.example.data.model.EpisodeEntity
 import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProfileStreamStateEntity
 import com.example.data.model.ProgramReminderEntity
+import com.example.data.model.ProgramWatchHistoryEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
 import com.example.data.model.ScheduledDvrEntity
@@ -51,7 +55,8 @@ class VortixRepository(
     private val context: Context,
     val database: VortixDatabase,
     val okHttpClient: OkHttpClient,
-    private val syncOkHttpClient: OkHttpClient = okHttpClient
+    private val syncOkHttpClient: OkHttpClient = okHttpClient,
+    private val preferencesRepository: PreferencesRepository = PreferencesRepository(context)
 ) {
     private val xtreamClient = XtreamCodesClient(syncOkHttpClient)
     private val stalkerClient = StalkerPortalClient(syncOkHttpClient)
@@ -265,6 +270,112 @@ class VortixRepository(
     suspend fun setCategoryPinned(id: Long, pinned: Boolean) = database.categoryDao().setPinned(id, pinned)
     suspend fun setCategoryHidden(id: Long, hidden: Boolean) = database.categoryDao().setHidden(id, hidden)
     suspend fun setCategoryLocked(id: Long, locked: Boolean) = database.categoryDao().setLocked(id, locked)
+    suspend fun renameCategory(id: Long, customName: String) = withContext(Dispatchers.IO) {
+        database.categoryDao().setCustomName(id, customName.trim())
+    }
+
+    suspend fun renameChannel(id: Long, customTitle: String) = withContext(Dispatchers.IO) {
+        database.streamDao().setCustomTitle(id, customTitle.trim())
+    }
+
+    suspend fun setChannelEpgOffset(id: Long, offsetMinutes: Int) = withContext(Dispatchers.IO) {
+        database.streamDao().setEpgOffsetMinutes(id, offsetMinutes.coerceIn(-720, 720))
+    }
+
+    suspend fun saveChannelTrackPreferences(
+        id: Long,
+        audioLang: String,
+        subLang: String,
+        aspectMode: String
+    ) = withContext(Dispatchers.IO) {
+        if (id > 0L) {
+            database.streamDao().setTrackPreferences(id, audioLang.trim(), subLang.trim(), aspectMode.trim())
+        }
+    }
+
+    suspend fun renameCustomGroup(groupId: Long, newName: String) = withContext(Dispatchers.IO) {
+        val clean = newName.trim()
+        if (clean.isNotBlank()) {
+            database.customGroupDao().renameGroup(groupId, clean)
+        }
+    }
+
+    // Series-Link Auto-Record rules
+    fun observeSeriesLinkRules(): Flow<List<com.example.data.model.SeriesLinkRuleEntity>> =
+        database.seriesLinkDao().observeAll()
+
+    suspend fun addSeriesLinkRule(
+        titleQuery: String,
+        channelId: Long = 0L,
+        channelTitle: String = "",
+        providerId: Long = 0L
+    ): Long = withContext(Dispatchers.IO) {
+        val clean = titleQuery.trim()
+        if (clean.isBlank()) return@withContext 0L
+        val existing = database.seriesLinkDao().getAll()
+        existing.firstOrNull {
+            it.titleQuery.equals(clean, ignoreCase = true) && it.channelId == channelId
+        }?.let { return@withContext it.id }
+        database.seriesLinkDao().insert(
+            com.example.data.model.SeriesLinkRuleEntity(
+                titleQuery = clean,
+                channelId = channelId,
+                channelTitle = channelTitle.trim(),
+                providerId = providerId,
+                isEnabled = true
+            )
+        )
+    }
+
+    suspend fun setSeriesLinkEnabled(id: Long, enabled: Boolean) = withContext(Dispatchers.IO) {
+        database.seriesLinkDao().setEnabled(id, enabled)
+    }
+
+    suspend fun deleteSeriesLinkRule(id: Long) = withContext(Dispatchers.IO) {
+        database.seriesLinkDao().deleteById(id)
+    }
+
+    suspend fun getEnabledSeriesLinkRules(): List<com.example.data.model.SeriesLinkRuleEntity> =
+        withContext(Dispatchers.IO) { database.seriesLinkDao().getEnabled() }
+
+    suspend fun findUpcomingSeriesLinkMatches(nowMs: Long = System.currentTimeMillis()): List<Pair<StreamItemEntity, EpgProgramEntity>> =
+        withContext(Dispatchers.IO) {
+            val rules = database.seriesLinkDao().getEnabled()
+            if (rules.isEmpty()) return@withContext emptyList()
+            val liveChannels = database.streamDao().getByType(ContentType.LIVE, limit = 5000)
+                .filterNot { it.isHidden }
+            if (liveChannels.isEmpty()) return@withContext emptyList()
+            val channelById = liveChannels.associateBy { it.id }
+            val channelByEpg = HashMap<String, StreamItemEntity>(liveChannels.size)
+            for (ch in liveChannels) {
+                val epgKey = ch.customEpgChannelId.ifBlank { ch.epgChannelId }.trim().lowercase(Locale.US)
+                if (epgKey.isNotEmpty()) channelByEpg.putIfAbsent(epgKey, ch)
+            }
+            val matches = ArrayList<Pair<StreamItemEntity, EpgProgramEntity>>()
+            val seen = HashSet<String>()
+            for (rule in rules) {
+                val q = rule.titleQuery.trim()
+                if (q.length < 2) continue
+                val programs = database.epgDao().searchPrograms(q, nowMs, limit = 80)
+                for (prog in programs) {
+                    if (prog.startTimeMs <= nowMs) continue
+                    val targetCh = if (rule.channelId > 0L) {
+                        channelById[rule.channelId]?.takeIf { ch ->
+                            val k = ch.customEpgChannelId.ifBlank { ch.epgChannelId }
+                            k.equals(prog.epgChannelId, ignoreCase = true) ||
+                                XmltvEpgParser.normalizeXmltvLookupKey(ch.title) == XmltvEpgParser.normalizeXmltvLookupKey(prog.epgChannelId)
+                        }
+                    } else {
+                        channelByEpg[prog.epgChannelId.trim().lowercase(Locale.US)]
+                    } ?: continue
+                    val dedupKey = "${targetCh.id}|${prog.startTimeMs}|${prog.title.lowercase(Locale.US)}"
+                    if (seen.add(dedupKey)) {
+                        matches.add(targetCh to prog)
+                    }
+                }
+            }
+            matches
+        }
 
     fun observeStreamsByCustomGroup(groupName: String): Flow<List<StreamItemEntity>> =
         database.streamDao().observeByCustomGroup(groupName)
@@ -291,14 +402,222 @@ class VortixRepository(
         }
     }
 
+    // Custom Groups (v12 many-to-many tables)
+    fun observeCustomGroups(): Flow<List<CustomGroupEntity>> =
+        database.customGroupDao().observeAll()
+
+    fun observeCustomGroupCounts(): Flow<Map<Long, Int>> =
+        database.customGroupDao().observeGroupMemberCounts().map { rows ->
+            rows.associate { it.customGroupId to it.count }
+        }.flowOn(Dispatchers.Default)
+
+    suspend fun createCustomGroup(name: String, providerId: Long = 0L): Long = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return@withContext 0L
+        val existing = database.customGroupDao().getAll()
+        existing.firstOrNull {
+            it.name.trim().equals(cleanName, ignoreCase = true) && it.providerId == providerId
+        }?.let { return@withContext it.id }
+        val nextOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        database.customGroupDao().insertGroup(
+            CustomGroupEntity(
+                name = cleanName,
+                providerId = providerId,
+                sortOrder = nextOrder
+            )
+        )
+    }
+
+    suspend fun deleteCustomGroup(groupId: Long) = withContext(Dispatchers.IO) {
+        database.customGroupDao().deleteMembersForGroup(groupId)
+        database.customGroupDao().deleteGroupById(groupId)
+    }
+
+    suspend fun setCustomGroupHidden(groupId: Long, hidden: Boolean) = withContext(Dispatchers.IO) {
+        database.customGroupDao().setHidden(groupId, hidden)
+    }
+
+    suspend fun setCustomGroupLocked(groupId: Long, locked: Boolean) = withContext(Dispatchers.IO) {
+        database.customGroupDao().setLocked(groupId, locked)
+    }
+
+    suspend fun reorderCustomGroups(orderedIds: List<Long>) = withContext(Dispatchers.IO) {
+        orderedIds.forEachIndexed { idx, groupId ->
+            database.customGroupDao().setSortOrder(groupId, idx)
+        }
+    }
+
+    suspend fun bulkCopyOrMoveChannelsToCustomGroup(
+        streamIds: List<Long>,
+        targetGroupId: Long,
+        moveFromSourceGroupId: Long? = null
+    ) = withContext(Dispatchers.IO) {
+        if (streamIds.isEmpty() || targetGroupId <= 0L) return@withContext
+        val existingIds = database.customGroupDao().getMemberIdsForGroup(targetGroupId)
+        var nextOrder = existingIds.size
+        val toInsert = ArrayList<CustomGroupMemberEntity>(streamIds.size)
+        val existingSet = existingIds.toHashSet()
+        for (sid in streamIds.distinct()) {
+            if (sid <= 0L) continue
+            if (sid !in existingSet) {
+                toInsert.add(CustomGroupMemberEntity(customGroupId = targetGroupId, streamId = sid, sortOrder = nextOrder++))
+            }
+            if (moveFromSourceGroupId != null && moveFromSourceGroupId > 0L && moveFromSourceGroupId != targetGroupId) {
+                database.customGroupDao().deleteMember(moveFromSourceGroupId, sid)
+            }
+        }
+        if (toInsert.isNotEmpty()) {
+            database.customGroupDao().insertMembers(toInsert)
+        }
+    }
+
+    suspend fun removeChannelFromCustomGroup(groupId: Long, streamId: Long) = withContext(Dispatchers.IO) {
+        database.customGroupDao().deleteMember(groupId, streamId)
+    }
+
+    fun observeCustomGroupStreams(groupId: Long): Flow<List<StreamItemEntity>> =
+        database.customGroupDao().observeMembersForGroup(groupId)
+
+    suspend fun reorderCustomGroupMembers(groupId: Long, orderedStreamIds: List<Long>) = withContext(Dispatchers.IO) {
+        orderedStreamIds.forEachIndexed { idx, streamId ->
+            database.customGroupDao().setMemberSortOrder(groupId, streamId, idx)
+        }
+    }
+
+    // Manual Group & Channel Reordering
+    suspend fun reorderCategories(orderedCategoryIds: List<Long>) = withContext(Dispatchers.IO) {
+        orderedCategoryIds.forEachIndexed { idx, catId ->
+            database.categoryDao().setSortOrder(catId, idx)
+        }
+    }
+
+    suspend fun reorderChannels(orderedStreamIds: List<Long>) = withContext(Dispatchers.IO) {
+        orderedStreamIds.forEachIndexed { idx, streamId ->
+            database.streamDao().setSortOrder(streamId, idx + 1)
+        }
+    }
+
+    // Bulk Favorites Management
+    suspend fun setFavoritesBulk(streamIds: List<Long>, favorite: Boolean, profileId: Long = 1L) = withContext(Dispatchers.IO) {
+        val profileDao = database.profileStreamStateDao()
+        val streamDao = database.streamDao()
+        for (sid in streamIds.distinct()) {
+            if (sid <= 0L) continue
+            val existing = profileDao.getState(profileId, sid)
+            profileDao.upsert(
+                (existing ?: ProfileStreamStateEntity(profileId = profileId, streamId = sid))
+                    .copy(isFavorite = favorite)
+            )
+            if (profileId == 1L) {
+                streamDao.setFavorite(sid, favorite)
+            }
+        }
+    }
+
+    fun observeRecentLiveChannels(limit: Int = 25): Flow<List<StreamItemEntity>> =
+        database.streamDao().observeRecentLiveChannels(limit)
+
+    // 7-Day Catch-Up Days EPG Query
+    suspend fun getChannelEpgForDays(channel: StreamItemEntity, daysBack: Int = 7): List<EpgProgramEntity> =
+        withContext(Dispatchers.IO) {
+            val nowMs = System.currentTimeMillis()
+            val safeDays = daysBack.coerceIn(1, 30)
+            val fromMs = nowMs - safeDays.toLong() * 86_400_000L
+            val toMs = nowMs + 86_400_000L
+
+            val candidateIds = LinkedHashSet<String>()
+            if (channel.customEpgChannelId.isNotBlank()) candidateIds.add(channel.customEpgChannelId.trim())
+            if (channel.epgChannelId.isNotBlank()) candidateIds.add(channel.epgChannelId.trim())
+            if (channel.externalId.isNotBlank()) candidateIds.add(channel.externalId.trim())
+
+            val aliases = database.epgAliasDao().getAll()
+            if (aliases.isNotEmpty()) {
+                val aliasMap = HashMap<String, String>(aliases.size)
+                for (a in aliases) aliasMap.putIfAbsent(a.aliasKey, a.epgChannelId)
+                val tokens = LinkedHashSet<String>()
+                if (channel.customEpgChannelId.isNotBlank()) {
+                    tokens.addAll(XmltvEpgParser.buildXmltvLookupTokens(channel.customEpgChannelId, isChannelId = true))
+                }
+                if (channel.epgChannelId.isNotBlank()) {
+                    tokens.addAll(XmltvEpgParser.buildXmltvLookupTokens(channel.epgChannelId, isChannelId = true))
+                }
+                tokens.addAll(XmltvEpgParser.buildXmltvLookupTokens(channel.title, isChannelId = false))
+                for (tok in tokens) {
+                    aliasMap[tok]?.let { mapped -> if (mapped.isNotBlank()) candidateIds.add(mapped) }
+                }
+            }
+
+            if (candidateIds.isEmpty()) return@withContext emptyList()
+            val raw = database.epgDao().getProgramsForChannelInRange(candidateIds.toList(), fromMs, toMs)
+            val dedup = LinkedHashMap<Pair<Long, String>, EpgProgramEntity>(raw.size)
+            for (p in raw) {
+                val key = p.startTimeMs to p.title.trim().lowercase(Locale.US)
+                val prev = dedup[key]
+                if (prev == null || (!prev.hasArchive && p.hasArchive)) {
+                    dedup[key] = p
+                }
+            }
+            dedup.values.sortedBy { it.startTimeMs }
+        }
+
+    // Program Watch History
+    suspend fun recordProgramWatch(
+        channel: StreamItemEntity,
+        programTitle: String,
+        programDescription: String = "",
+        startTimeMs: Long,
+        endTimeMs: Long,
+        hasCatchUp: Boolean = true,
+        catchUpUrl: String = "",
+        retentionDays: Int = 7
+    ) = withContext(Dispatchers.IO) {
+        val cleanTitle = programTitle.trim()
+        if (cleanTitle.isBlank()) return@withContext
+        val nowMs = System.currentTimeMillis()
+        database.programWatchHistoryDao().upsertRecent(
+            ProgramWatchHistoryEntity(
+                channelId = channel.id,
+                channelTitle = channel.title,
+                channelLogo = channel.customLogoUrl.ifBlank { channel.logoUrl },
+                programTitle = cleanTitle,
+                programDescription = programDescription.trim(),
+                startTimeMs = startTimeMs,
+                endTimeMs = endTimeMs,
+                watchedAtMs = nowMs,
+                hasCatchUp = hasCatchUp,
+                catchUpUrl = catchUpUrl
+            )
+        )
+        val cutoff = nowMs - retentionDays.coerceIn(1, 90).toLong() * 86_400_000L
+        database.programWatchHistoryDao().deleteOlderThan(cutoff)
+    }
+
+    fun observeProgramWatchHistory(retentionDays: Int = 7, limit: Int = 100): Flow<List<ProgramWatchHistoryEntity>> {
+        val minWatchedAt = System.currentTimeMillis() - retentionDays.coerceIn(1, 90).toLong() * 86_400_000L
+        return database.programWatchHistoryDao().observeRecent(minWatchedAtMs = minWatchedAt, limit = limit)
+    }
+
+    suspend fun clearProgramWatchHistory() = withContext(Dispatchers.IO) {
+        database.programWatchHistoryDao().clearAll()
+    }
+
+    suspend fun deleteProgramWatchHistoryEntry(id: Long) = withContext(Dispatchers.IO) {
+        database.programWatchHistoryDao().deleteById(id)
+    }
+
     suspend fun scheduleDvrRecording(channel: StreamItemEntity, program: EpgProgramEntity): ScheduledDvrEntity =
         withContext(Dispatchers.IO) {
+            val cfg = runCatching { preferencesRepository.getCurrent() }.getOrNull()
+            val startPadMs = (cfg?.dvrStartPaddingMinutes ?: 2).coerceIn(0, 30) * 60_000L
+            val endPadMs = (cfg?.dvrEndPaddingMinutes ?: 5).coerceIn(0, 60) * 60_000L
+            val paddedStartMs = (program.startTimeMs - startPadMs).coerceAtLeast(System.currentTimeMillis() + 2_000L)
+            val paddedEndMs = (program.endTimeMs + endPadMs).coerceAtLeast(paddedStartMs + 60_000L)
             val draft = ScheduledDvrEntity(
                 channelId = channel.id,
                 channelTitle = channel.title,
                 programTitle = program.title,
-                startTimeMs = program.startTimeMs,
-                endTimeMs = program.endTimeMs,
+                startTimeMs = paddedStartMs,
+                endTimeMs = paddedEndMs,
                 status = DvrStatus.SCHEDULED
             )
             val id = database.scheduledDvrDao().insert(draft)
@@ -482,7 +801,18 @@ class VortixRepository(
         }
     }
 
+    suspend fun syncExternalEpgSources(): Int = withContext(Dispatchers.IO) {
+        val extraEpgSources = database.epgSourceDao().getEnabled()
+        var total = 0
+        for (src in extraEpgSources) {
+            total += syncEpgSource(src)
+        }
+        total
+    }
+
     suspend fun deleteProvider(providerId: Long) = withContext(Dispatchers.IO) {
+        database.customGroupDao().deleteMembersForProvider(providerId)
+        database.profileStreamStateDao().deleteForProvider(providerId)
         database.streamDao().deleteForProvider(providerId)
         database.categoryDao().deleteForProvider(providerId)
         database.episodeDao().deleteForProvider(providerId)
@@ -600,6 +930,36 @@ class VortixRepository(
         }
     }
 
+    private data class CategorySnapshot(
+        val isPinned: Boolean,
+        val isHidden: Boolean,
+        val isLocked: Boolean,
+        val sortOrder: Int,
+        val customName: String
+    )
+
+    private data class StreamSnapshot(
+        val isFavorite: Boolean,
+        val isHidden: Boolean,
+        val customGroupName: String,
+        val customEpgChannelId: String,
+        val customLogoUrl: String,
+        val customTitle: String,
+        val epgOffsetMinutes: Int,
+        val preferredAudioLang: String,
+        val preferredSubtitleLang: String,
+        val preferredAspectMode: String,
+        val favoriteSortOrder: Int,
+        val isInWatchlist: Boolean,
+        val isWatched: Boolean,
+        val resumePositionMs: Long,
+        val durationMs: Long,
+        val lastWatchedAt: Long,
+        val sortOrder: Int,
+        val customGroupMemberships: List<Pair<Long, Int>>,
+        val profileStates: List<ProfileStreamStateEntity>
+    )
+
     private suspend fun syncProviderInternal(
         provider: ProviderEntity,
         localM3uUri: Uri?,
@@ -607,6 +967,123 @@ class VortixRepository(
     ): ProviderEntity {
         var updatedProvider = provider
         var epgUrlToLoad = provider.epgUrl
+        val shouldUpdateEpg = runCatching { preferencesRepository.getCurrent().updateEpgOnPlaylistChange }
+            .getOrDefault(true)
+
+        // Snapshot user customizations across resyncs (categories, stream flags, custom group memberships & profile states)
+        val oldCategories = database.categoryDao().getByProvider(provider.id)
+        val catSnapByExt = HashMap<Pair<String, ContentType>, CategorySnapshot>(oldCategories.size)
+        val catSnapByName = HashMap<Pair<String, ContentType>, CategorySnapshot>(oldCategories.size)
+        for (c in oldCategories) {
+            val snap = CategorySnapshot(c.isPinned, c.isHidden, c.isLocked, c.sortOrder, c.customName)
+            catSnapByExt[c.externalId to c.contentType] = snap
+            catSnapByName[c.name.trim().lowercase(Locale.US) to c.contentType] = snap
+        }
+
+        val oldStreams = database.streamDao().getByProvider(provider.id)
+        val oldMembershipsByStream = database.customGroupDao()
+            .getMembershipsForProvider(provider.id)
+            .groupBy { it.streamId }
+        val oldProfileStatesByStream = database.profileStreamStateDao()
+            .getStatesForProvider(provider.id)
+            .groupBy { it.streamId }
+        val hasRelationalStateToRestore = oldMembershipsByStream.isNotEmpty() || oldProfileStatesByStream.isNotEmpty()
+
+        val streamSnapByExt = HashMap<Pair<String, ContentType>, StreamSnapshot>(oldStreams.size)
+        val streamSnapByTitle = HashMap<Pair<String, ContentType>, StreamSnapshot>(oldStreams.size)
+        for (s in oldStreams) {
+            val snap = StreamSnapshot(
+                isFavorite = s.isFavorite,
+                isHidden = s.isHidden,
+                customGroupName = s.customGroupName,
+                customEpgChannelId = s.customEpgChannelId,
+                customLogoUrl = s.customLogoUrl,
+                customTitle = s.customTitle,
+                epgOffsetMinutes = s.epgOffsetMinutes,
+                preferredAudioLang = s.preferredAudioLang,
+                preferredSubtitleLang = s.preferredSubtitleLang,
+                preferredAspectMode = s.preferredAspectMode,
+                favoriteSortOrder = s.favoriteSortOrder,
+                isInWatchlist = s.isInWatchlist,
+                isWatched = s.isWatched,
+                resumePositionMs = s.resumePositionMs,
+                durationMs = s.durationMs,
+                lastWatchedAt = s.lastWatchedAt,
+                sortOrder = s.sortOrder,
+                customGroupMemberships = oldMembershipsByStream[s.id]?.map { it.customGroupId to it.sortOrder }.orEmpty(),
+                profileStates = oldProfileStatesByStream[s.id].orEmpty()
+            )
+            if (s.externalId.isNotBlank()) {
+                streamSnapByExt.putIfAbsent(s.externalId to s.contentType, snap)
+            }
+            streamSnapByTitle.putIfAbsent(s.title.trim().lowercase(Locale.US) to s.contentType, snap)
+        }
+
+        fun applyCategorySnapshots(cats: List<CategoryEntity>): List<CategoryEntity> {
+            if (catSnapByExt.isEmpty()) return cats
+            return cats.map { cat ->
+                val snap = catSnapByExt[cat.externalId to cat.contentType]
+                    ?: catSnapByName[cat.name.trim().lowercase(Locale.US) to cat.contentType]
+                    ?: return@map cat
+                cat.copy(
+                    isPinned = snap.isPinned,
+                    isHidden = snap.isHidden,
+                    isLocked = snap.isLocked,
+                    sortOrder = snap.sortOrder,
+                    customName = snap.customName
+                )
+            }
+        }
+
+        fun findStreamSnapshot(item: StreamItemEntity): StreamSnapshot? {
+            if (streamSnapByExt.isEmpty() && streamSnapByTitle.isEmpty()) return null
+            return (if (item.externalId.isNotBlank()) streamSnapByExt[item.externalId to item.contentType] else null)
+                ?: streamSnapByTitle[item.title.trim().lowercase(Locale.US) to item.contentType]
+        }
+
+        fun applyStreamSnapshots(items: List<StreamItemEntity>): List<StreamItemEntity> {
+            if (streamSnapByExt.isEmpty() && streamSnapByTitle.isEmpty()) return items
+            return items.map { item ->
+                val snap = findStreamSnapshot(item) ?: return@map item
+                item.copy(
+                    isFavorite = snap.isFavorite,
+                    isHidden = snap.isHidden,
+                    customGroupName = snap.customGroupName,
+                    customEpgChannelId = snap.customEpgChannelId,
+                    customLogoUrl = snap.customLogoUrl,
+                    customTitle = snap.customTitle,
+                    epgOffsetMinutes = snap.epgOffsetMinutes,
+                    preferredAudioLang = snap.preferredAudioLang,
+                    preferredSubtitleLang = snap.preferredSubtitleLang,
+                    preferredAspectMode = snap.preferredAspectMode,
+                    favoriteSortOrder = snap.favoriteSortOrder,
+                    isInWatchlist = snap.isInWatchlist,
+                    isWatched = snap.isWatched,
+                    resumePositionMs = snap.resumePositionMs,
+                    durationMs = snap.durationMs,
+                    lastWatchedAt = snap.lastWatchedAt,
+                    sortOrder = snap.sortOrder
+                )
+            }
+        }
+
+        suspend fun restoreRelationalStates() {
+            if (!hasRelationalStateToRestore) return
+            val newStreams = database.streamDao().getByProvider(provider.id)
+            val membersToInsert = ArrayList<CustomGroupMemberEntity>()
+            val statesToInsert = ArrayList<ProfileStreamStateEntity>()
+            for (s in newStreams) {
+                val snap = findStreamSnapshot(s) ?: continue
+                for ((groupId, order) in snap.customGroupMemberships) {
+                    membersToInsert.add(CustomGroupMemberEntity(customGroupId = groupId, streamId = s.id, sortOrder = order))
+                }
+                for (st in snap.profileStates) {
+                    statesToInsert.add(st.copy(streamId = s.id))
+                }
+            }
+            membersToInsert.chunked(500).forEach { database.customGroupDao().insertMembers(it) }
+            statesToInsert.chunked(500).forEach { database.profileStreamStateDao().upsertAll(it) }
+        }
 
         when (provider.type) {
             ProviderType.M3U -> {
@@ -638,10 +1115,13 @@ class VortixRepository(
                 }
 
                 _syncProgress.value = SyncProgress(true, "Indexing Catalog", "Writing ${parsed.items.size} items to Room…", 0.78f)
+                database.customGroupDao().deleteMembersForProvider(provider.id)
+                database.profileStreamStateDao().deleteForProvider(provider.id)
                 database.categoryDao().deleteForProvider(provider.id)
                 database.streamDao().deleteForProvider(provider.id)
-                database.categoryDao().insertAll(parsed.categories)
-                database.streamDao().insertChunked(parsed.items, chunkSize = 2000)
+                database.categoryDao().insertAll(applyCategorySnapshots(parsed.categories))
+                database.streamDao().insertChunked(applyStreamSnapshots(parsed.items), chunkSize = 2000)
+                restoreRelationalStates()
 
                 updatedProvider = provider.copy(
                     epgUrl = epgUrlToLoad,
@@ -654,18 +1134,21 @@ class VortixRepository(
             }
 
             ProviderType.XTREAM -> {
+                database.customGroupDao().deleteMembersForProvider(provider.id)
+                database.profileStreamStateDao().deleteForProvider(provider.id)
                 database.categoryDao().deleteForProvider(provider.id)
                 database.streamDao().deleteForProvider(provider.id)
                 val summary = xtreamClient.syncFullCatalogBatched(
                     provider = provider,
                     batchSize = 2500,
                     liveFormat = liveFormat,
-                    onCategoriesBatch = { database.categoryDao().insertAll(it) },
-                    onStreamsBatch = { database.streamDao().insertAll(it) },
+                    onCategoriesBatch = { database.categoryDao().insertAll(applyCategorySnapshots(it)) },
+                    onStreamsBatch = { database.streamDao().insertAll(applyStreamSnapshots(it)) },
                     onStage = { stage, pct ->
                         _syncProgress.value = SyncProgress(true, "Xtream Sync", stage, pct)
                     }
                 )
+                restoreRelationalStates()
                 if (epgUrlToLoad.isBlank()) epgUrlToLoad = summary.xmltvUrl
 
                 updatedProvider = provider.copy(
@@ -681,21 +1164,26 @@ class VortixRepository(
             }
 
             ProviderType.STALKER -> {
+                database.customGroupDao().deleteMembersForProvider(provider.id)
+                database.profileStreamStateDao().deleteForProvider(provider.id)
                 database.categoryDao().deleteForProvider(provider.id)
                 database.streamDao().deleteForProvider(provider.id)
-                database.epgDao().deleteForProvider(provider.id)
+                if (shouldUpdateEpg) {
+                    database.epgDao().deleteForProvider(provider.id)
+                }
                 val summary = try {
                     stalkerClient.syncPortalBatched(
                         provider = provider,
                         batchSize = 2500,
-                        onCategoriesBatch = { database.categoryDao().insertAll(it) },
-                        onStreamsBatch = { database.streamDao().insertAll(it) },
-                        onEpgBatch = { database.epgDao().insertAll(it) },
+                        onCategoriesBatch = { database.categoryDao().insertAll(applyCategorySnapshots(it)) },
+                        onStreamsBatch = { database.streamDao().insertAll(applyStreamSnapshots(it)) },
+                        onEpgBatch = { if (shouldUpdateEpg) database.epgDao().insertAll(it) },
                         onStage = { stage, pct ->
                             _syncProgress.value = SyncProgress(true, "Stalker MAG", stage, pct)
                         }
                     )
                 } finally {
+                    restoreRelationalStates()
                     reconcileProviderCounts()
                 }
 
@@ -717,27 +1205,33 @@ class VortixRepository(
             }
         }
 
-        // Optional XMLTV EPG download (parses programs + fuzzy channel aliases)
-        if (epgUrlToLoad.isNotBlank() && epgUrlToLoad.startsWith("http") && provider.type != ProviderType.STALKER) {
-            _syncProgress.value = SyncProgress(true, "Updating EPG Guide", "Fetching XMLTV schedule…", 0.94f)
-            runCatching {
-                val effectiveUa = provider.customUserAgent.trim().ifBlank { "VortixTV-Android/2.1" }
-                val req = Request.Builder().url(epgUrlToLoad).header("User-Agent", effectiveUa).build()
-                okHttpClient.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        resp.body?.byteStream()?.let { stream ->
-                            val parsedEpg = XmltvEpgParser.parseWithAliases(stream, provider.id, maxPrograms = 25_000)
-                            if (parsedEpg.programs.isNotEmpty()) {
-                                database.epgDao().deleteForProvider(provider.id)
-                                database.epgAliasDao().deleteForProvider(provider.id)
-                                database.epgDao().insertChunked(parsedEpg.programs)
-                                if (parsedEpg.aliases.isNotEmpty()) {
-                                    database.epgAliasDao().insertChunked(parsedEpg.aliases)
+        // Optional XMLTV EPG download (parses programs + fuzzy channel aliases) when updateEpgOnPlaylistChange is enabled
+        if (shouldUpdateEpg) {
+            if (epgUrlToLoad.isNotBlank() && epgUrlToLoad.startsWith("http") && provider.type != ProviderType.STALKER) {
+                _syncProgress.value = SyncProgress(true, "Updating EPG Guide", "Fetching XMLTV schedule…", 0.94f)
+                runCatching {
+                    val effectiveUa = provider.customUserAgent.trim().ifBlank { "VortixTV-Android/2.1" }
+                    val req = Request.Builder().url(epgUrlToLoad).header("User-Agent", effectiveUa).build()
+                    okHttpClient.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            resp.body?.byteStream()?.let { stream ->
+                                val parsedEpg = XmltvEpgParser.parseWithAliases(stream, provider.id, maxPrograms = 25_000)
+                                if (parsedEpg.programs.isNotEmpty()) {
+                                    database.epgDao().deleteForProvider(provider.id)
+                                    database.epgAliasDao().deleteForProvider(provider.id)
+                                    database.epgDao().insertChunked(parsedEpg.programs)
+                                    if (parsedEpg.aliases.isNotEmpty()) {
+                                        database.epgAliasDao().insertChunked(parsedEpg.aliases)
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+            if (database.epgSourceDao().getEnabled().isNotEmpty()) {
+                _syncProgress.value = SyncProgress(true, "Updating EPG Guide", "Syncing external EPG sources…", 0.97f)
+                runCatching { syncExternalEpgSources() }
             }
         }
 
@@ -791,6 +1285,10 @@ class VortixRepository(
             runCatching {
                 val items = xtreamClient.fetchShortEpg(provider, channel)
                 if (items.isNotEmpty()) {
+                    val epgKey = items.first().epgChannelId
+                    val minStart = items.minOf { it.startTimeMs }
+                    val maxStart = items.maxOf { it.startTimeMs }
+                    database.epgDao().deleteForChannelInRange(provider.id, epgKey, minStart, maxStart)
                     database.epgDao().insertAll(items)
                 }
             }
@@ -1213,29 +1711,87 @@ class VortixRepository(
     }
 
     suspend fun buildCatchUpUrl(channel: StreamItemEntity, program: EpgProgramEntity): String = withContext(Dispatchers.IO) {
-        val durationMin = ((program.endTimeMs - program.startTimeMs) / 60_000L).toInt().coerceAtLeast(1)
+        val durationSec = ((program.endTimeMs - program.startTimeMs) / 1000L).toInt().coerceAtLeast(60)
+        val durationMin = (durationSec / 60).coerceAtLeast(1)
+        val startSec = program.startTimeMs / 1000L
+        val endSec = program.endTimeMs / 1000L
+        val nowSec = System.currentTimeMillis() / 1000L
+        val offsetSec = (nowSec - startSec).coerceAtLeast(0L)
         val provider = database.providerDao().getById(channel.providerId)
 
-        if (channel.catchupSource.isNotBlank()) {
-            val startSec = program.startTimeMs / 1000L
-            val endSec = program.endTimeMs / 1000L
+        fun applyPlaceholders(template: String): String {
             val utcFmt = { pattern: String ->
-                SimpleDateFormat(pattern, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(program.startTimeMs))
+                SimpleDateFormat(pattern, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                    .format(Date(program.startTimeMs))
             }
-            return@withContext channel.catchupSource
+            return template
+                .replace("\${start}", startSec.toString())
+                .replace("\${end}", endSec.toString())
+                .replace("\${timestamp}", startSec.toString())
+                .replace("\${offset}", offsetSec.toString())
+                .replace("\${duration}", durationSec.toString())
                 .replace("{utc}", startSec.toString())
+                .replace("{utcend}", endSec.toString())
+                .replace("{lutc}", nowSec.toString())
                 .replace("{start}", startSec.toString())
                 .replace("{end}", endSec.toString())
-                .replace("{duration}", (durationMin * 60).toString())
+                .replace("{timestamp}", startSec.toString())
+                .replace("{offset}", offsetSec.toString())
+                .replace("{duration}", durationSec.toString())
                 .replace("{Y}", utcFmt("yyyy"))
                 .replace("{m}", utcFmt("MM"))
                 .replace("{d}", utcFmt("dd"))
                 .replace("{H}", utcFmt("HH"))
                 .replace("{M}", utcFmt("mm"))
+                .replace("{S}", utcFmt("ss"))
         }
 
-        if (provider != null && provider.type == ProviderType.XTREAM && channel.catchupType == "xtream") {
-            return@withContext XtreamCodesClient.buildTimeshiftUrl(provider, channel, program.startTimeMs, durationMin)
+        // 1. Stalker Portal Catch-Up resolution
+        if (channel.catchupType.equals("stalker", ignoreCase = true) || provider?.type == ProviderType.STALKER) {
+            if (provider != null) {
+                val resolved = runCatching {
+                    stalkerClient.createArchiveLink(
+                        provider = provider,
+                        channelExternalId = channel.externalId,
+                        programStartSec = startSec,
+                        durationSec = durationSec
+                    ) { workingEp, freshToken ->
+                        database.providerDao().update(provider.copy(portalEndpoint = workingEp, stalkerToken = freshToken))
+                    }
+                }.getOrNull()
+                if (!resolved.isNullOrBlank()) return@withContext resolved
+            }
+        }
+
+        // 2. M3U catchup="append" -> append catchupSource template to channel.streamUrl
+        if (channel.catchupType.equals("append", ignoreCase = true) && channel.catchupSource.isNotBlank()) {
+            val suffix = applyPlaceholders(channel.catchupSource)
+            val base = channel.streamUrl
+            val joined = when {
+                suffix.startsWith("http://", ignoreCase = true) || suffix.startsWith("https://", ignoreCase = true) -> suffix
+                suffix.startsWith("?") && base.contains("?") -> base + "&" + suffix.removePrefix("?")
+                suffix.startsWith("&") && !base.contains("?") -> base + "?" + suffix.removePrefix("&")
+                else -> base + suffix
+            }
+            return@withContext joined
+        }
+
+        // 3. M3U explicit catchupSource template
+        if (channel.catchupSource.isNotBlank()) {
+            return@withContext applyPlaceholders(channel.catchupSource)
+        }
+
+        // 4. M3U catchup="shift" with blank catchupSource -> append ?utc=...&lutc=...
+        if (channel.catchupType.equals("shift", ignoreCase = true)) {
+            val sep = if (channel.streamUrl.contains("?")) "&" else "?"
+            return@withContext "${channel.streamUrl}${sep}utc=$startSec&lutc=$nowSec"
+        }
+
+        // 5. Xtream Codes Catch-Up using preferred stream format extension
+        if (provider != null && provider.type == ProviderType.XTREAM && channel.catchupType.equals("xtream", ignoreCase = true)) {
+            val ext = runCatching { preferencesRepository.getCurrent().preferredStreamFormat.extension }
+                .getOrDefault(StreamOutputFormat.MPEG_TS.extension)
+            return@withContext xtreamClient.buildCatchUpUrl(provider, channel, program.startTimeMs, durationMin, ext)
         }
 
         // Fallback to direct channel stream URL (e.g., open-stream demo replay)

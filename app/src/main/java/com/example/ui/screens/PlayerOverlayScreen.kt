@@ -9,6 +9,9 @@ import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
+import android.view.Display
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -17,6 +20,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +29,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -44,6 +49,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -51,6 +57,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
@@ -65,6 +72,7 @@ import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
@@ -78,21 +86,29 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,12 +122,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -136,16 +155,24 @@ import com.example.data.model.CategoryEntity
 import com.example.data.model.ContentType
 import com.example.data.model.DrmScheme
 import com.example.data.model.EpgProgramEntity
+import com.example.data.model.EpisodeEntity
+import com.example.data.model.ProgramWatchHistoryEntity
 import com.example.data.model.RemoteActionTarget
 import com.example.data.model.RemoteButtonKey
 import com.example.data.model.RemoteKeyBindings
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.StreamTelemetry
+import com.example.data.model.SubtitleEdgeStyle
 import com.example.data.model.SubtitleEncoding
+import com.example.data.model.SubtitleFontFamily
+import com.example.data.model.SubtitlePosition
 import com.example.data.model.VortixSettings
+import com.example.data.model.effectiveTitle
 import com.example.data.parser.XmltvEpgParser
+import com.example.data.remote.ChannelLogoResolver
 import com.example.data.remote.OnlineSubtitleResult
 import com.example.data.remote.StalkerPortalClient
+import com.example.data.util.ChannelNameCleaner
 import com.example.i18n.VortixI18n
 import com.example.i18n.tr
 import com.example.player.AudioSyncOffsetProcessor
@@ -159,6 +186,7 @@ import com.example.player.VideoAspectMode
 import com.example.player.VideoQualityOption
 import com.example.player.VortixDrmEngine
 import com.example.player.VortixPlayerFactory
+import com.example.ui.components.VortixChannelLogoBox
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixGlassPanel
@@ -170,6 +198,7 @@ import com.example.ui.components.VortixTvIconButton
 import com.example.ui.components.VortixTvStepperRow
 import com.example.ui.theme.CatchUpSky
 import com.example.ui.theme.DrmEmerald
+import com.example.ui.theme.LiveRed
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.RecordingRose
@@ -183,13 +212,69 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+internal fun computeAdaptiveSeekStepMs(streakCount: Int): Long = when {
+    streakCount <= 3 -> 10_000L
+    streakCount <= 7 -> 30_000L
+    streakCount <= 12 -> 120_000L
+    else -> 300_000L
+}
+
+internal fun selectBestDisplayRefreshRate(videoFps: Float, availableRates: List<Float>): Float? {
+    if (!videoFps.isFinite() || videoFps <= 1f || availableRates.isEmpty()) return null
+    val toleranceHz = 0.15f
+    var bestRate: Float? = null
+    var bestNormalizedDiff = Float.MAX_VALUE
+    var bestMultiplier = Int.MAX_VALUE
+
+    for (rate in availableRates) {
+        if (!rate.isFinite() || rate <= 1f) continue
+        for (mult in 1..2) {
+            val target = videoFps * mult
+            val diff = abs(rate - target)
+            if (diff <= toleranceHz) {
+                val normalizedDiff = diff / mult
+                val isBetter = normalizedDiff + 0.0005f < bestNormalizedDiff ||
+                    (abs(normalizedDiff - bestNormalizedDiff) <= 0.0005f && mult < bestMultiplier)
+                if (isBetter) {
+                    bestNormalizedDiff = normalizedDiff
+                    bestMultiplier = mult
+                    bestRate = rate
+                }
+            }
+        }
+    }
+    return bestRate
+}
+
+private fun formatAdaptiveSeekStep(stepMs: Long): String {
+    val sec = (stepMs / 1000L).coerceAtLeast(1L)
+    return if (sec >= 60L && sec % 60L == 0L) "${sec / 60L}m" else "${sec}s"
+}
+
+private fun formatSeekClock(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return String.format(Locale.US, "%02d:%02d:%02d", hrs, mins, secs)
+}
+
+private fun formatSleepCountdown(remainingSec: Int): String {
+    val safe = remainingSec.coerceAtLeast(0)
+    val mins = safe / 60
+    val secs = safe % 60
+    return String.format(Locale.US, "%02d:%02d", mins, secs)
 }
 
 private fun VideoAspectMode.localizedLabelNonComposable(): String = when (this) {
@@ -285,7 +370,18 @@ fun FullscreenPlayerScreen(
     onUpdateAudioSyncOffset: (Long) -> Unit = {},
     onAttachLocalSubtitle: (Uri) -> Unit,
     onToggleRecordWithTitle: ((StreamItemEntity, String) -> Unit)? = null,
-    onMinimizeToMiniPlayer: ((positionMs: Long, durationMs: Long) -> Unit)? = null
+    onMinimizeToMiniPlayer: ((positionMs: Long, durationMs: Long) -> Unit)? = null,
+    programWatchHistory: List<ProgramWatchHistoryEntity> = emptyList(),
+    onSwitchToPreviousChannel: () -> Unit = {},
+    onReturnToLiveFromCatchUp: () -> Unit = {},
+    onRecordProgramWatch: (StreamItemEntity, EpgProgramEntity, Int) -> Unit = { _, _, _ -> },
+    onPlayHistoryItem: (ProgramWatchHistoryEntity) -> Unit = {},
+    onLoadChannelCatchUpDays: suspend (StreamItemEntity) -> List<EpgProgramEntity> = { emptyList() },
+    onPlayCatchUpProgram: (StreamItemEntity, EpgProgramEntity) -> Unit = { _, _ -> },
+    onOpenGlobalSearch: () -> Unit = {},
+    onOpenLiveEpg: () -> Unit = {},
+    onPlayEpisode: (EpisodeEntity) -> Unit = {},
+    onSaveChannelTrackPrefs: (streamId: Long, audioLang: String, subtitleLang: String, aspectMode: String) -> Unit = { _, _, _, _ -> }
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -298,6 +394,20 @@ fun FullscreenPlayerScreen(
     val view = LocalView.current
     val colors = LocalVortixColors.current
     val coroutineScope = rememberCoroutineScope()
+    val overlayAlpha = settings.overlayTransparency.coerceIn(0.45f, 0.98f)
+    val cleanedStreamTitle = remember(
+        session.stream.title,
+        session.stream.customTitle,
+        settings.channelNameEditorEnabled,
+        settings.channelPrefixesToRemove,
+        settings.channelSuffixesToRemove
+    ) {
+        if (session.stream.customTitle.isNotBlank()) {
+            session.stream.effectiveTitle()
+        } else {
+            ChannelNameCleaner.clean(session.stream.effectiveTitle(), settings)
+        }
+    }
 
     var isScreenLocked by remember { mutableStateOf(false) }
     var showUnlockPill by remember { mutableStateOf(false) }
@@ -364,6 +474,7 @@ fun FullscreenPlayerScreen(
     var failoverNotice by remember(session.stream.id, session.resolvedUrl) { mutableStateOf<String?>(null) }
     var quickToast by remember { mutableStateOf<String?>(null) }
     var autoReconnectAttempted by remember(session.stream.id, session.resolvedUrl) { mutableStateOf(false) }
+    var autoTsToHlsTried by remember(session.stream.id, session.resolvedUrl, candidateIndex) { mutableStateOf(false) }
     var authRefreshCount by remember(session.stream.id, session.resolvedUrl) { mutableIntStateOf(0) }
     var lastAuthRefreshWindowMs by remember(session.stream.id, session.resolvedUrl) { mutableLongStateOf(0L) }
     var softwareDecoderFallback by remember(session.stream.id, session.resolvedUrl) { mutableStateOf(false) }
@@ -386,30 +497,72 @@ fun FullscreenPlayerScreen(
     var playbackErrorDetail by remember(session.stream.id, session.resolvedUrl) { mutableStateOf<String?>(null) }
     var currentPosMs by remember { mutableLongStateOf(session.startPositionMs) }
     var durationMs by remember { mutableLongStateOf(0L) }
-    var aspectMode by remember(settings.defaultAspectModeName) {
-        mutableStateOf(
-            runCatching { VideoAspectMode.valueOf(settings.defaultAspectModeName) }.getOrDefault(VideoAspectMode.FIT)
-        )
+    var aspectMode by remember(session.stream.id, session.stream.preferredAspectMode, settings.defaultAspectModeName) {
+        val channelAspect = session.stream.preferredAspectMode.trim()
+        val resolvedAspect = if (channelAspect.isNotEmpty()) {
+            runCatching { VideoAspectMode.valueOf(channelAspect) }.getOrNull()
+        } else {
+            null
+        } ?: runCatching { VideoAspectMode.valueOf(settings.defaultAspectModeName) }.getOrDefault(VideoAspectMode.FIT)
+        mutableStateOf(resolvedAspect)
     }
-    var playbackSpeed by remember(session.stream.id) { mutableFloatStateOf(1.0f) }
-    var sleepTimerMinutesLeft by remember { mutableIntStateOf(0) }
+    var savedChannelAudioLang by remember(session.stream.id, session.stream.preferredAudioLang) {
+        mutableStateOf(session.stream.preferredAudioLang)
+    }
+    var savedChannelSubtitleLang by remember(session.stream.id, session.stream.preferredSubtitleLang) {
+        mutableStateOf(session.stream.preferredSubtitleLang)
+    }
+    val playbackSpeedSteps = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
+    val supportsPlaybackSpeed = session.stream.contentType != ContentType.LIVE || session.isCatchUp
+    var playbackSpeed by remember(session.stream.id, session.activeEpisode?.id, session.isCatchUp) {
+        mutableFloatStateOf(1.0f)
+    }
+    var sleepRemainingSec by remember { mutableIntStateOf(0) }
     var selectedSleepPreset by remember { mutableIntStateOf(0) }
+    var sleepPromptDismissedForCycle by remember { mutableStateOf(false) }
+    val sleepTimerMinutesLeft = if (sleepRemainingSec > 0) (sleepRemainingSec + 59) / 60 else 0
+    var detectedVideoFrameRate by remember(session.stream.id, session.resolvedUrl) { mutableFloatStateOf(0f) }
+    var seekStreakDirection by remember(session.stream.id, session.resolvedUrl) { mutableIntStateOf(0) }
+    var seekStreakCount by remember(session.stream.id, session.resolvedUrl) { mutableIntStateOf(0) }
+    var lastSeekEventMs by remember(session.stream.id, session.resolvedUrl) { mutableLongStateOf(0L) }
     var typedChannelDigits by remember { mutableStateOf("") }
 
     var showControls by remember { mutableStateOf(true) }
     var interactionNonce by remember { mutableIntStateOf(0) }
     var showTelemetry by remember { mutableStateOf(false) }
+    var showCornerProgramInfo by remember { mutableStateOf(false) }
     var showMiniZap by remember { mutableStateOf(false) }
     var showTrackPanel by remember { mutableStateOf(false) }
     var showQualityPanel by remember { mutableStateOf(false) }
+    var showHistoryOverlay by remember { mutableStateOf(false) }
+    var showChannelsPreviewOverlay by remember { mutableStateOf(false) }
+    var showEpisodesDrawer by remember(session.stream.id) { mutableStateOf(false) }
+
+    // Per-key press tracking so short-press vs long-press (repeatCount >= 1) never flashes OSD or misfires
+    var okPressActive by remember { mutableStateOf(false) }
+    var okLongPressHandled by remember { mutableStateOf(false) }
+    var upPressActive by remember { mutableStateOf(false) }
+    var upLongPressHandled by remember { mutableStateOf(false) }
+    var downPressActive by remember { mutableStateOf(false) }
+    var downLongPressHandled by remember { mutableStateOf(false) }
+    var leftPressActive by remember { mutableStateOf(false) }
+    var leftLongPressHandled by remember { mutableStateOf(false) }
+    var rightPressActive by remember { mutableStateOf(false) }
+    var rightLongPressHandled by remember { mutableStateOf(false) }
+    var backPressActive by remember { mutableStateOf(false) }
+    var backLongPressHandled by remember { mutableStateOf(false) }
 
     LaunchedEffect(effectiveInPip) {
         if (effectiveInPip) {
             showControls = false
             showTelemetry = false
+            showCornerProgramInfo = false
             showMiniZap = false
             showTrackPanel = false
             showQualityPanel = false
+            showHistoryOverlay = false
+            showChannelsPreviewOverlay = false
+            showEpisodesDrawer = false
         }
     }
 
@@ -444,6 +597,15 @@ fun FullscreenPlayerScreen(
     val miniZapFocusRequester = remember { FocusRequester() }
     val trackPanelFocusRequester = remember { FocusRequester() }
     val qualityPanelFocusRequester = remember { FocusRequester() }
+    val historyOverlayFocusRequester = remember { FocusRequester() }
+    val channelsPreviewFocusRequester = remember { FocusRequester() }
+    val episodesDrawerFocusRequester = remember { FocusRequester() }
+    val sleepStayAwakeFocusRequester = remember { FocusRequester() }
+    val showSleepStayAwakePrompt = !effectiveInPip &&
+        !isScreenLocked &&
+        playbackErrorTitle == null &&
+        sleepRemainingSec in 1..60 &&
+        !sleepPromptDismissedForCycle
     val clockPattern = if (settings.use24HourClock) "HH:mm" else "h:mm a"
     val clockFmt = remember(clockPattern) { SimpleDateFormat(clockPattern, Locale.getDefault()) }
     var clockText by remember { mutableStateOf(clockFmt.format(Date())) }
@@ -473,6 +635,17 @@ fun FullscreenPlayerScreen(
         streamEpgPrograms.firstOrNull { it.startTimeMs > shiftedNow }
     }
 
+    val activeWatchProgram = remember(session.isCatchUp, session.subtitleTitle, streamEpgPrograms, currentStreamEpg) {
+        if (session.isCatchUp) {
+            val targetTitle = session.subtitleTitle.removePrefix("Catch-Up:").trim()
+            streamEpgPrograms.firstOrNull {
+                targetTitle.isNotBlank() && it.title.equals(targetTitle, ignoreCase = true)
+            } ?: currentStreamEpg
+        } else {
+            currentStreamEpg
+        }
+    }
+
     // Channel list for Overlay Guide (tracks live group switching dynamically)
     val guideChannels = remember(liveChannelPool, session.channelList) {
         if (liveChannelPool.isNotEmpty()) liveChannelPool else session.channelList
@@ -487,7 +660,8 @@ fun FullscreenPlayerScreen(
         settings.preferHardwareDecoding,
         softwareDecoderFallback,
         settings.autoFrameRateEnabled,
-        timeshiftMinutes
+        timeshiftMinutes,
+        settings.audioPassthroughEnabled
     ) {
         AudioSyncOffsetProcessor(settings.audioSyncOffsetMs)
     }
@@ -497,7 +671,8 @@ fun FullscreenPlayerScreen(
         settings.preferHardwareDecoding,
         softwareDecoderFallback,
         settings.autoFrameRateEnabled,
-        timeshiftMinutes
+        timeshiftMinutes,
+        settings.audioPassthroughEnabled
     ) {
         VortixPlayerFactory.createPlayer(
             context = context,
@@ -507,12 +682,21 @@ fun FullscreenPlayerScreen(
             preferredAudioLanguage = settings.preferredAudioLanguage,
             preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
             audioSyncProcessor = audioSyncProcessor,
-            timeshiftBackBufferMinutes = timeshiftMinutes
+            timeshiftBackBufferMinutes = timeshiftMinutes,
+            audioPassthroughEnabled = settings.audioPassthroughEnabled
         )
     }
 
     LaunchedEffect(audioSyncProcessor, settings.audioSyncOffsetMs) {
         audioSyncProcessor.setOffsetMs(settings.audioSyncOffsetMs)
+    }
+
+    LaunchedEffect(exoPlayer, playbackSpeed, supportsPlaybackSpeed) {
+        val effectiveSpeed = if (supportsPlaybackSpeed) playbackSpeed else 1.0f
+        if (!supportsPlaybackSpeed && playbackSpeed != 1.0f) {
+            playbackSpeed = 1.0f
+        }
+        exoPlayer.setPlaybackSpeed(effectiveSpeed)
     }
 
     // Native Android MediaSession for Lock-Screen, Quick-Settings Media Card & Bluetooth/Headset controls
@@ -527,36 +711,127 @@ fun FullscreenPlayerScreen(
         }
     }
 
-    LaunchedEffect(exoPlayer, settings.preferredAudioLanguage, settings.preferredSubtitleLanguage) {
-        VortixPlayerFactory.applyPreferredLanguages(
-            player = exoPlayer,
-            preferredAudioLanguage = settings.preferredAudioLanguage,
-            preferredSubtitleLanguage = settings.preferredSubtitleLanguage
-        )
-    }
-
-    BackHandler {
-        when {
-            showQualityPanel -> showQualityPanel = false
-            showMiniZap -> showMiniZap = false
-            showTrackPanel -> showTrackPanel = false
-            settings.minimizeToMiniPlayerOnBack && onMinimizeToMiniPlayer != null -> {
-                onMinimizeToMiniPlayer(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+    LaunchedEffect(
+        exoPlayer,
+        session.stream.id,
+        settings.preferredAudioLanguage,
+        settings.preferredSubtitleLanguage
+    ) {
+        val targetAudioLang = session.stream.preferredAudioLang.ifBlank { settings.preferredAudioLanguage }
+        val targetSubLang = session.stream.preferredSubtitleLang.ifBlank { settings.preferredSubtitleLanguage }
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .build()
+        if (session.localSubtitleUri != null &&
+            targetSubLang.isBlank()
+        ) {
+            val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            val audioCode = targetAudioLang.trim().lowercase(Locale.US)
+            if (audioCode.isNotEmpty() && audioCode != "auto") {
+                builder.setPreferredAudioLanguages(audioCode)
+            } else {
+                builder.setPreferredAudioLanguages()
             }
-            else -> onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            exoPlayer.trackSelectionParameters = builder.build()
+        } else {
+            VortixPlayerFactory.applyPreferredLanguages(
+                player = exoPlayer,
+                preferredAudioLanguage = targetAudioLang,
+                preferredSubtitleLanguage = targetSubLang
+            )
         }
     }
 
-    // Sleep timer countdown
-    LaunchedEffect(sleepTimerMinutesLeft) {
-        if (sleepTimerMinutesLeft > 0) {
-            delay(60_000L)
-            if (sleepTimerMinutesLeft == 1) {
-                sleepTimerMinutesLeft = 0
+    // Non-Seamless HDMI Auto Frame Rate: match Activity display mode to active video fps and restore on exit
+    LaunchedEffect(detectedVideoFrameRate, settings.autoFrameRateEnabled, settings.nonSeamlessAutoFrameRate) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@LaunchedEffect
+        val act = context.findActivity() ?: return@LaunchedEffect
+        if (!settings.autoFrameRateEnabled || !settings.nonSeamlessAutoFrameRate) {
+            runCatching {
+                val lp = act.window.attributes
+                if (lp.preferredDisplayModeId != 0) {
+                    act.window.attributes = lp.apply { preferredDisplayModeId = 0 }
+                }
+            }
+            return@LaunchedEffect
+        }
+        if (detectedVideoFrameRate <= 1f) return@LaunchedEffect
+        runCatching {
+            val display: Display? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                act.display
+            } else {
+                @Suppress("DEPRECATION")
+                act.windowManager.defaultDisplay
+            }
+            val currentMode = display?.mode ?: return@runCatching
+            val sameResModes = display.supportedModes.filter { mode ->
+                mode.physicalWidth == currentMode.physicalWidth &&
+                    mode.physicalHeight == currentMode.physicalHeight
+            }
+            val bestRate = selectBestDisplayRefreshRate(
+                videoFps = detectedVideoFrameRate,
+                availableRates = sameResModes.map { it.refreshRate }
+            ) ?: return@runCatching
+            val bestMode = sameResModes.minByOrNull { abs(it.refreshRate - bestRate) } ?: return@runCatching
+            if (act.window.attributes.preferredDisplayModeId != bestMode.modeId) {
+                act.window.attributes = act.window.attributes.apply {
+                    preferredDisplayModeId = bestMode.modeId
+                }
+            }
+        }
+    }
+
+    DisposableEffect(context) {
+        val act = context.findActivity()
+        onDispose {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && act != null) {
+                runCatching {
+                    val lp = act.window.attributes
+                    if (lp.preferredDisplayModeId != 0) {
+                        act.window.attributes = lp.apply { preferredDisplayModeId = 0 }
+                    }
+                }
+            }
+        }
+    }
+
+    // Automatic Program Watch History Recording: fires once per program after min watch duration
+    val currentIsPlayingState by rememberUpdatedState(isPlaying)
+    val currentOnRecordProgramWatch by rememberUpdatedState(onRecordProgramWatch)
+    val currentHistoryMinWatchSec by rememberUpdatedState(settings.historyMinWatchSeconds.coerceAtLeast(1))
+    LaunchedEffect(session.stream.id, activeWatchProgram?.id, activeWatchProgram?.startTimeMs, session.isCatchUp) {
+        val activeProg = activeWatchProgram ?: return@LaunchedEffect
+        if (session.stream.contentType != ContentType.LIVE) return@LaunchedEffect
+        var elapsedSeconds = 0
+        var recorded = false
+        while (!recorded) {
+            delay(1000L)
+            if (currentIsPlayingState) {
+                elapsedSeconds += 1
+                if (elapsedSeconds >= currentHistoryMinWatchSec) {
+                    recorded = true
+                    currentOnRecordProgramWatch(session.stream, activeProg, elapsedSeconds)
+                }
+            }
+        }
+    }
+
+    // Sleep timer countdown (second-accurate for MM:SS pill & 60s Stay Awake prompt)
+    LaunchedEffect(sleepRemainingSec > 0) {
+        while (sleepRemainingSec > 0) {
+            delay(1000L)
+            val cur = sleepRemainingSec
+            if (cur <= 0) break
+            if (cur == 1) {
+                sleepRemainingSec = 0
                 selectedSleepPreset = 0
+                sleepPromptDismissedForCycle = false
                 onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
             } else {
-                sleepTimerMinutesLeft -= 1
+                sleepRemainingSec = cur - 1
             }
         }
     }
@@ -573,13 +848,27 @@ fun FullscreenPlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, showMiniZap, showTrackPanel, showQualityPanel, playbackErrorTitle) {
+    LaunchedEffect(
+        showControls,
+        showMiniZap,
+        showTrackPanel,
+        showQualityPanel,
+        showHistoryOverlay,
+        showChannelsPreviewOverlay,
+        showEpisodesDrawer,
+        showSleepStayAwakePrompt,
+        playbackErrorTitle
+    ) {
         delay(80L)
         when {
             playbackErrorTitle != null -> runCatching { errorRetryFocusRequester.requestFocus() }
+            showEpisodesDrawer -> runCatching { episodesDrawerFocusRequester.requestFocus() }
             showQualityPanel -> runCatching { qualityPanelFocusRequester.requestFocus() }
+            showChannelsPreviewOverlay -> runCatching { channelsPreviewFocusRequester.requestFocus() }
+            showHistoryOverlay -> runCatching { historyOverlayFocusRequester.requestFocus() }
             showMiniZap -> runCatching { miniZapFocusRequester.requestFocus() }
             showTrackPanel -> runCatching { trackPanelFocusRequester.requestFocus() }
+            showSleepStayAwakePrompt -> runCatching { sleepStayAwakeFocusRequester.requestFocus() }
             showControls -> runCatching { playPauseFocusRequester.requestFocus() }
             else -> runCatching { rootFocusRequester.requestFocus() }
         }
@@ -652,7 +941,7 @@ fun FullscreenPlayerScreen(
                 activeStreamSession = createdSession
             }
         )
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        exoPlayer.setPlaybackSpeed(if (supportsPlaybackSpeed) playbackSpeed else 1.0f)
     }
 
     // Proactive background CDN cookie/token refresh before Akamai/JioTV tokens expire mid-stream
@@ -716,7 +1005,7 @@ fun FullscreenPlayerScreen(
 
     DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
-            val activityInPip = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            val activityInPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 context.findActivity()?.isInPictureInPictureMode == true
             } else false
             when (event) {
@@ -737,8 +1026,29 @@ fun FullscreenPlayerScreen(
     }
 
     // Auto-hide OSD controls after configured osdTimeoutSeconds
-    LaunchedEffect(showControls, isPlaying, showMiniZap, showTrackPanel, showQualityPanel, playbackErrorTitle, interactionNonce, settings.osdTimeoutSeconds) {
-        if (showControls && isPlaying && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
+    LaunchedEffect(
+        showControls,
+        isPlaying,
+        showMiniZap,
+        showTrackPanel,
+        showQualityPanel,
+        showHistoryOverlay,
+        showChannelsPreviewOverlay,
+        showEpisodesDrawer,
+        playbackErrorTitle,
+        interactionNonce,
+        settings.osdTimeoutSeconds
+    ) {
+        if (showControls &&
+            isPlaying &&
+            !showMiniZap &&
+            !showTrackPanel &&
+            !showQualityPanel &&
+            !showHistoryOverlay &&
+            !showChannelsPreviewOverlay &&
+            !showEpisodesDrawer &&
+            playbackErrorTitle == null
+        ) {
             delay(settings.osdTimeoutSeconds * 1000L)
             showControls = false
         }
@@ -753,6 +1063,9 @@ fun FullscreenPlayerScreen(
                     playbackErrorDetail = null
                     autoReconnectAttempted = false
                     durationMs = exoPlayer.duration.coerceAtLeast(0L)
+                    exoPlayer.videoFormat?.frameRate?.takeIf { it > 1f }?.let { fps ->
+                        detectedVideoFrameRate = fps
+                    }
                 }
                 if (state == Player.STATE_ENDED && hasNextUpItem && settings.autoPlayNextEpisode && !upNextDismissed && upNextCountdownSec < 0) {
                     upNextCountdownSec = 8
@@ -771,11 +1084,17 @@ fun FullscreenPlayerScreen(
                 activeQualityLabel = VortixPlayerFactory.activeVideoQualityShortLabel(exoPlayer, extracted, autoMode)
                 audioTracks = VortixPlayerFactory.extractTracks(exoPlayer, C.TRACK_TYPE_AUDIO)
                 subtitleTracks = VortixPlayerFactory.extractTracks(exoPlayer, C.TRACK_TYPE_TEXT)
+                exoPlayer.videoFormat?.frameRate?.takeIf { it > 1f }?.let { fps ->
+                    detectedVideoFrameRate = fps
+                }
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.height > 0) {
                     activeQualityLabel = VortixPlayerFactory.activeVideoQualityShortLabel(exoPlayer, videoQualities, isAutoQuality)
+                }
+                exoPlayer.videoFormat?.frameRate?.takeIf { it > 1f }?.let { fps ->
+                    detectedVideoFrameRate = fps
                 }
             }
 
@@ -821,6 +1140,18 @@ fun FullscreenPlayerScreen(
                         }
                         return
                     }
+                }
+                val tsToHlsUrl = if (!autoTsToHlsTried) {
+                    VortixPlayerFactory.buildTsToHlsFallbackUrl(activeUrl)
+                } else null
+                if (tsToHlsUrl != null && tsToHlsUrl != activeUrl) {
+                    autoTsToHlsTried = true
+                    manualUrlOverride = tsToHlsUrl
+                    failoverNotice = "TS stream failed — switching automatically to HLS (.m3u8)…"
+                    isBuffering = true
+                    playbackErrorTitle = null
+                    playbackErrorDetail = null
+                    return
                 }
                 if (candidateIndex + 1 < failoverCandidates.size) {
                     val nextIdx = candidateIndex + 1
@@ -873,6 +1204,10 @@ fun FullscreenPlayerScreen(
             currentPosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             telemetry = VortixPlayerFactory.extractTelemetry(exoPlayer, activeCandidate)
+            val liveVideoFps = exoPlayer.videoFormat?.frameRate ?: 0f
+            if (liveVideoFps > 1f && abs(liveVideoFps - detectedVideoFrameRate) > 0.01f) {
+                detectedVideoFrameRate = liveVideoFps
+            }
             nowMs = System.currentTimeMillis()
             clockText = clockFmt.format(Date(nowMs))
             liveBehindMs = if (session.stream.contentType == ContentType.LIVE && !session.isCatchUp) {
@@ -960,8 +1295,125 @@ fun FullscreenPlayerScreen(
         interactionNonce++
     }
 
+    fun performAdaptiveSeek(direction: Int) {
+        val dur = exoPlayer.duration.coerceAtLeast(durationMs)
+        if (dur <= 0L) return
+        val now = SystemClock.uptimeMillis()
+        if (direction == seekStreakDirection && (now - lastSeekEventMs) <= 650L) {
+            seekStreakCount += 1
+        } else {
+            seekStreakDirection = direction
+            seekStreakCount = 1
+        }
+        lastSeekEventMs = now
+        val stepMs = computeAdaptiveSeekStepMs(seekStreakCount)
+        val signedDeltaMs = if (direction >= 0) stepMs else -stepMs
+        val target = (exoPlayer.currentPosition + signedDeltaMs).coerceIn(0L, dur)
+        exoPlayer.seekTo(target)
+        currentPosMs = target
+        val stepLabel = formatAdaptiveSeekStep(stepMs)
+        quickToast = if (direction >= 0) {
+            "⏩ +$stepLabel • ${formatSeekClock(target)}"
+        } else {
+            "⏪ −$stepLabel • ${formatSeekClock(target)}"
+        }
+        interactionNonce++
+    }
+
+    fun cycleAspectMode() {
+        val nextAspect = aspectMode.next()
+        aspectMode = nextAspect
+        onSaveChannelTrackPrefs(
+            session.stream.id,
+            savedChannelAudioLang,
+            savedChannelSubtitleLang,
+            nextAspect.name
+        )
+        quickToast = "${VortixI18n.t("osd_qa_aspect")}: ${nextAspect.localizedLabelNonComposable()}"
+        interactionNonce++
+    }
+
     val remoteBindings = remember(settings.remoteKeyBindingsJson) {
         RemoteKeyBindings.parse(settings.remoteKeyBindingsJson)
+    }
+
+    val hasEpisodes = session.episodeList.isNotEmpty()
+    val canRestartLiveProgram = session.stream.contentType == ContentType.LIVE &&
+        !session.isCatchUp &&
+        (session.stream.catchupDays > 0 || session.stream.catchupType.isNotBlank() || session.stream.catchupSource.isNotBlank()) &&
+        currentStreamEpg != null
+
+    fun cyclePlaybackSpeed() {
+        if (!supportsPlaybackSpeed) return
+        val currentIdx = playbackSpeedSteps.indexOfFirst { abs(it - playbackSpeed) < 0.01f }
+        val nextSpeed = playbackSpeedSteps[(currentIdx + 1) % playbackSpeedSteps.size]
+        playbackSpeed = nextSpeed
+        exoPlayer.setPlaybackSpeed(nextSpeed)
+        quickToast = "Playback speed ${formatPlaybackSpeed(nextSpeed)}"
+        interactionNonce++
+    }
+
+    fun restartCurrentLiveProgram() {
+        val prog = currentStreamEpg ?: return
+        if (!canRestartLiveProgram) return
+        showTrackPanel = false
+        showMiniZap = false
+        showQualityPanel = false
+        showHistoryOverlay = false
+        showChannelsPreviewOverlay = false
+        showEpisodesDrawer = false
+        quickToast = "Restarting ${prog.title}…"
+        interactionNonce++
+        onPlayCatchUpProgram(session.stream, prog)
+    }
+
+    fun launchExternalPlayer() {
+        exoPlayer.pause()
+        val headers = VortixDrmEngine.parseJsonMap(activeCandidate.httpHeadersJson)
+        val opened = ExternalPlayerLauncher.openInExternalPlayer(
+            context = context,
+            streamUrl = activeUrl,
+            title = cleanedStreamTitle,
+            headers = headers,
+            positionMs = currentPosMs
+        )
+        if (!opened) quickToast = VortixI18n.t("and_no_external_player")
+    }
+
+    fun dismissTopOverlay(): Boolean = when {
+        showSleepStayAwakePrompt -> {
+            sleepPromptDismissedForCycle = true
+            true
+        }
+        showCornerProgramInfo -> {
+            showCornerProgramInfo = false
+            true
+        }
+        showEpisodesDrawer -> {
+            showEpisodesDrawer = false
+            true
+        }
+        showChannelsPreviewOverlay -> {
+            showChannelsPreviewOverlay = false
+            true
+        }
+        showHistoryOverlay -> {
+            showHistoryOverlay = false
+            true
+        }
+        showQualityPanel -> {
+            showQualityPanel = false
+            true
+        }
+        showMiniZap -> {
+            showMiniZap = false
+            true
+        }
+        showTrackPanel -> {
+            showTrackPanel = false
+            true
+        }
+        else -> false
     }
 
     fun triggerRemoteAction(target: RemoteActionTarget): Boolean = when (target) {
@@ -983,6 +1435,9 @@ fun FullscreenPlayerScreen(
             if (showMiniZap) {
                 showTrackPanel = false
                 showQualityPanel = false
+                showHistoryOverlay = false
+                showChannelsPreviewOverlay = false
+                showEpisodesDrawer = false
                 showControls = false
             }
             true
@@ -992,12 +1447,17 @@ fun FullscreenPlayerScreen(
             if (showTrackPanel) {
                 showMiniZap = false
                 showQualityPanel = false
+                showHistoryOverlay = false
+                showChannelsPreviewOverlay = false
+                showEpisodesDrawer = false
                 showControls = false
             }
             true
         }
         RemoteActionTarget.TELEMETRY -> {
-            showTelemetry = !showTelemetry
+            val next = !showTelemetry
+            showTelemetry = next
+            if (next) showCornerProgramInfo = false
             true
         }
         RemoteActionTarget.TOGGLE_FAVORITE -> {
@@ -1006,8 +1466,7 @@ fun FullscreenPlayerScreen(
             true
         }
         RemoteActionTarget.ASPECT_MODE -> {
-            aspectMode = aspectMode.next()
-            quickToast = "${VortixI18n.t("osd_qa_aspect")}: ${aspectMode.localizedLabelNonComposable()}"
+            cycleAspectMode()
             true
         }
         RemoteActionTarget.TIMESHIFT_REWIND -> {
@@ -1033,6 +1492,87 @@ fun FullscreenPlayerScreen(
             }
             true
         }
+        RemoteActionTarget.PREVIOUS_CHANNEL -> {
+            onSwitchToPreviousChannel()
+            true
+        }
+        RemoteActionTarget.OPEN_SEARCH -> {
+            onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+            onOpenGlobalSearch()
+            true
+        }
+        RemoteActionTarget.CORNER_PROGRAM_INFO -> {
+            val next = !showCornerProgramInfo
+            showCornerProgramInfo = next
+            if (next) showTelemetry = false
+            true
+        }
+        RemoteActionTarget.CHANNELS_PREVIEW_LIST -> {
+            val next = !showChannelsPreviewOverlay
+            showChannelsPreviewOverlay = next
+            if (next) {
+                showMiniZap = false
+                showTrackPanel = false
+                showQualityPanel = false
+                showHistoryOverlay = false
+                showEpisodesDrawer = false
+                showControls = false
+            }
+            true
+        }
+        RemoteActionTarget.CATCHUP_HISTORY -> {
+            val next = !showHistoryOverlay
+            showHistoryOverlay = next
+            if (next) {
+                showMiniZap = false
+                showTrackPanel = false
+                showQualityPanel = false
+                showChannelsPreviewOverlay = false
+                showEpisodesDrawer = false
+                showControls = false
+            }
+            true
+        }
+        RemoteActionTarget.OPEN_EPG -> {
+            onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+            onOpenLiveEpg()
+            true
+        }
+        RemoteActionTarget.VIDEO_QUALITY -> {
+            val next = !showQualityPanel
+            showQualityPanel = next
+            if (next) {
+                showMiniZap = false
+                showTrackPanel = false
+                showHistoryOverlay = false
+                showChannelsPreviewOverlay = false
+                showEpisodesDrawer = false
+                showControls = false
+            }
+            true
+        }
+        RemoteActionTarget.EXTERNAL_PLAYER -> {
+            launchExternalPlayer()
+            true
+        }
+        RemoteActionTarget.PIP_MODE -> {
+            if (canEnterPip) onEnterPip()
+            true
+        }
+    }
+
+    fun handleShortBackPress() {
+        if (dismissTopOverlay()) return
+        if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.BACK_KEY, remoteBindings))) return
+        if (settings.minimizeToMiniPlayerOnBack && onMinimizeToMiniPlayer != null) {
+            onMinimizeToMiniPlayer(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+        } else {
+            onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+        }
+    }
+
+    BackHandler {
+        handleShortBackPress()
     }
 
     // Phone Companion Remote Control events
@@ -1046,24 +1586,32 @@ fun FullscreenPlayerScreen(
                 }
                 "ch_up", "up" -> if (session.channelList.isNotEmpty()) zapBy(1)
                 "ch_down", "down" -> if (session.channelList.isNotEmpty()) zapBy(-1)
-                "left" -> if (durationMs > 0L) seekByDelta(-10_000L) else {
+                "left" -> if (durationMs > 0L && (session.stream.contentType != ContentType.LIVE || session.isCatchUp)) {
+                    seekByDelta(-10_000L)
+                } else {
                     showMiniZap = true
                     showTrackPanel = false
+                    showQualityPanel = false
+                    showHistoryOverlay = false
+                    showChannelsPreviewOverlay = false
+                    showEpisodesDrawer = false
                     showControls = false
                 }
-                "right" -> if (durationMs > 0L) seekByDelta(10_000L) else showControls = true
-                "ok" -> showControls = !showControls
-                "info" -> showTelemetry = !showTelemetry
-                "pip" -> if (canEnterPip) onEnterPip()
-                "back" -> when {
-                    showQualityPanel -> showQualityPanel = false
-                    showMiniZap -> showMiniZap = false
-                    showTrackPanel -> showTrackPanel = false
-                    settings.minimizeToMiniPlayerOnBack && onMinimizeToMiniPlayer != null -> {
-                        onMinimizeToMiniPlayer(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
-                    }
-                    else -> onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                "right" -> if (durationMs > 0L && (session.stream.contentType != ContentType.LIVE || session.isCatchUp)) {
+                    seekByDelta(10_000L)
+                } else if (session.stream.contentType == ContentType.LIVE && !session.isCatchUp) {
+                    onSwitchToPreviousChannel()
+                } else {
+                    showControls = true
                 }
+                "ok" -> showControls = !showControls
+                "info" -> {
+                    val next = !showTelemetry
+                    showTelemetry = next
+                    if (next) showCornerProgramInfo = false
+                }
+                "pip" -> if (canEnterPip) onEnterPip()
+                "back" -> handleShortBackPress()
             }
         }
     }
@@ -1075,14 +1623,59 @@ fun FullscreenPlayerScreen(
             .focusRequester(rootFocusRequester)
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                val nativeEvent = keyEvent.nativeKeyEvent
+                val action = nativeEvent.action
+                val code = nativeEvent.keyCode
+                val repeatCount = nativeEvent.repeatCount
+                val noModalOverlayOpen = !showMiniZap &&
+                    !showTrackPanel &&
+                    !showQualityPanel &&
+                    !showHistoryOverlay &&
+                    !showChannelsPreviewOverlay &&
+                    !showEpisodesDrawer &&
+                    !showSleepStayAwakePrompt &&
+                    playbackErrorTitle == null
+                val controlsAndOverlaysHidden = !showControls && noModalOverlayOpen
+                val isVodOrCatchUp = session.stream.contentType != ContentType.LIVE || session.isCatchUp
+
+                if (action == KeyEvent.ACTION_DOWN) {
                     interactionNonce++
-                    val code = keyEvent.nativeKeyEvent.keyCode
-                    // Numeric Direct Channel Entry (0–9 on TV remote)
-                    if (code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 && !showTrackPanel && session.stream.contentType == ContentType.LIVE) {
-                        val digit = (code - KeyEvent.KEYCODE_0).toString()
+                    val numericDigit = when (code) {
+                        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_0
+                        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> code - KeyEvent.KEYCODE_NUMPAD_0
+                        else -> -1
+                    }
+                    // Numeric Direct Channel Entry (0–9 on TV remote for Live TV)
+                    if (numericDigit in 0..9 &&
+                        !showTrackPanel &&
+                        !showHistoryOverlay &&
+                        !showChannelsPreviewOverlay &&
+                        !showEpisodesDrawer &&
+                        session.stream.contentType == ContentType.LIVE
+                    ) {
                         if (typedChannelDigits.length < 5) {
-                            typedChannelDigits += digit
+                            typedChannelDigits += numericDigit.toString()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    // 0–9 Percentage Timeline Jump on VOD Movies & Series Episodes (0%, 10%, ..., 90%)
+                    if (numericDigit in 0..9 &&
+                        !showTrackPanel &&
+                        !showQualityPanel &&
+                        !showMiniZap &&
+                        !showHistoryOverlay &&
+                        !showChannelsPreviewOverlay &&
+                        !showEpisodesDrawer &&
+                        playbackErrorTitle == null &&
+                        session.stream.contentType != ContentType.LIVE &&
+                        !session.isCatchUp &&
+                        durationMs > 10_000L
+                    ) {
+                        if (repeatCount == 0) {
+                            val targetMs = ((durationMs * numericDigit) / 10L).coerceIn(0L, durationMs)
+                            exoPlayer.seekTo(targetMs)
+                            currentPosMs = targetMs
+                            quickToast = "Jumped to ${numericDigit * 10}% (${formatMillis(targetMs)})"
                         }
                         return@onPreviewKeyEvent true
                     }
@@ -1130,90 +1723,263 @@ fun FullscreenPlayerScreen(
                             return@onPreviewKeyEvent true
                         }
                         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                            seekByDelta(10_000L)
-                            return@onPreviewKeyEvent true
+                            if (noModalOverlayOpen) {
+                                if (isVodOrCatchUp) performAdaptiveSeek(+1) else seekByDelta(10_000L)
+                                return@onPreviewKeyEvent true
+                            }
                         }
                         KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                            seekByDelta(-10_000L)
-                            return@onPreviewKeyEvent true
+                            if (noModalOverlayOpen) {
+                                if (isVodOrCatchUp) performAdaptiveSeek(-1) else seekByDelta(-10_000L)
+                                return@onPreviewKeyEvent true
+                            }
                         }
                         KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_I -> {
-                            showTelemetry = !showTelemetry
+                            val next = !showTelemetry
+                            showTelemetry = next
+                            if (next) showCornerProgramInfo = false
                             return@onPreviewKeyEvent true
                         }
+                        KeyEvent.KEYCODE_BACK -> {
+                            if (repeatCount == 0) {
+                                backPressActive = true
+                                backLongPressHandled = false
+                                return@onPreviewKeyEvent true
+                            }
+                            if (backPressActive) {
+                                if (!backLongPressHandled) {
+                                    backLongPressHandled = true
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.LONG_BACK, remoteBindings))) {
+                                        onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                                    }
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                        }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                            val repeatCount = keyEvent.nativeKeyEvent.repeatCount
-                            if (repeatCount == 1) {
-                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.LONG_OK, remoteBindings))) {
+                            if (repeatCount == 0) {
+                                if (typedChannelDigits.isNotEmpty()) {
+                                    val num = typedChannelDigits.toIntOrNull()
+                                    typedChannelDigits = ""
+                                    okPressActive = false
+                                    okLongPressHandled = false
+                                    if (num != null && num > 0) onJumpToChannelNumber(num)
                                     return@onPreviewKeyEvent true
                                 }
-                                if (!showMiniZap && !showTrackPanel && playbackErrorTitle == null) {
-                                    showMiniZap = true
-                                    showControls = false
+                                if (controlsAndOverlaysHidden) {
+                                    okPressActive = true
+                                    okLongPressHandled = false
                                     return@onPreviewKeyEvent true
                                 }
-                                return@onPreviewKeyEvent true
-                            }
-                            if (repeatCount > 1) {
-                                return@onPreviewKeyEvent true
-                            }
-                            if (typedChannelDigits.isNotEmpty()) {
-                                val num = typedChannelDigits.toIntOrNull()
-                                typedChannelDigits = ""
-                                if (num != null && num > 0) onJumpToChannelNumber(num)
-                                return@onPreviewKeyEvent true
-                            }
-                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
-                                showControls = true
+                            } else if (okPressActive) {
+                                if (!okLongPressHandled) {
+                                    okLongPressHandled = true
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.LONG_OK, remoteBindings))) {
+                                        // Default Long-OK opens Quick Menu (Tracks & Tools) without flashing OSD
+                                        showTrackPanel = !showTrackPanel
+                                        if (showTrackPanel) {
+                                            showMiniZap = false
+                                            showQualityPanel = false
+                                            showHistoryOverlay = false
+                                            showChannelsPreviewOverlay = false
+                                            showEpisodesDrawer = false
+                                            showControls = false
+                                        }
+                                    }
+                                }
                                 return@onPreviewKeyEvent true
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_UP -> {
-                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
-                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_UP, remoteBindings))) {
+                            if (repeatCount == 0) {
+                                if (controlsAndOverlaysHidden) {
+                                    upPressActive = true
+                                    upLongPressHandled = false
                                     return@onPreviewKeyEvent true
                                 }
-                                if (session.channelList.isNotEmpty()) zapBy(1) else showControls = true
+                            } else if (upPressActive) {
+                                if (!upLongPressHandled) {
+                                    upLongPressHandled = true
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.LONG_UP, remoteBindings))) {
+                                        showHistoryOverlay = true
+                                        showMiniZap = false
+                                        showTrackPanel = false
+                                        showQualityPanel = false
+                                        showChannelsPreviewOverlay = false
+                                        showEpisodesDrawer = false
+                                        showControls = false
+                                    }
+                                }
                                 return@onPreviewKeyEvent true
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
-                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_DOWN, remoteBindings))) {
+                            if (repeatCount == 0) {
+                                if (controlsAndOverlaysHidden) {
+                                    downPressActive = true
+                                    downLongPressHandled = false
                                     return@onPreviewKeyEvent true
                                 }
-                                if (session.channelList.isNotEmpty()) zapBy(-1) else showControls = true
+                            } else if (downPressActive) {
+                                if (!downLongPressHandled) {
+                                    downLongPressHandled = true
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.LONG_DOWN, remoteBindings))) {
+                                        showControls = true
+                                    }
+                                }
                                 return@onPreviewKeyEvent true
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
-                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_LEFT, remoteBindings))) {
+                            if (controlsAndOverlaysHidden &&
+                                isVodOrCatchUp &&
+                                exoPlayer.duration.coerceAtLeast(durationMs) > 0L &&
+                                RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_LEFT, remoteBindings) == RemoteActionTarget.DEFAULT
+                            ) {
+                                leftPressActive = false
+                                leftLongPressHandled = false
+                                performAdaptiveSeek(-1)
+                                return@onPreviewKeyEvent true
+                            }
+                            if (repeatCount == 0) {
+                                if (controlsAndOverlaysHidden) {
+                                    leftPressActive = true
+                                    leftLongPressHandled = false
                                     return@onPreviewKeyEvent true
                                 }
-                                if (durationMs > 0L && session.stream.contentType != ContentType.LIVE) {
-                                    seekByDelta(-10_000L)
-                                } else if (guideChannels.isNotEmpty()) {
-                                    showMiniZap = true
-                                    showTrackPanel = false
-                                    showQualityPanel = false
-                                    showControls = false
-                                } else {
-                                    showControls = true
+                            } else if (leftPressActive) {
+                                if (!leftLongPressHandled) {
+                                    leftLongPressHandled = true
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.LONG_LEFT, remoteBindings))) {
+                                        showChannelsPreviewOverlay = true
+                                        showMiniZap = false
+                                        showTrackPanel = false
+                                        showQualityPanel = false
+                                        showHistoryOverlay = false
+                                        showEpisodesDrawer = false
+                                        showControls = false
+                                    }
                                 }
                                 return@onPreviewKeyEvent true
                             }
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (!showControls && !showMiniZap && !showTrackPanel && !showQualityPanel && playbackErrorTitle == null) {
-                                if (triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_RIGHT, remoteBindings))) {
+                            if (controlsAndOverlaysHidden &&
+                                isVodOrCatchUp &&
+                                exoPlayer.duration.coerceAtLeast(durationMs) > 0L &&
+                                RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_RIGHT, remoteBindings) == RemoteActionTarget.DEFAULT
+                            ) {
+                                rightPressActive = false
+                                rightLongPressHandled = false
+                                performAdaptiveSeek(+1)
+                                return@onPreviewKeyEvent true
+                            }
+                            if (repeatCount == 0) {
+                                if (controlsAndOverlaysHidden) {
+                                    rightPressActive = true
+                                    rightLongPressHandled = false
                                     return@onPreviewKeyEvent true
                                 }
-                                if (durationMs > 0L) {
-                                    seekByDelta(10_000L)
-                                } else {
+                            } else if (rightPressActive) {
+                                if (!rightLongPressHandled) {
+                                    rightLongPressHandled = true
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.LONG_RIGHT, remoteBindings))) {
+                                        val next = !showCornerProgramInfo
+                                        showCornerProgramInfo = next
+                                        if (next) showTelemetry = false
+                                    }
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                    }
+                } else if (action == KeyEvent.ACTION_UP) {
+                    when (code) {
+                        KeyEvent.KEYCODE_BACK -> {
+                            if (backPressActive) {
+                                backPressActive = false
+                                if (!backLongPressHandled) {
+                                    handleShortBackPress()
+                                }
+                                backLongPressHandled = false
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                            if (okPressActive) {
+                                okPressActive = false
+                                if (!okLongPressHandled) {
                                     showControls = true
                                 }
+                                okLongPressHandled = false
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (upPressActive) {
+                                upPressActive = false
+                                if (!upLongPressHandled) {
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_UP, remoteBindings))) {
+                                        if (session.channelList.isNotEmpty()) zapBy(1) else showControls = true
+                                    }
+                                }
+                                upLongPressHandled = false
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (downPressActive) {
+                                downPressActive = false
+                                if (!downLongPressHandled) {
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_DOWN, remoteBindings))) {
+                                        if (session.channelList.isNotEmpty()) zapBy(-1) else showControls = true
+                                    }
+                                }
+                                downLongPressHandled = false
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (leftPressActive) {
+                                leftPressActive = false
+                                if (!leftLongPressHandled) {
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_LEFT, remoteBindings))) {
+                                        if (durationMs > 0L && (session.stream.contentType != ContentType.LIVE || session.isCatchUp)) {
+                                            seekByDelta(-10_000L)
+                                        } else if (guideChannels.isNotEmpty()) {
+                                            showMiniZap = true
+                                            showTrackPanel = false
+                                            showQualityPanel = false
+                                            showHistoryOverlay = false
+                                            showChannelsPreviewOverlay = false
+                                            showEpisodesDrawer = false
+                                            showControls = false
+                                        } else {
+                                            showControls = true
+                                        }
+                                    }
+                                }
+                                leftLongPressHandled = false
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (rightPressActive) {
+                                rightPressActive = false
+                                if (!rightLongPressHandled) {
+                                    if (!triggerRemoteAction(RemoteKeyBindings.resolve(RemoteButtonKey.DPAD_RIGHT, remoteBindings))) {
+                                        if (durationMs > 0L && (session.stream.contentType != ContentType.LIVE || session.isCatchUp)) {
+                                            seekByDelta(10_000L)
+                                        } else if (session.stream.contentType == ContentType.LIVE && !session.isCatchUp) {
+                                            onSwitchToPreviousChannel()
+                                        } else if (durationMs > 0L) {
+                                            seekByDelta(10_000L)
+                                        } else {
+                                            showControls = true
+                                        }
+                                    }
+                                }
+                                rightLongPressHandled = false
                                 return@onPreviewKeyEvent true
                             }
                         }
@@ -1235,38 +2001,76 @@ fun FullscreenPlayerScreen(
                 pv.player = exoPlayer
                 pv.resizeMode = aspectMode.resizeMode
                 val bgAlpha = (settings.subtitleBgOpacity * 255).toInt().coerceIn(0, 255)
+                val fgColor = settings.subtitleTextColorHex.toInt()
+                val edgeType = when (settings.subtitleEdgeStyle) {
+                    SubtitleEdgeStyle.NONE -> CaptionStyleCompat.EDGE_TYPE_NONE
+                    SubtitleEdgeStyle.OUTLINE -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
+                    SubtitleEdgeStyle.DROP_SHADOW -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+                    SubtitleEdgeStyle.RAISED -> CaptionStyleCompat.EDGE_TYPE_RAISED
+                    SubtitleEdgeStyle.DEPRESSED -> CaptionStyleCompat.EDGE_TYPE_DEPRESSED
+                }
+                val typeface = when (settings.subtitleFontFamily) {
+                    SubtitleFontFamily.ROUNDED -> android.graphics.Typeface.SANS_SERIF
+                    SubtitleFontFamily.SANS -> android.graphics.Typeface.SANS_SERIF
+                    SubtitleFontFamily.SERIF -> android.graphics.Typeface.SERIF
+                    SubtitleFontFamily.MONO -> android.graphics.Typeface.MONOSPACE
+                }
                 pv.subtitleView?.setStyle(
                     CaptionStyleCompat(
-                        AndroidColor.WHITE,
+                        fgColor,
                         AndroidColor.argb(bgAlpha, 7, 11, 20),
                         AndroidColor.TRANSPARENT,
-                        CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW,
+                        edgeType,
                         AndroidColor.BLACK,
-                        null
+                        typeface
                     )
                 )
+                val bottomPadding = when (settings.subtitlePosition) {
+                    SubtitlePosition.BOTTOM -> 0.08f
+                    SubtitlePosition.MIDDLE -> 0.42f
+                    SubtitlePosition.TOP -> 0.78f
+                }
+                pv.subtitleView?.setBottomPaddingFraction(bottomPadding)
                 pv.subtitleView?.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, settings.subtitleFontSizeSp.toFloat())
             },
             onRelease = { it.player = null },
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(isScreenLocked, effectiveInPip, durationMs, session.channelList.size, showMiniZap, showTrackPanel, showQualityPanel) {
+                .pointerInput(
+                    isScreenLocked,
+                    effectiveInPip,
+                    durationMs,
+                    session.channelList.size,
+                    showMiniZap,
+                    showTrackPanel,
+                    showQualityPanel,
+                    showHistoryOverlay,
+                    showChannelsPreviewOverlay,
+                    showEpisodesDrawer,
+                    showCornerProgramInfo
+                ) {
                     if (effectiveInPip) return@pointerInput
                     detectTapGestures(
                         onTap = {
                             if (isScreenLocked) {
                                 showUnlockPill = true
-                            } else if (showMiniZap || showTrackPanel || showQualityPanel) {
+                            } else if (showMiniZap || showTrackPanel || showQualityPanel || showHistoryOverlay || showChannelsPreviewOverlay || showEpisodesDrawer || showCornerProgramInfo) {
                                 showMiniZap = false
                                 showTrackPanel = false
                                 showQualityPanel = false
+                                showHistoryOverlay = false
+                                showChannelsPreviewOverlay = false
+                                showEpisodesDrawer = false
+                                showCornerProgramInfo = false
                             } else {
                                 showControls = !showControls
                                 interactionNonce++
                             }
                         },
                         onDoubleTap = { offset ->
-                            if (isScreenLocked || showMiniZap || showTrackPanel || showQualityPanel) return@detectTapGestures
+                            if (isScreenLocked || showMiniZap || showTrackPanel || showQualityPanel || showHistoryOverlay || showChannelsPreviewOverlay || showEpisodesDrawer) {
+                                return@detectTapGestures
+                            }
                             val third = size.width / 3f
                             when {
                                 offset.x < third -> {
@@ -1290,8 +2094,20 @@ fun FullscreenPlayerScreen(
                         }
                     )
                 }
-                .pointerInput(isScreenLocked, effectiveInPip, isTelevision, showMiniZap, showTrackPanel) {
-                    if (effectiveInPip || isTelevision || isScreenLocked || showMiniZap || showTrackPanel) return@pointerInput
+                .pointerInput(
+                    isScreenLocked,
+                    effectiveInPip,
+                    isTelevision,
+                    showMiniZap,
+                    showTrackPanel,
+                    showQualityPanel,
+                    showHistoryOverlay,
+                    showChannelsPreviewOverlay,
+                    showEpisodesDrawer
+                ) {
+                    if (effectiveInPip || isTelevision || isScreenLocked || showMiniZap || showTrackPanel || showQualityPanel || showHistoryOverlay || showChannelsPreviewOverlay || showEpisodesDrawer) {
+                        return@pointerInput
+                    }
                     val audioMgr = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                     val actWindow = context.findActivity()?.window
                     var dragIsLeft = true
@@ -1357,6 +2173,21 @@ fun FullscreenPlayerScreen(
             )
         }
 
+        // Subtle Sleep Timer Countdown Pill when OSD is hidden and <= 5 minutes remain
+        if (!effectiveInPip && !isScreenLocked && !showControls && sleepRemainingSec in 1..300) {
+            SleepTimerCountdownPill(
+                remainingSec = sleepRemainingSec,
+                subtle = true,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .safeDrawingPadding()
+                    .padding(
+                        top = if (typedChannelDigits.isNotEmpty()) 84.dp else 18.dp,
+                        end = 18.dp
+                    )
+            )
+        }
+
         // Numeric Direct Channel Entry OSD Badge
         if (typedChannelDigits.isNotEmpty()) {
             VortixGlassPanel(
@@ -1411,7 +2242,16 @@ fun FullscreenPlayerScreen(
         // Instant Channel-Surfing Preview Pill
         if (pendingZapIndex in session.channelList.indices) {
             val previewCh = session.channelList[pendingZapIndex]
-            VortixGlassPanel(
+            val cleanedPreviewTitle = remember(
+                previewCh.title,
+                settings.channelNameEditorEnabled,
+                settings.channelPrefixesToRemove,
+                settings.channelSuffixesToRemove
+            ) {
+                ChannelNameCleaner.clean(previewCh.title, settings)
+            }
+            PlayerOverlayGlassPanel(
+                overlayAlpha = overlayAlpha,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .safeDrawingPadding()
@@ -1419,7 +2259,7 @@ fun FullscreenPlayerScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("#${previewCh.channelNumber}", style = VortixMonoStyle, color = colors.accentGlow)
-                    Text(previewCh.title, style = MaterialTheme.typography.titleMedium)
+                    Text(cleanedPreviewTitle, style = MaterialTheme.typography.titleMedium)
                     VortixDrmBadge(previewCh.drmScheme)
                 }
             }
@@ -1427,7 +2267,7 @@ fun FullscreenPlayerScreen(
 
         // Stream Telemetry HUD
         AnimatedVisibility(
-            visible = !effectiveInPip && showTelemetry && !showTrackPanel && !showQualityPanel,
+            visible = !effectiveInPip && showTelemetry && !showTrackPanel && !showQualityPanel && !showChannelsPreviewOverlay && !showEpisodesDrawer,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1435,7 +2275,8 @@ fun FullscreenPlayerScreen(
                 .safeDrawingPadding()
                 .padding(top = if (showControls) 76.dp else 16.dp, end = 16.dp)
         ) {
-            VortixGlassPanel(
+            PlayerOverlayGlassPanel(
+                overlayAlpha = overlayAlpha,
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(14.dp),
                 modifier = Modifier.width(280.dp).testTag("telemetry_hud_panel")
@@ -1466,7 +2307,7 @@ fun FullscreenPlayerScreen(
         }
 
         // Actionable Error Recovery Overlay (decodes HTTP 458 / 401 / 404 / DRM + Refresh Link + HLS↔TS + Hide Dead Channel)
-        if (!effectiveInPip && playbackErrorTitle != null && !showMiniZap && !showTrackPanel && !showQualityPanel) {
+        if (!effectiveInPip && playbackErrorTitle != null && !showMiniZap && !showTrackPanel && !showQualityPanel && !showHistoryOverlay && !showChannelsPreviewOverlay && !showEpisodesDrawer) {
             VortixGlassPanel(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -1591,6 +2432,8 @@ fun FullscreenPlayerScreen(
         if (!effectiveInPip &&
             !isScreenLocked &&
             !showTrackPanel &&
+            !showEpisodesDrawer &&
+            !showSleepStayAwakePrompt &&
             playbackErrorTitle == null &&
             !skipIntroDismissed &&
             upNextCountdownSec <= 0 &&
@@ -1696,6 +2539,102 @@ fun FullscreenPlayerScreen(
             }
         }
 
+        // 60-Second Sleep Timer Stay Awake Prompt (D-Pad focusable, bottom-right)
+        if (showSleepStayAwakePrompt) {
+            val stayAwakeShape = RoundedCornerShape(16.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .safeDrawingPadding()
+                    .padding(
+                        start = if (isCompactPhonePlayer) 12.dp else 24.dp,
+                        end = if (isCompactPhonePlayer) 12.dp else 24.dp,
+                        bottom = if (showControls) 136.dp else 44.dp
+                    )
+                    .widthIn(max = 420.dp)
+                    .then(if (isCompactPhonePlayer) Modifier.fillMaxWidth(0.94f) else Modifier)
+                    .clip(stayAwakeShape)
+                    .background(Color(0xEE0B0E14))
+                    .border(BorderStroke(1.dp, RatingGold.copy(alpha = 0.55f)), stayAwakeShape)
+                    .padding(16.dp)
+                    .semantics {
+                        contentDescription = "Sleep Timer, stopping playback in $sleepRemainingSec seconds"
+                    }
+                    .testTag("player_sleep_stay_awake_prompt")
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bedtime,
+                            contentDescription = null,
+                            tint = RatingGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Sleep Timer • Stopping in ${sleepRemainingSec}s",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { (sleepRemainingSec / 60f).coerceIn(0f, 1f) },
+                        color = RatingGold,
+                        trackColor = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        VortixTvButton(
+                            label = "+15 min",
+                            primary = true,
+                            compact = true,
+                            onClick = {
+                                sleepRemainingSec += 15 * 60
+                                sleepPromptDismissedForCycle = false
+                                quickToast = "Sleep Timer • +15 min (${formatSleepCountdown(sleepRemainingSec)})"
+                            },
+                            modifier = Modifier
+                                .focusRequester(sleepStayAwakeFocusRequester)
+                                .testTag("sleep_stay_awake_extend_button")
+                        )
+                        VortixTvButton(
+                            label = "Cancel Timer",
+                            compact = true,
+                            onClick = {
+                                sleepRemainingSec = 0
+                                selectedSleepPreset = 0
+                                sleepPromptDismissedForCycle = false
+                                quickToast = VortixI18n.t("and_sleep_off")
+                            },
+                            modifier = Modifier.testTag("sleep_stay_awake_cancel_button")
+                        )
+                        VortixTvButton(
+                            label = "Stop Now",
+                            compact = true,
+                            onClick = {
+                                sleepRemainingSec = 0
+                                selectedSleepPreset = 0
+                                sleepPromptDismissedForCycle = false
+                                onClose(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+                            },
+                            modifier = Modifier.testTag("sleep_stay_awake_stop_button")
+                        )
+                    }
+                }
+            }
+        }
+
         // Main TiviMate-Style OSD Overlay
         AnimatedVisibility(
             visible = !effectiveInPip && !isScreenLocked && showControls,
@@ -1709,10 +2648,10 @@ fun FullscreenPlayerScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.80f),
+                                Color.Black.copy(alpha = (0.82f * overlayAlpha).coerceIn(0.32f, 0.94f)),
                                 Color.Transparent,
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.92f)
+                                Color.Black.copy(alpha = (0.94f * overlayAlpha).coerceIn(0.40f, 0.96f))
                             )
                         )
                     )
@@ -1747,7 +2686,7 @@ fun FullscreenPlayerScreen(
                             }
                             VortixDrmBadge(activeCandidate.drmScheme)
                             Text(
-                                text = session.stream.title,
+                                text = cleanedStreamTitle,
                                 style = if (isCompactPhonePlayer) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                                 color = Color.White,
                                 maxLines = 1,
@@ -1791,10 +2730,10 @@ fun FullscreenPlayerScreen(
                         }
                     }
 
-                    if (sleepTimerMinutesLeft > 0) {
-                        VortixStatusBadge(
-                            "${tr("osd_qa_sleep").uppercase()} ${tr("and_n_minutes", "n" to sleepTimerMinutesLeft).uppercase()}",
-                            RatingGold
+                    if (sleepRemainingSec > 0 && showControls) {
+                        SleepTimerCountdownPill(
+                            remainingSec = sleepRemainingSec,
+                            subtle = false
                         )
                     }
                     if (settings.showPlayerClock) {
@@ -1860,7 +2799,11 @@ fun FullscreenPlayerScreen(
                             selected = showTelemetry,
                             size = topBtnSize,
                             iconSize = topBtnIconSize,
-                            onClick = { showTelemetry = !showTelemetry },
+                            onClick = {
+                                val next = !showTelemetry
+                                showTelemetry = next
+                                if (next) showCornerProgramInfo = false
+                            },
                             modifier = Modifier.testTag("player_telemetry_toggle")
                         )
                     }
@@ -1878,10 +2821,14 @@ fun FullscreenPlayerScreen(
                         !showMiniZap &&
                         !showTrackPanel &&
                         !showQualityPanel &&
+                        !showHistoryOverlay &&
+                        !showChannelsPreviewOverlay &&
+                        !showEpisodesDrawer &&
                         recentChannels.size > 1
                     ) {
-                        val others = remember(recentChannels, session.stream.id) {
-                            recentChannels.filter { it.id != session.stream.id }.take(6)
+                        val recentLimit = settings.recentChannelsCount.coerceIn(1, 20)
+                        val others = remember(recentChannels, session.stream.id, recentLimit) {
+                            recentChannels.filter { it.id != session.stream.id }.take(recentLimit)
                         }
                         if (others.isNotEmpty()) {
                             LazyRow(
@@ -1896,13 +2843,21 @@ fun FullscreenPlayerScreen(
                                         style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold),
                                         color = Color.White.copy(alpha = 0.85f),
                                         modifier = Modifier
-                                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                            .background(Color.Black.copy(alpha = (0.60f * overlayAlpha).coerceIn(0.30f, 0.85f)), RoundedCornerShape(6.dp))
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
                                 items(others, key = { "rec_${it.id}" }) { ch ->
+                                    val cleanedRecentTitle = remember(
+                                        ch.title,
+                                        settings.channelNameEditorEnabled,
+                                        settings.channelPrefixesToRemove,
+                                        settings.channelSuffixesToRemove
+                                    ) {
+                                        ChannelNameCleaner.clean(ch.title, settings)
+                                    }
                                     VortixPillChip(
-                                        label = ch.title,
+                                        label = cleanedRecentTitle,
                                         selected = false,
                                         compact = true,
                                         onClick = { onSwitchChannel(ch) },
@@ -1934,6 +2889,98 @@ fun FullscreenPlayerScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            if (session.isCatchUp) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    VortixTvIconButton(
+                                        icon = Icons.Default.Replay10,
+                                        contentDescription = "-${tr("and_n_seconds", "n" to 10)}",
+                                        onClick = { seekByDelta(-10_000L) },
+                                        size = 38.dp,
+                                        iconSize = 19.dp,
+                                        modifier = Modifier.testTag("player_catchup_rewind_10_button")
+                                    )
+                                    VortixTvIconButton(
+                                        icon = Icons.Default.Forward10,
+                                        contentDescription = "+${tr("and_n_seconds", "n" to 10)}",
+                                        onClick = { seekByDelta(10_000L) },
+                                        size = 38.dp,
+                                        iconSize = 19.dp,
+                                        modifier = Modifier.testTag("player_catchup_forward_10_button")
+                                    )
+                                    VortixTvButton(
+                                        label = "Return to Live",
+                                        leadingIcon = Icons.Default.LiveTv,
+                                        primary = true,
+                                        compact = true,
+                                        onClick = {
+                                            onReturnToLiveFromCatchUp()
+                                            quickToast = VortixI18n.t("and_jumped_to_live")
+                                            interactionNonce++
+                                        },
+                                        modifier = Modifier.testTag("player_return_to_live_button")
+                                    )
+                                    if (supportsPlaybackSpeed) {
+                                        VortixTvButton(
+                                            label = formatPlaybackSpeed(playbackSpeed),
+                                            leadingIcon = Icons.Rounded.Speed,
+                                            primary = abs(playbackSpeed - 1.0f) > 0.01f,
+                                            compact = true,
+                                            onClick = { cyclePlaybackSpeed() },
+                                            modifier = Modifier.testTag("player_speed_button")
+                                        )
+                                    }
+                                }
+                            }
+                            if (!session.isCatchUp && (canRestartLiveProgram || hasEpisodes || supportsPlaybackSpeed)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (canRestartLiveProgram) {
+                                        VortixTvButton(
+                                            label = "Restart",
+                                            leadingIcon = Icons.Rounded.Replay,
+                                            compact = true,
+                                            onClick = { restartCurrentLiveProgram() },
+                                            modifier = Modifier.testTag("player_restart_program_button")
+                                        )
+                                    }
+                                    if (hasEpisodes) {
+                                        VortixTvButton(
+                                            label = "Episodes",
+                                            leadingIcon = Icons.Rounded.VideoLibrary,
+                                            primary = showEpisodesDrawer,
+                                            compact = true,
+                                            onClick = {
+                                                val next = !showEpisodesDrawer
+                                                showEpisodesDrawer = next
+                                                showMiniZap = false
+                                                showTrackPanel = false
+                                                showQualityPanel = false
+                                                showHistoryOverlay = false
+                                                showChannelsPreviewOverlay = false
+                                                if (next) showControls = false
+                                            },
+                                            modifier = Modifier.testTag("player_episodes_button")
+                                        )
+                                    }
+                                    if (supportsPlaybackSpeed) {
+                                        VortixTvButton(
+                                            label = formatPlaybackSpeed(playbackSpeed),
+                                            leadingIcon = Icons.Rounded.Speed,
+                                            primary = abs(playbackSpeed - 1.0f) > 0.01f,
+                                            compact = true,
+                                            onClick = { cyclePlaybackSpeed() },
+                                            modifier = Modifier.testTag("player_speed_button")
+                                        )
+                                    }
+                                }
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1993,7 +3040,7 @@ fun FullscreenPlayerScreen(
                                                 modifier = Modifier.testTag("player_jump_to_live_button")
                                             )
                                         }
-                                    } else if (session.channelList.isEmpty()) {
+                                    } else if (!session.isCatchUp && session.channelList.isEmpty()) {
                                         VortixTvIconButton(
                                             icon = Icons.Default.Replay10,
                                             contentDescription = "-${tr("and_n_seconds", "n" to 10)}",
@@ -2032,6 +3079,9 @@ fun FullscreenPlayerScreen(
                                             showQualityPanel = next
                                             showTrackPanel = false
                                             showMiniZap = false
+                                            showHistoryOverlay = false
+                                            showChannelsPreviewOverlay = false
+                                            showEpisodesDrawer = false
                                             if (next) showControls = false
                                         },
                                         modifier = Modifier.testTag("player_quality_button")
@@ -2041,11 +3091,7 @@ fun FullscreenPlayerScreen(
                                     label = aspectMode.localizedLabel(),
                                     leadingIcon = Icons.Default.AspectRatio,
                                     compact = true,
-                                    onClick = {
-                                        aspectMode = aspectMode.next()
-                                        quickToast = "${VortixI18n.t("osd_qa_aspect")}: ${aspectMode.localizedLabelNonComposable()}"
-                                        interactionNonce++
-                                    },
+                                    onClick = { cycleAspectMode() },
                                     modifier = Modifier.testTag("player_aspect_button")
                                 )
                             }
@@ -2064,11 +3110,33 @@ fun FullscreenPlayerScreen(
                                             showMiniZap = next
                                             showTrackPanel = false
                                             showQualityPanel = false
+                                            showHistoryOverlay = false
+                                            showChannelsPreviewOverlay = false
+                                            showEpisodesDrawer = false
                                             if (next) showControls = false
                                         },
                                         modifier = Modifier.testTag("player_minizap_button")
                                     )
                                 }
+                                VortixTvIconButton(
+                                    icon = Icons.Rounded.History,
+                                    contentDescription = tr("vcat_history"),
+                                    tint = if (showHistoryOverlay) colors.accentGlow else CatchUpSky,
+                                    selected = showHistoryOverlay,
+                                    onClick = {
+                                        val next = !showHistoryOverlay
+                                        showHistoryOverlay = next
+                                        if (next) {
+                                            showMiniZap = false
+                                            showTrackPanel = false
+                                            showQualityPanel = false
+                                            showChannelsPreviewOverlay = false
+                                            showEpisodesDrawer = false
+                                            showControls = false
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("player_history_button")
+                                )
                                 VortixTvIconButton(
                                     icon = Icons.Default.ClosedCaption,
                                     contentDescription = tr("and_tracks_and_tools"),
@@ -2078,6 +3146,9 @@ fun FullscreenPlayerScreen(
                                         showTrackPanel = next
                                         showMiniZap = false
                                         showQualityPanel = false
+                                        showHistoryOverlay = false
+                                        showChannelsPreviewOverlay = false
+                                        showEpisodesDrawer = false
                                         if (next) showControls = false
                                     },
                                     modifier = Modifier.testTag("player_tracks_button")
@@ -2175,6 +3246,15 @@ fun FullscreenPlayerScreen(
                                             modifier = Modifier.testTag("player_timeshift_rewind_button")
                                         )
                                     }
+                                    if (canRestartLiveProgram) {
+                                        VortixTvButton(
+                                            label = "Restart",
+                                            leadingIcon = Icons.Rounded.Replay,
+                                            compact = true,
+                                            onClick = { restartCurrentLiveProgram() },
+                                            modifier = Modifier.testTag("player_restart_program_button")
+                                        )
+                                    }
                                     if (liveBehindMs > 8_000L) {
                                         VortixTvButton(
                                             label = "−${formatMillis(liveBehindMs)} • ${tr("and_nav_live_short")}",
@@ -2190,6 +3270,35 @@ fun FullscreenPlayerScreen(
                                             modifier = Modifier.testTag("player_jump_to_live_button")
                                         )
                                     }
+                                } else if (session.isCatchUp) {
+                                    VortixTvIconButton(
+                                        icon = Icons.Default.Replay10,
+                                        contentDescription = "-${tr("and_n_seconds", "n" to 10)}",
+                                        onClick = { seekByDelta(-10_000L) },
+                                        size = 42.dp,
+                                        iconSize = 22.dp,
+                                        modifier = Modifier.testTag("player_catchup_rewind_10_button")
+                                    )
+                                    VortixTvIconButton(
+                                        icon = Icons.Default.Forward10,
+                                        contentDescription = "+${tr("and_n_seconds", "n" to 10)}",
+                                        onClick = { seekByDelta(10_000L) },
+                                        size = 42.dp,
+                                        iconSize = 22.dp,
+                                        modifier = Modifier.testTag("player_catchup_forward_10_button")
+                                    )
+                                    VortixTvButton(
+                                        label = "Return to Live",
+                                        leadingIcon = Icons.Default.LiveTv,
+                                        primary = true,
+                                        compact = true,
+                                        onClick = {
+                                            onReturnToLiveFromCatchUp()
+                                            quickToast = VortixI18n.t("and_jumped_to_live")
+                                            interactionNonce++
+                                        },
+                                        modifier = Modifier.testTag("player_return_to_live_button")
+                                    )
                                 } else if (session.channelList.isEmpty()) {
                                     VortixTvIconButton(
                                         icon = Icons.Default.Replay10,
@@ -2244,6 +3353,35 @@ fun FullscreenPlayerScreen(
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (hasEpisodes) {
+                                    VortixTvButton(
+                                        label = "Episodes",
+                                        leadingIcon = Icons.Rounded.VideoLibrary,
+                                        primary = showEpisodesDrawer,
+                                        compact = true,
+                                        onClick = {
+                                            val next = !showEpisodesDrawer
+                                            showEpisodesDrawer = next
+                                            showMiniZap = false
+                                            showTrackPanel = false
+                                            showQualityPanel = false
+                                            showHistoryOverlay = false
+                                            showChannelsPreviewOverlay = false
+                                            if (next) showControls = false
+                                        },
+                                        modifier = Modifier.testTag("player_episodes_button")
+                                    )
+                                }
+                                if (supportsPlaybackSpeed) {
+                                    VortixTvButton(
+                                        label = formatPlaybackSpeed(playbackSpeed),
+                                        leadingIcon = Icons.Rounded.Speed,
+                                        primary = abs(playbackSpeed - 1.0f) > 0.01f,
+                                        compact = true,
+                                        onClick = { cyclePlaybackSpeed() },
+                                        modifier = Modifier.testTag("player_speed_button")
+                                    )
+                                }
                                 if (videoQualities.isNotEmpty()) {
                                     VortixTvButton(
                                         label = activeQualityLabel,
@@ -2255,6 +3393,9 @@ fun FullscreenPlayerScreen(
                                             showQualityPanel = next
                                             showTrackPanel = false
                                             showMiniZap = false
+                                            showHistoryOverlay = false
+                                            showChannelsPreviewOverlay = false
+                                            showEpisodesDrawer = false
                                             if (next) showControls = false
                                         },
                                         modifier = Modifier.testTag("player_quality_button")
@@ -2264,11 +3405,7 @@ fun FullscreenPlayerScreen(
                                     label = aspectMode.localizedLabel(),
                                     leadingIcon = Icons.Default.AspectRatio,
                                     compact = true,
-                                    onClick = {
-                                        aspectMode = aspectMode.next()
-                                        quickToast = "${VortixI18n.t("osd_qa_aspect")}: ${aspectMode.localizedLabelNonComposable()}"
-                                        interactionNonce++
-                                    },
+                                    onClick = { cycleAspectMode() },
                                     modifier = Modifier.testTag("player_aspect_button")
                                 )
                                 if (guideChannels.isNotEmpty()) {
@@ -2281,11 +3418,33 @@ fun FullscreenPlayerScreen(
                                             showMiniZap = next
                                             showTrackPanel = false
                                             showQualityPanel = false
+                                            showHistoryOverlay = false
+                                            showChannelsPreviewOverlay = false
+                                            showEpisodesDrawer = false
                                             if (next) showControls = false
                                         },
                                         modifier = Modifier.testTag("player_minizap_button")
                                     )
                                 }
+                                VortixTvIconButton(
+                                    icon = Icons.Rounded.History,
+                                    contentDescription = tr("vcat_history"),
+                                    tint = if (showHistoryOverlay) colors.accentGlow else CatchUpSky,
+                                    selected = showHistoryOverlay,
+                                    onClick = {
+                                        val next = !showHistoryOverlay
+                                        showHistoryOverlay = next
+                                        if (next) {
+                                            showMiniZap = false
+                                            showTrackPanel = false
+                                            showQualityPanel = false
+                                            showChannelsPreviewOverlay = false
+                                            showEpisodesDrawer = false
+                                            showControls = false
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("player_history_button")
+                                )
                                 VortixTvIconButton(
                                     icon = Icons.Default.ClosedCaption,
                                     contentDescription = tr("and_tracks_and_tools"),
@@ -2295,6 +3454,9 @@ fun FullscreenPlayerScreen(
                                         showTrackPanel = next
                                         showMiniZap = false
                                         showQualityPanel = false
+                                        showHistoryOverlay = false
+                                        showChannelsPreviewOverlay = false
+                                        showEpisodesDrawer = false
                                         if (next) showControls = false
                                     },
                                     modifier = Modifier.testTag("player_tracks_button")
@@ -2362,7 +3524,8 @@ fun FullscreenPlayerScreen(
                 .safeDrawingPadding()
                 .padding(14.dp)
         ) {
-            VortixGlassPanel(
+            PlayerOverlayGlassPanel(
+                overlayAlpha = overlayAlpha,
                 contentPadding = PaddingValues(12.dp),
                 modifier = Modifier
                     .widthIn(max = if (categories.isNotEmpty()) 510.dp else 300.dp)
@@ -2452,14 +3615,37 @@ fun FullscreenPlayerScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
+                                        val cleanedChTitle = remember(
+                                            ch.title,
+                                            settings.channelNameEditorEnabled,
+                                            settings.channelPrefixesToRemove,
+                                            settings.channelSuffixesToRemove
+                                        ) {
+                                            ChannelNameCleaner.clean(ch.title, settings)
+                                        }
+                                        val hasCatchUp = ch.catchupDays > 0 || ch.catchupType.isNotBlank() || ch.catchupSource.isNotBlank()
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text(
-                                                text = if (settings.showChannelNumbers && ch.channelNumber > 0) "#${ch.channelNumber} ${ch.title}" else ch.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (settings.showChannelNumbers && ch.channelNumber > 0) "#${ch.channelNumber} $cleanedChTitle" else cleanedChTitle,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                if (hasCatchUp) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.History,
+                                                        contentDescription = tr("and_catchup_badge"),
+                                                        tint = CatchUpSky,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
                                             val subLine = chEpg?.title ?: ch.categoryName
                                             if (subLine.isNotBlank()) {
                                                 Text(subLine, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2485,7 +3671,8 @@ fun FullscreenPlayerScreen(
                 .safeDrawingPadding()
                 .padding(top = 74.dp, bottom = 74.dp, end = 16.dp)
         ) {
-            VortixGlassPanel(
+            PlayerOverlayGlassPanel(
+                overlayAlpha = overlayAlpha,
                 modifier = Modifier
                     .widthIn(max = 340.dp)
                     .fillMaxWidth(0.92f)
@@ -2596,11 +3783,12 @@ fun FullscreenPlayerScreen(
                             items(listOf(0, 15, 30, 60, 90, 120)) { mins ->
                                 VortixPillChip(
                                     label = if (mins == 0) tr("and_off") else tr("and_n_minutes", "n" to mins),
-                                    selected = if (mins == 0) sleepTimerMinutesLeft == 0 else (sleepTimerMinutesLeft > 0 && selectedSleepPreset == mins),
+                                    selected = if (mins == 0) sleepRemainingSec == 0 else (sleepRemainingSec > 0 && selectedSleepPreset == mins),
                                     compact = true,
                                     onClick = {
                                         selectedSleepPreset = mins
-                                        sleepTimerMinutesLeft = mins
+                                        sleepRemainingSec = mins * 60
+                                        sleepPromptDismissedForCycle = false
                                         quickToast = if (mins == 0) {
                                             VortixI18n.t("and_sleep_off")
                                         } else {
@@ -2613,25 +3801,64 @@ fun FullscreenPlayerScreen(
                         }
                     }
 
-                    // Playback Speed (VOD / Catch-Up)
-                    if (session.stream.contentType != ContentType.LIVE || session.isCatchUp) {
+                    // One-Click Live Program Restart (Live TV with Catch-Up support)
+                    if (canRestartLiveProgram) {
                         item {
-                            Text(tr("tracks_row_speed"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                            val activeProgTitle = currentStreamEpg?.title.orEmpty()
+                            VortixTvButton(
+                                label = if (activeProgTitle.isNotBlank()) "Restart: $activeProgTitle" else "Restart Program",
+                                leadingIcon = Icons.Rounded.Replay,
+                                primary = true,
+                                compact = true,
+                                onClick = { restartCurrentLiveProgram() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("player_tracks_restart_program_button")
+                            )
+                        }
+                    }
+
+                    // Playback Speed (VOD / Series / Catch-Up)
+                    if (supportsPlaybackSpeed) {
+                        item {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Speed, contentDescription = null, tint = colors.accentGlow, modifier = Modifier.size(16.dp))
+                                    Text(tr("tracks_row_speed"), style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                                }
+                                VortixPillChip(
+                                    label = formatPlaybackSpeed(playbackSpeed),
+                                    leadingIcon = Icons.Rounded.Speed,
+                                    selected = abs(playbackSpeed - 1.0f) > 0.01f,
+                                    compact = true,
+                                    onClick = { cyclePlaybackSpeed() },
+                                    modifier = Modifier.testTag("player_tracks_speed_cycle_button")
+                                )
+                            }
                             Spacer(Modifier.height(6.dp))
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                items(listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)) { spd ->
+                                items(playbackSpeedSteps) { spd ->
+                                    val speedLabel = formatPlaybackSpeed(spd)
                                     VortixPillChip(
-                                        label = "${spd}×",
-                                        selected = playbackSpeed == spd,
+                                        label = speedLabel,
+                                        selected = abs(playbackSpeed - spd) < 0.01f,
                                         compact = true,
                                         onClick = {
                                             playbackSpeed = spd
                                             exoPlayer.setPlaybackSpeed(spd)
-                                            quickToast = "${VortixI18n.t("osd_qa_speed")}: ${spd}×"
-                                        }
+                                            quickToast = "Playback speed $speedLabel"
+                                        },
+                                        modifier = Modifier.testTag("player_speed_chip_$speedLabel")
                                     )
                                 }
                             }
@@ -2683,7 +3910,17 @@ fun FullscreenPlayerScreen(
                                 label = track.label,
                                 selected = track.isSelected,
                                 compact = true,
-                                onClick = { VortixPlayerFactory.selectTrack(exoPlayer, track) },
+                                onClick = {
+                                    VortixPlayerFactory.selectTrack(exoPlayer, track)
+                                    val nextAudioLang = track.language.trim()
+                                    savedChannelAudioLang = nextAudioLang
+                                    onSaveChannelTrackPrefs(
+                                        session.stream.id,
+                                        nextAudioLang,
+                                        savedChannelSubtitleLang,
+                                        aspectMode.name
+                                    )
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -2739,7 +3976,16 @@ fun FullscreenPlayerScreen(
                             label = tr("and_off"),
                             selected = subtitleTracks.none { it.isSelected },
                             compact = true,
-                            onClick = { VortixPlayerFactory.disableSubtitles(exoPlayer) },
+                            onClick = {
+                                VortixPlayerFactory.disableSubtitles(exoPlayer)
+                                savedChannelSubtitleLang = "OFF"
+                                onSaveChannelTrackPrefs(
+                                    session.stream.id,
+                                    savedChannelAudioLang,
+                                    "OFF",
+                                    aspectMode.name
+                                )
+                            },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -2748,7 +3994,17 @@ fun FullscreenPlayerScreen(
                             label = track.label,
                             selected = track.isSelected,
                             compact = true,
-                            onClick = { VortixPlayerFactory.selectTrack(exoPlayer, track) },
+                            onClick = {
+                                VortixPlayerFactory.selectTrack(exoPlayer, track)
+                                val nextSubLang = track.language.trim()
+                                savedChannelSubtitleLang = nextSubLang
+                                onSaveChannelTrackPrefs(
+                                    session.stream.id,
+                                    savedChannelAudioLang,
+                                    nextSubLang,
+                                    aspectMode.name
+                                )
+                            },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -2806,7 +4062,8 @@ fun FullscreenPlayerScreen(
                 .safeDrawingPadding()
                 .padding(top = 74.dp, bottom = 74.dp, end = 16.dp)
         ) {
-            VortixGlassPanel(
+            PlayerOverlayGlassPanel(
+                overlayAlpha = overlayAlpha,
                 modifier = Modifier
                     .widthIn(max = 320.dp)
                     .fillMaxWidth(0.88f)
@@ -2873,6 +4130,130 @@ fun FullscreenPlayerScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // In-Player Episodes Drawer Overlay (for Series binge-watching)
+        AnimatedVisibility(
+            visible = !effectiveInPip && showEpisodesDrawer && hasEpisodes,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(if (isCompactPhonePlayer) Alignment.Center else Alignment.CenterEnd)
+                .safeDrawingPadding()
+                .padding(
+                    top = if (isCompactPhonePlayer) 16.dp else 24.dp,
+                    bottom = if (isCompactPhonePlayer) 16.dp else 24.dp,
+                    start = if (isCompactPhonePlayer) 12.dp else 0.dp,
+                    end = if (isCompactPhonePlayer) 12.dp else 16.dp
+                )
+        ) {
+            EpisodesDrawerOverlay(
+                episodes = session.episodeList,
+                activeEpisode = session.activeEpisode,
+                overlayAlpha = overlayAlpha,
+                focusRequester = episodesDrawerFocusRequester,
+                onSelectEpisode = { episode ->
+                    showEpisodesDrawer = false
+                    showControls = false
+                    val epCode = String.format(Locale.US, "S%02dE%02d", episode.seasonNumber, episode.episodeNumber)
+                    quickToast = if (episode.title.isNotBlank()) "$epCode • ${episode.title}" else epCode
+                    onPlayEpisode(episode)
+                },
+                onClose = { showEpisodesDrawer = false },
+                isCompactPhone = isCompactPhonePlayer
+            )
+        }
+
+        // Top-Right Corner Program Info Card (Long-Press Right, dismissible with Back)
+        AnimatedVisibility(
+            visible = !effectiveInPip && showCornerProgramInfo && !showTrackPanel && !showQualityPanel && !showChannelsPreviewOverlay && !showEpisodesDrawer,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .safeDrawingPadding()
+                .padding(top = if (showControls) 76.dp else 18.dp, end = 18.dp)
+        ) {
+            CornerProgramInfoOverlayCard(
+                stream = session.stream,
+                cleanedChannelTitle = cleanedStreamTitle,
+                isCatchUp = session.isCatchUp,
+                isRecordingActive = isRecordingActive,
+                subtitleTitle = session.subtitleTitle,
+                currentProgram = currentStreamEpg,
+                nextProgram = nextStreamEpg,
+                epgOffsetMs = epgOffsetMs,
+                nowMs = nowMs,
+                clockText = clockText,
+                clockFmt = clockFmt,
+                showChannelNumber = settings.showChannelNumbers,
+                overlayAlpha = overlayAlpha,
+                isCompact = isCompactPhonePlayer
+            )
+        }
+
+        // Catch-Up & Program Watch History Overlay (Long-Press Up or OSD History button)
+        AnimatedVisibility(
+            visible = !effectiveInPip && showHistoryOverlay,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .safeDrawingPadding()
+                .padding(14.dp)
+        ) {
+            ProgramWatchHistoryOverlayPanel(
+                history = programWatchHistory,
+                settings = settings,
+                epgOffsetMs = epgOffsetMs,
+                clockFmt = clockFmt,
+                overlayAlpha = overlayAlpha,
+                focusRequester = historyOverlayFocusRequester,
+                onPlayItem = { item ->
+                    showHistoryOverlay = false
+                    onPlayHistoryItem(item)
+                },
+                onClose = { showHistoryOverlay = false }
+            )
+        }
+
+        // 3-Pane Channels & Schedule Preview Overlay (Long-Press Left)
+        AnimatedVisibility(
+            visible = !effectiveInPip && showChannelsPreviewOverlay,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .safeDrawingPadding()
+                .padding(14.dp)
+        ) {
+            if (showChannelsPreviewOverlay) {
+                ChannelsPreviewOverlayPanel(
+                    activeChannel = session.stream,
+                    channels = guideChannels,
+                    settings = settings,
+                    epgByChannel = epgByChannel,
+                    runtimeEpgAliases = runtimeEpgAliases,
+                    epgOffsetMs = epgOffsetMs,
+                    nowMs = nowMs,
+                    clockFmt = clockFmt,
+                    overlayAlpha = overlayAlpha,
+                    isTelevision = isTelevision,
+                    isCompactPhone = isCompactPhonePlayer,
+                    focusRequester = channelsPreviewFocusRequester,
+                    onLoadChannelCatchUpDays = onLoadChannelCatchUpDays,
+                    onSwitchChannel = { ch ->
+                        showChannelsPreviewOverlay = false
+                        onSwitchChannel(ch)
+                    },
+                    onPlayCatchUpProgram = { ch, prog ->
+                        showChannelsPreviewOverlay = false
+                        onPlayCatchUpProgram(ch, prog)
+                    },
+                    onQuickToast = { msg -> quickToast = msg },
+                    onClose = { showChannelsPreviewOverlay = false }
+                )
             }
         }
 
@@ -2999,4 +4380,1231 @@ private fun formatMillis(ms: Long): String {
     val secs = totalSec % 60L
     return if (hrs > 0) String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
     else String.format(Locale.US, "%02d:%02d", mins, secs)
+}
+
+@Composable
+private fun SleepTimerCountdownPill(
+    remainingSec: Int,
+    subtle: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val formatted = formatSleepCountdown(remainingSec)
+    val bgAlpha = if (subtle) 0.72f else 0.88f
+    val borderAlpha = if (subtle) 0.34f else 0.55f
+    val textAlpha = if (subtle) 0.86f else 1.0f
+    val shape = RoundedCornerShape(50)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0xFF0B0E14).copy(alpha = bgAlpha))
+            .border(1.dp, RatingGold.copy(alpha = borderAlpha), shape)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .semantics {
+                contentDescription = "Sleep timer active, $formatted remaining"
+            }
+            .testTag("player_sleep_timer_pill")
+    ) {
+        Text(
+            text = "⏱ $formatted",
+            style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold),
+            color = RatingGold.copy(alpha = textAlpha),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun PlayerOverlayGlassPanel(
+    overlayAlpha: Float,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp),
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    val colors = LocalVortixColors.current
+    val resolvedBg = colors.glassSurface.copy(alpha = overlayAlpha.coerceIn(0.45f, 0.98f))
+    CompositionLocalProvider(LocalContentColor provides Color.White) {
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(resolvedBg)
+                .border(BorderStroke(1.dp, colors.glassBorder), shape)
+                .padding(contentPadding),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun CornerProgramInfoOverlayCard(
+    stream: StreamItemEntity,
+    cleanedChannelTitle: String,
+    isCatchUp: Boolean,
+    isRecordingActive: Boolean,
+    subtitleTitle: String,
+    currentProgram: EpgProgramEntity?,
+    nextProgram: EpgProgramEntity?,
+    epgOffsetMs: Long,
+    nowMs: Long,
+    clockText: String,
+    clockFmt: SimpleDateFormat,
+    showChannelNumber: Boolean,
+    overlayAlpha: Float,
+    isCompact: Boolean
+) {
+    val colors = LocalVortixColors.current
+    val logoUrl = remember(stream.id, stream.customLogoUrl, stream.logoUrl, stream.title) {
+        ChannelLogoResolver.resolveLogoUrl(stream)
+    }
+
+    PlayerOverlayGlassPanel(
+        overlayAlpha = overlayAlpha,
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(14.dp),
+        modifier = Modifier
+            .widthIn(min = 250.dp, max = if (isCompact) 310.dp else 390.dp)
+            .testTag("corner_program_info_card")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Header: Logo + Cleaned Channel Name + Status Badge + Clock
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                VortixChannelLogoBox(
+                    logoUrl = logoUrl,
+                    title = cleanedChannelTitle,
+                    fallbackIcon = Icons.Default.LiveTv,
+                    compact = true,
+                    modifier = Modifier
+                        .size(width = 40.dp, height = 28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (showChannelNumber && stream.channelNumber > 0 && stream.contentType == ContentType.LIVE) {
+                            Text("#${stream.channelNumber}", style = VortixMonoStyle, color = colors.accentGlow)
+                        }
+                        Text(
+                            text = cleanedChannelTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isCatchUp) {
+                            VortixStatusBadge(tr("and_catchup_badge"), CatchUpSky)
+                        } else if (stream.contentType == ContentType.LIVE) {
+                            VortixLiveDotBadge(isRecording = isRecordingActive)
+                        }
+                        Text(clockText, style = VortixMonoStyle, color = colors.textMuted)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+
+            // Current Show Info
+            val showTitle = currentProgram?.title?.takeIf { it.isNotBlank() }
+                ?: subtitleTitle.ifBlank { "No program information" }
+            Text(
+                text = showTitle,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            if (currentProgram != null) {
+                val adjStart = currentProgram.startTimeMs + epgOffsetMs
+                val adjEnd = currentProgram.endTimeMs + epgOffsetMs
+                val pct = if (adjEnd > adjStart) {
+                    ((nowMs - adjStart).toFloat() / (adjEnd - adjStart).toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                val remMin = ((adjEnd - nowMs).coerceAtLeast(0L) / 60_000L).toInt()
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "${clockFmt.format(Date(adjStart))} – ${clockFmt.format(Date(adjEnd))}",
+                        style = VortixMonoStyle,
+                        color = colors.accentGlow
+                    )
+                    if (remMin > 0) {
+                        Text(
+                            text = "${remMin}m left",
+                            style = VortixMonoStyle,
+                            color = colors.textMuted
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { pct },
+                    color = colors.accentGlow,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                )
+                if (currentProgram.description.isNotBlank()) {
+                    Text(
+                        text = currentProgram.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (nextProgram != null) {
+                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                val nextStart = nextProgram.startTimeMs + epgOffsetMs
+                val nextEnd = nextProgram.endTimeMs + epgOffsetMs
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    VortixStatusBadge(tr("and_up_next"), colors.accentGlow)
+                    Text(
+                        text = "${clockFmt.format(Date(nextStart))}–${clockFmt.format(Date(nextEnd))}",
+                        style = VortixMonoStyle,
+                        color = colors.textMuted
+                    )
+                }
+                Text(
+                    text = nextProgram.title,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = Color.White.copy(alpha = 0.90f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProgramWatchHistoryOverlayPanel(
+    history: List<ProgramWatchHistoryEntity>,
+    settings: VortixSettings,
+    epgOffsetMs: Long,
+    clockFmt: SimpleDateFormat,
+    overlayAlpha: Float,
+    focusRequester: FocusRequester,
+    onPlayItem: (ProgramWatchHistoryEntity) -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = LocalVortixColors.current
+    val dateFmt = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
+
+    PlayerOverlayGlassPanel(
+        overlayAlpha = overlayAlpha,
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(14.dp),
+        modifier = Modifier
+            .widthIn(max = 520.dp)
+            .fillMaxWidth(0.92f)
+            .fillMaxHeight(0.84f)
+            .testTag("program_history_overlay")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = CatchUpSky,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = tr("vcat_history"),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "${history.size}",
+                        style = VortixMonoStyle,
+                        color = colors.textMuted
+                    )
+                }
+                VortixTvIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = tr("btn_close"),
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    onClick = onClose,
+                    modifier = Modifier
+                        .then(if (history.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier)
+                        .testTag("history_overlay_close_button")
+                )
+            }
+
+            if (history.isEmpty()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = colors.textMuted.copy(alpha = 0.6f),
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "No program watch history yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Watch a show for at least ${settings.historyMinWatchSeconds.coerceAtLeast(1)}s to save it here for instant catch-up replay.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(history, key = { idx, item -> "pwh_${item.id}_${item.watchedAtMs}_$idx" }) { idx, item ->
+                        val cleanedChannel = remember(
+                            item.channelTitle,
+                            settings.channelNameEditorEnabled,
+                            settings.channelPrefixesToRemove,
+                            settings.channelSuffixesToRemove
+                        ) {
+                            ChannelNameCleaner.clean(item.channelTitle, settings)
+                        }
+                        val resolvedLogo = remember(item.channelLogo, item.channelTitle) {
+                            item.channelLogo.ifBlank { ChannelLogoResolver.buildCommunityLogoUrl(item.channelTitle) }
+                        }
+                        val timeLine = remember(item.startTimeMs, item.endTimeMs, item.watchedAtMs, epgOffsetMs) {
+                            if (item.startTimeMs > 0L && item.endTimeMs > item.startTimeMs) {
+                                val adjStart = item.startTimeMs + epgOffsetMs
+                                val adjEnd = item.endTimeMs + epgOffsetMs
+                                "${dateFmt.format(Date(adjStart))} • ${clockFmt.format(Date(adjStart))}–${clockFmt.format(Date(adjEnd))}"
+                            } else {
+                                "${dateFmt.format(Date(item.watchedAtMs))} • ${clockFmt.format(Date(item.watchedAtMs))}"
+                            }
+                        }
+                        VortixGlassCard(
+                            onClick = { onPlayItem(item) },
+                            contentPadding = PaddingValues(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (idx == 0) Modifier.focusRequester(focusRequester) else Modifier)
+                                .testTag("history_item_$idx")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                VortixChannelLogoBox(
+                                    logoUrl = resolvedLogo,
+                                    title = cleanedChannel,
+                                    fallbackIcon = Icons.Default.LiveTv,
+                                    compact = true,
+                                    modifier = Modifier
+                                        .size(width = 48.dp, height = 34.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = cleanedChannel,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = colors.accentGlow,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (item.hasCatchUp) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.History,
+                                                contentDescription = tr("and_catchup_badge"),
+                                                tint = CatchUpSky,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = item.programTitle,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = timeLine,
+                                        style = VortixMonoStyle,
+                                        color = colors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = tr("help_play"),
+                                    tint = if (item.hasCatchUp) CatchUpSky else Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class PreviewDaySlot(
+    val offset: Int,
+    val label: String,
+    val startMs: Long,
+    val endMs: Long
+)
+
+@Composable
+private fun ChannelsPreviewOverlayPanel(
+    activeChannel: StreamItemEntity,
+    channels: List<StreamItemEntity>,
+    settings: VortixSettings,
+    epgByChannel: Map<String, List<EpgProgramEntity>>,
+    runtimeEpgAliases: Map<String, String>,
+    epgOffsetMs: Long,
+    nowMs: Long,
+    clockFmt: SimpleDateFormat,
+    overlayAlpha: Float,
+    isTelevision: Boolean,
+    isCompactPhone: Boolean,
+    focusRequester: FocusRequester,
+    onLoadChannelCatchUpDays: suspend (StreamItemEntity) -> List<EpgProgramEntity>,
+    onSwitchChannel: (StreamItemEntity) -> Unit,
+    onPlayCatchUpProgram: (StreamItemEntity, EpgProgramEntity) -> Unit,
+    onQuickToast: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    val colors = LocalVortixColors.current
+    val effectiveChannels = remember(channels, activeChannel) {
+        if (channels.isNotEmpty()) channels else listOf(activeChannel)
+    }
+    val initialChannelIndex = remember(effectiveChannels, activeChannel.id) {
+        effectiveChannels.indexOfFirst { it.id == activeChannel.id }.coerceAtLeast(0)
+    }
+    var highlightedChannel by remember {
+        mutableStateOf(effectiveChannels.getOrElse(initialChannelIndex) { activeChannel })
+    }
+    var selectedDayOffset by remember { mutableIntStateOf(0) }
+    val loadedProgramsCache = remember { mutableStateMapOf<Long, List<EpgProgramEntity>>() }
+    var isLoadingPrograms by remember { mutableStateOf(false) }
+
+    val channelListState = rememberLazyListState(initialFirstVisibleItemIndex = initialChannelIndex)
+    val scheduleListState = rememberLazyListState()
+
+    val daySlots = remember(nowMs / 60_000L) {
+        val dayFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+        val slots = ArrayList<PreviewDaySlot>(8)
+        for (offset in 0..7) {
+            val startCal = Calendar.getInstance().apply {
+                timeInMillis = nowMs
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                add(Calendar.DAY_OF_YEAR, -offset)
+            }
+            val startMs = startCal.timeInMillis
+            val endCal = (startCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+            val endMs = endCal.timeInMillis
+            val label = when (offset) {
+                0 -> "Today"
+                1 -> "Yesterday"
+                else -> dayFmt.format(Date(startMs))
+            }
+            slots.add(PreviewDaySlot(offset = offset, label = label, startMs = startMs, endMs = endMs))
+        }
+        slots
+    }
+
+    LaunchedEffect(highlightedChannel.id) {
+        val ch = highlightedChannel
+        if (loadedProgramsCache.containsKey(ch.id)) {
+            isLoadingPrograms = false
+            return@LaunchedEffect
+        }
+        isLoadingPrograms = true
+        delay(140L)
+        val fetched = runCatching { onLoadChannelCatchUpDays(ch) }.getOrDefault(emptyList())
+        val fallback = XmltvEpgParser.resolveChannelPrograms(ch, epgByChannel, runtimeEpgAliases)
+        val merged = (fetched + fallback)
+            .distinctBy { "${it.startTimeMs}_${it.endTimeMs}_${it.title}" }
+            .sortedBy { it.startTimeMs }
+        loadedProgramsCache[ch.id] = merged
+        isLoadingPrograms = false
+    }
+
+    val fallbackHighlightedPrograms = remember(highlightedChannel.id, epgByChannel, runtimeEpgAliases) {
+        XmltvEpgParser.resolveChannelPrograms(highlightedChannel, epgByChannel, runtimeEpgAliases)
+            .sortedBy { it.startTimeMs }
+    }
+    val allHighlightedPrograms = loadedProgramsCache[highlightedChannel.id] ?: fallbackHighlightedPrograms
+
+    val activeDaySlot = daySlots.getOrElse(selectedDayOffset) { daySlots.first() }
+    val dayPrograms = remember(allHighlightedPrograms, activeDaySlot, epgOffsetMs) {
+        allHighlightedPrograms.filter { prog ->
+            val adjStart = prog.startTimeMs + epgOffsetMs
+            val adjEnd = prog.endTimeMs + epgOffsetMs
+            adjEnd > activeDaySlot.startMs && adjStart < activeDaySlot.endMs
+        }
+    }
+
+    val dayProgramCounts = remember(allHighlightedPrograms, daySlots, epgOffsetMs) {
+        daySlots.associate { slot ->
+            slot.offset to allHighlightedPrograms.count { prog ->
+                val adjStart = prog.startTimeMs + epgOffsetMs
+                val adjEnd = prog.endTimeMs + epgOffsetMs
+                adjEnd > slot.startMs && adjStart < slot.endMs
+            }
+        }
+    }
+
+    // Auto-scroll schedule list to currently airing show on Today
+    LaunchedEffect(highlightedChannel.id, selectedDayOffset, dayPrograms.size) {
+        if (selectedDayOffset == 0 && dayPrograms.isNotEmpty()) {
+            val liveIdx = dayPrograms.indexOfFirst { prog ->
+                val adjStart = prog.startTimeMs + epgOffsetMs
+                val adjEnd = prog.endTimeMs + epgOffsetMs
+                nowMs in adjStart..adjEnd
+            }
+            if (liveIdx >= 0) {
+                runCatching { scheduleListState.scrollToItem((liveIdx - 1).coerceAtLeast(0)) }
+            }
+        } else if (dayPrograms.isNotEmpty()) {
+            runCatching { scheduleListState.scrollToItem(0) }
+        }
+    }
+
+    val highlightedCleanedTitle = remember(
+        highlightedChannel.title,
+        settings.channelNameEditorEnabled,
+        settings.channelPrefixesToRemove,
+        settings.channelSuffixesToRemove
+    ) {
+        ChannelNameCleaner.clean(highlightedChannel.title, settings)
+    }
+    val highlightedSupportsCatchUp = highlightedChannel.catchupDays > 0 ||
+        highlightedChannel.catchupType.isNotBlank() ||
+        highlightedChannel.catchupSource.isNotBlank()
+
+    PlayerOverlayGlassPanel(
+        overlayAlpha = overlayAlpha,
+        shape = RoundedCornerShape(18.dp),
+        contentPadding = PaddingValues(14.dp),
+        modifier = Modifier
+            .widthIn(max = 1040.dp)
+            .fillMaxWidth(0.95f)
+            .fillMaxHeight(0.86f)
+            .testTag("channels_preview_overlay")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // Top Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = CatchUpSky,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = if (isCompactPhone) highlightedCleanedTitle else "Channels & Schedule Preview",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!isCompactPhone) {
+                        Text(
+                            text = "• $highlightedCleanedTitle",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.accentGlow,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VortixTvButton(
+                        label = "Watch Live",
+                        leadingIcon = Icons.Default.LiveTv,
+                        primary = true,
+                        compact = true,
+                        onClick = { onSwitchChannel(highlightedChannel) },
+                        modifier = Modifier.testTag("channels_preview_watch_live_button")
+                    )
+                    VortixTvIconButton(
+                        icon = Icons.Default.Close,
+                        contentDescription = tr("btn_close"),
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                        onClick = onClose,
+                        modifier = Modifier
+                            .then(if (effectiveChannels.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier)
+                            .testTag("channels_preview_close_button")
+                    )
+                }
+            }
+
+            // Compact Phone: Days Strip across top
+            if (isCompactPhone) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(daySlots, key = { "cday_${it.offset}" }) { slot ->
+                        val cnt = dayProgramCounts[slot.offset] ?: 0
+                        VortixPillChip(
+                            label = slot.label,
+                            badgeText = if (cnt > 0) "$cnt" else null,
+                            selected = selectedDayOffset == slot.offset,
+                            compact = true,
+                            onClick = { selectedDayOffset = slot.offset }
+                        )
+                    }
+                }
+            }
+
+            // Main Split Panes
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                // LEFT PANE: Channels List with Clock Catch-Up Icons
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .weight(if (isCompactPhone) 0.44f else 0.34f)
+                        .fillMaxHeight()
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(tr("channels"), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                        Text("${effectiveChannels.size}", style = VortixMonoStyle, color = colors.textMuted)
+                    }
+                    LazyColumn(
+                        state = channelListState,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(effectiveChannels, key = { _, ch -> "prev_ch_${ch.id}" }) { idx, ch ->
+                            val cleanedChName = remember(
+                                ch.title,
+                                settings.channelNameEditorEnabled,
+                                settings.channelPrefixesToRemove,
+                                settings.channelSuffixesToRemove
+                            ) {
+                                ChannelNameCleaner.clean(ch.title, settings)
+                            }
+                            val logoUrl = remember(ch.id, ch.customLogoUrl, ch.logoUrl, ch.title) {
+                                ChannelLogoResolver.resolveLogoUrl(ch)
+                            }
+                            val hasCatchUp = ch.catchupDays > 0 || ch.catchupType.isNotBlank() || ch.catchupSource.isNotBlank()
+                            val isHighlighted = ch.id == highlightedChannel.id
+                            val isCurrentlyPlaying = ch.id == activeChannel.id
+
+                            VortixGlassCard(
+                                onClick = {
+                                    if (isTelevision || isHighlighted) {
+                                        onSwitchChannel(ch)
+                                    } else {
+                                        highlightedChannel = ch
+                                    }
+                                },
+                                selected = isHighlighted,
+                                onFocused = { highlightedChannel = ch },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (idx == initialChannelIndex) Modifier.focusRequester(focusRequester) else Modifier)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (!isCompactPhone) {
+                                        VortixChannelLogoBox(
+                                            logoUrl = logoUrl,
+                                            title = cleanedChName,
+                                            fallbackIcon = Icons.Default.LiveTv,
+                                            compact = true,
+                                            modifier = Modifier
+                                                .size(width = 34.dp, height = 24.dp)
+                                                .clip(RoundedCornerShape(5.dp))
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = if (settings.showChannelNumbers && ch.channelNumber > 0) "#${ch.channelNumber} $cleanedChName" else cleanedChName,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = if (isHighlighted || isCurrentlyPlaying) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (isCurrentlyPlaying) colors.accentGlow else Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isCurrentlyPlaying) {
+                                            Text("PLAYING", style = VortixMonoStyle, color = LiveRed)
+                                        }
+                                    }
+                                    if (hasCatchUp) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.History,
+                                            contentDescription = tr("and_catchup_badge"),
+                                            tint = CatchUpSky,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // CENTER PANE: Vertical Program Schedule for Highlighted Channel
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .weight(if (isCompactPhone) 0.56f else 0.45f)
+                        .fillMaxHeight()
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "${activeDaySlot.label} • ${dayPrograms.size}",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isLoadingPrograms) {
+                            CircularProgressIndicator(
+                                color = colors.accentGlow,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    if (dayPrograms.isEmpty() && !isLoadingPrograms) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                        ) {
+                            Text(
+                                text = "No EPG programs for ${activeDaySlot.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textMuted,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = scheduleListState,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            itemsIndexed(dayPrograms, key = { idx, prog -> "prev_epg_${prog.id}_${prog.startTimeMs}_$idx" }) { _, prog ->
+                                val adjStart = prog.startTimeMs + epgOffsetMs
+                                val adjEnd = prog.endTimeMs + epgOffsetMs
+                                val isLiveNow = nowMs in adjStart..adjEnd
+                                val isPast = adjEnd <= nowMs
+                                val canPlayCatchUp = isPast && (prog.hasArchive || highlightedSupportsCatchUp)
+                                val pct = if (isLiveNow && adjEnd > adjStart) {
+                                    ((nowMs - adjStart).toFloat() / (adjEnd - adjStart).toFloat()).coerceIn(0f, 1f)
+                                } else 0f
+
+                                VortixGlassCard(
+                                    onClick = {
+                                        when {
+                                            isLiveNow -> onSwitchChannel(highlightedChannel)
+                                            canPlayCatchUp -> onPlayCatchUpProgram(highlightedChannel, prog)
+                                            isPast -> onQuickToast("Catch-Up not available on this channel")
+                                            else -> onQuickToast("Starts at ${clockFmt.format(Date(adjStart))}")
+                                        }
+                                    },
+                                    selected = isLiveNow,
+                                    contentPadding = PaddingValues(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "${clockFmt.format(Date(adjStart))} – ${clockFmt.format(Date(adjEnd))}",
+                                                style = VortixMonoStyle,
+                                                color = when {
+                                                    isLiveNow -> colors.accentGlow
+                                                    canPlayCatchUp -> CatchUpSky
+                                                    else -> colors.textMuted
+                                                }
+                                            )
+                                            when {
+                                                isLiveNow -> VortixLiveDotBadge()
+                                                canPlayCatchUp -> Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.History,
+                                                        contentDescription = null,
+                                                        tint = CatchUpSky,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    VortixStatusBadge(tr("and_catchup_badge"), CatchUpSky)
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = prog.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Color.White,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (prog.description.isNotBlank()) {
+                                            Text(
+                                                text = prog.description,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.textMuted,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (isLiveNow) {
+                                            LinearProgressIndicator(
+                                                progress = { pct },
+                                                color = colors.accentGlow,
+                                                trackColor = Color.White.copy(alpha = 0.14f),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(2.5.dp)
+                                                    .clip(RoundedCornerShape(2.dp))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // RIGHT PANE: Days List Selector (Today + up to 7 past days) on TV / Tablet
+                if (!isCompactPhone) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(0.21f)
+                            .fillMaxHeight()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarToday,
+                                contentDescription = null,
+                                tint = CatchUpSky,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Days",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White
+                            )
+                        }
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(daySlots, key = { "pday_${it.offset}" }) { slot ->
+                                val cnt = dayProgramCounts[slot.offset] ?: 0
+                                val isSelected = selectedDayOffset == slot.offset
+                                VortixGlassCard(
+                                    onClick = { selectedDayOffset = slot.offset },
+                                    selected = isSelected,
+                                    onFocused = { selectedDayOffset = slot.offset },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = slot.label,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (cnt > 0) {
+                                            Text(
+                                                text = "$cnt",
+                                                style = VortixMonoStyle,
+                                                color = if (slot.offset > 0 && highlightedSupportsCatchUp) CatchUpSky else colors.textMuted
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatPlaybackSpeed(speed: Float): String = when {
+    abs(speed - 0.5f) < 0.01f -> "0.5x"
+    abs(speed - 0.75f) < 0.01f -> "0.75x"
+    abs(speed - 1.0f) < 0.01f -> "1.0x"
+    abs(speed - 1.25f) < 0.01f -> "1.25x"
+    abs(speed - 1.5f) < 0.01f -> "1.5x"
+    abs(speed - 1.75f) < 0.01f -> "1.75x"
+    abs(speed - 2.0f) < 0.01f -> "2.0x"
+    else -> String.format(Locale.US, "%.2gx", speed)
+}
+
+private fun formatEpisodeDuration(durationSec: Int): String {
+    if (durationSec <= 0) return ""
+    val hrs = durationSec / 3600
+    val mins = (durationSec % 3600) / 60
+    return when {
+        hrs > 0 -> String.format(Locale.US, "%dh %02dm", hrs, mins)
+        mins > 0 -> "${mins}m"
+        else -> "${durationSec}s"
+    }
+}
+
+private fun isSameEpisode(candidate: EpisodeEntity, active: EpisodeEntity?): Boolean {
+    if (active == null) return false
+    if (candidate.id != 0L && active.id != 0L) return candidate.id == active.id
+    if (candidate.externalId.isNotBlank() && active.externalId.isNotBlank()) {
+        return candidate.externalId == active.externalId
+    }
+    return candidate.seasonNumber == active.seasonNumber && candidate.episodeNumber == active.episodeNumber
+}
+
+@Composable
+private fun EpisodesDrawerOverlay(
+    episodes: List<EpisodeEntity>,
+    activeEpisode: EpisodeEntity?,
+    overlayAlpha: Float,
+    focusRequester: FocusRequester,
+    onSelectEpisode: (EpisodeEntity) -> Unit,
+    onClose: () -> Unit,
+    isCompactPhone: Boolean = false
+) {
+    val colors = LocalVortixColors.current
+    val seasons = remember(episodes) {
+        episodes.map { it.seasonNumber }.distinct().sorted()
+    }
+    var selectedSeason by remember(episodes, activeEpisode?.seasonNumber) {
+        mutableIntStateOf(
+            activeEpisode?.seasonNumber?.takeIf { it in seasons }
+                ?: seasons.firstOrNull()
+                ?: 1
+        )
+    }
+    val seasonCounts = remember(episodes) {
+        episodes.groupingBy { it.seasonNumber }.eachCount()
+    }
+    val seasonEpisodes = remember(episodes, selectedSeason) {
+        episodes
+            .filter { it.seasonNumber == selectedSeason }
+            .sortedBy { it.episodeNumber }
+    }
+    val activeIdxInSeason = remember(seasonEpisodes, activeEpisode?.id, activeEpisode?.externalId, activeEpisode?.seasonNumber, activeEpisode?.episodeNumber) {
+        seasonEpisodes.indexOfFirst { isSameEpisode(it, activeEpisode) }
+    }
+    val episodeListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (activeIdxInSeason - 1).coerceAtLeast(0)
+    )
+
+    LaunchedEffect(selectedSeason, activeIdxInSeason) {
+        if (activeIdxInSeason >= 0) {
+            runCatching { episodeListState.scrollToItem((activeIdxInSeason - 1).coerceAtLeast(0)) }
+        } else if (seasonEpisodes.isNotEmpty()) {
+            runCatching { episodeListState.scrollToItem(0) }
+        }
+    }
+
+    PlayerOverlayGlassPanel(
+        overlayAlpha = overlayAlpha,
+        shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(if (isCompactPhone) 12.dp else 14.dp),
+        modifier = Modifier
+            .then(
+                if (isCompactPhone) Modifier.fillMaxWidth(0.92f)
+                else Modifier.widthIn(max = 420.dp).fillMaxWidth(0.92f)
+            )
+            .fillMaxHeight(0.88f)
+            .semantics {
+                contentDescription = "Episodes drawer, ${episodes.size} episodes across ${seasons.size.coerceAtLeast(1)} seasons"
+            }
+            .testTag("episodes_drawer_overlay")
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VideoLibrary,
+                        contentDescription = null,
+                        tint = colors.accentGlow,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Episodes",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "${episodes.size}",
+                        style = VortixMonoStyle,
+                        color = colors.textMuted
+                    )
+                }
+                VortixTvIconButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = tr("btn_close"),
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    onClick = onClose,
+                    modifier = Modifier
+                        .then(if (seasonEpisodes.isEmpty()) Modifier.focusRequester(focusRequester) else Modifier)
+                        .testTag("episodes_drawer_close_button")
+                )
+            }
+
+            // Season Filter Chips
+            if (seasons.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(seasons, key = { "ep_season_$it" }) { seasonNum ->
+                        val count = seasonCounts[seasonNum] ?: 0
+                        VortixPillChip(
+                            label = "Season $seasonNum",
+                            badgeText = if (count > 0) "$count" else null,
+                            selected = selectedSeason == seasonNum,
+                            compact = true,
+                            onClick = { selectedSeason = seasonNum },
+                            modifier = Modifier.testTag("episodes_season_chip_$seasonNum")
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+
+            // Episodes List
+            val targetFocusIdx = if (activeIdxInSeason >= 0) activeIdxInSeason else 0
+            LazyColumn(
+                state = episodeListState,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                itemsIndexed(
+                    seasonEpisodes,
+                    key = { idx, ep -> "ep_drawer_${ep.id}_${ep.externalId}_${ep.seasonNumber}_${ep.episodeNumber}_$idx" }
+                ) { idx, ep ->
+                    val isActive = isSameEpisode(ep, activeEpisode)
+                    val epCode = String.format(Locale.US, "S%02dE%02d", ep.seasonNumber, ep.episodeNumber)
+                    val epHeading = if (ep.title.isNotBlank()) "$epCode • ${ep.title}" else epCode
+                    val durationText = formatEpisodeDuration(ep.durationSec)
+                    val progressFraction = if (!ep.isCompleted && ep.resumePositionMs > 0L && ep.durationSec > 0) {
+                        (ep.resumePositionMs.toFloat() / (ep.durationSec * 1000L).toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+
+                    VortixGlassCard(
+                        onClick = { onSelectEpisode(ep) },
+                        selected = isActive,
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (idx == targetFocusIdx) Modifier.focusRequester(focusRequester) else Modifier)
+                            .testTag("episodes_drawer_item_${ep.seasonNumber}_${ep.episodeNumber}")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = epHeading,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold
+                                    ),
+                                    color = if (isActive) colors.accentGlow else Color.White,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isActive) {
+                                    VortixStatusBadge("PLAYING", colors.accentGlow)
+                                }
+                                if (ep.isCompleted) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Watched",
+                                        tint = DrmEmerald,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            if (durationText.isNotBlank() || progressFraction > 0f) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (durationText.isNotBlank()) {
+                                        Text(
+                                            text = durationText,
+                                            style = VortixMonoStyle,
+                                            color = colors.textMuted
+                                        )
+                                    }
+                                    if (progressFraction > 0f) {
+                                        Text(
+                                            text = "${formatMillis(ep.resumePositionMs)} watched",
+                                            style = VortixMonoStyle,
+                                            color = colors.accentGlow
+                                        )
+                                    }
+                                }
+                            }
+                            if (ep.plot.isNotBlank()) {
+                                Text(
+                                    text = ep.plot,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textMuted,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (progressFraction > 0f) {
+                                LinearProgressIndicator(
+                                    progress = { progressFraction },
+                                    color = colors.accentGlow,
+                                    trackColor = Color.White.copy(alpha = 0.14f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.5.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

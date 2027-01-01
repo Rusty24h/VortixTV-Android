@@ -79,7 +79,10 @@ class TraktSyncClient(
             val payload = JSONObject()
                 .put("code", deviceCode)
                 .put("client_id", clientId.trim())
-                .put("client_secret", clientSecret.trim())
+                .apply {
+                    val sec = clientSecret.trim()
+                    if (sec.isNotEmpty()) put("client_secret", sec)
+                }
                 .toString()
             val req = Request.Builder()
                 .url("$baseUrl/oauth/device/token")

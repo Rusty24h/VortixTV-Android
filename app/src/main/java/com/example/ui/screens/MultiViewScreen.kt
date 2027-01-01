@@ -7,7 +7,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -64,19 +70,48 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.example.data.model.BufferProfile
+import com.example.data.model.ProviderEntity
 import com.example.data.model.StreamItemEntity
+import com.example.data.model.effectiveTitle
 import com.example.i18n.tr
 import com.example.player.VortixDrmEngine
 import com.example.player.VortixPlayerFactory
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixPillChip
+import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
 import com.example.ui.components.VortixTvIconButton
+import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
+import com.example.ui.theme.RatingGold
+import com.example.ui.theme.RecordingRose
 import com.example.ui.theme.VortixMonoStyle
 import okhttp3.OkHttpClient
 
+/**
+ * Computes active simultaneous Multi-View streams for [targetChannel]'s provider
+ * alongside that provider's parsed `maxConnections` limit (0 = unlimited).
+ */
+fun computeProviderConnectionUsage(
+    slots: List<StreamItemEntity?>,
+    targetChannel: StreamItemEntity,
+    providers: List<ProviderEntity>
+): Pair<Int, Int> {
+    val provider = providers.firstOrNull { it.id == targetChannel.providerId }
+    val maxConn = provider?.maxConnections?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+    val activeFromSameProvider = slots.count { it != null && it.providerId == targetChannel.providerId }
+    return activeFromSameProvider to maxConn
+}
+
+private data class PendingConnectionGuard(
+    val targetSlotIndex: Int,
+    val channel: StreamItemEntity,
+    val activeCount: Int,
+    val maxConnections: Int
+)
+
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiViewScreen(
     layoutCount: Int,
@@ -90,10 +125,27 @@ fun MultiViewScreen(
     onSetLayoutCount: (Int) -> Unit,
     onAssignSlot: (Int, StreamItemEntity?) -> Unit,
     onFocusSlot: (Int) -> Unit,
-    onExpandFullscreen: (StreamItemEntity) -> Unit
+    onExpandFullscreen: (StreamItemEntity) -> Unit,
+    providers: List<ProviderEntity> = emptyList()
 ) {
     val colors = LocalVortixColors.current
     var pickerSlotIndex by remember { mutableIntStateOf(-1) }
+    var pendingGuard by remember { mutableStateOf<PendingConnectionGuard?>(null) }
+
+    val visibleSlots = remember(slots, layoutCount) {
+        slots.take(layoutCount.coerceIn(2, 4))
+    }
+
+    val activeConnectionPill = remember(visibleSlots, providers) {
+        val activeByProvider = visibleSlots.filterNotNull().groupingBy { it.providerId }.eachCount()
+        activeByProvider.entries
+            .mapNotNull { (provId, activeCount) ->
+                val prov = providers.firstOrNull { it.id == provId } ?: return@mapNotNull null
+                val maxConn = prov.maxConnections.filter { it.isDigit() }.toIntOrNull() ?: 0
+                if (maxConn > 0) activeCount to maxConn else null
+            }
+            .maxByOrNull { (active, max) -> active.toFloat() / max.toFloat() }
+    }
 
     val currentSlots by rememberUpdatedState(slots)
     val currentActiveSlot by rememberUpdatedState(activeSlotIndex)
@@ -132,16 +184,34 @@ fun MultiViewScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                tr("qa_multiview"),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    tr("qa_multiview"),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White
+                )
+                if (activeConnectionPill != null) {
+                    val (activeConn, maxConn) = activeConnectionPill
+                    val pillTint = when {
+                        activeConn > maxConn -> RecordingRose
+                        activeConn == maxConn -> RatingGold
+                        else -> DrmEmerald
+                    }
+                    VortixStatusBadge(
+                        text = "$activeConn/$maxConn conn",
+                        tint = pillTint,
+                        modifier = Modifier.testTag("multiview_conn_pill")
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(2 to tr("and_mv_2up"), 3 to "1+2", 4 to "2×2").forEach { (count, label) ->
                     VortixPillChip(
@@ -156,11 +226,19 @@ fun MultiViewScreen(
             }
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val isPortraitNarrow = maxWidth < 600.dp
             when (layoutCount) {
-                2 -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                    slotTiles[0](Modifier.weight(1f).fillMaxHeight())
-                    slotTiles[1](Modifier.weight(1f).fillMaxHeight())
+                2 -> if (isPortraitNarrow) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                        slotTiles[0](Modifier.weight(1f).fillMaxWidth())
+                        slotTiles[1](Modifier.weight(1f).fillMaxWidth())
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                        slotTiles[0](Modifier.weight(1f).fillMaxHeight())
+                        slotTiles[1](Modifier.weight(1f).fillMaxHeight())
+                    }
                 }
 
                 3 -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
@@ -191,7 +269,9 @@ fun MultiViewScreen(
             val q = pickerSearch.trim().lowercase()
             if (q.isEmpty()) availableChannels
             else availableChannels.filter {
-                it.title.lowercase().contains(q) || it.categoryName.lowercase().contains(q)
+                it.effectiveTitle().lowercase().contains(q) ||
+                    it.title.lowercase().contains(q) ||
+                    it.categoryName.lowercase().contains(q)
             }
         }
 
@@ -246,9 +326,26 @@ fun MultiViewScreen(
                                 items(filteredChannels, key = { it.id }) { ch ->
                                     VortixGlassCard(
                                         onClick = {
-                                            onAssignSlot(pickerSlotIndex, ch)
-                                            onFocusSlot(pickerSlotIndex)
-                                            pickerSlotIndex = -1
+                                            val targetSlot = pickerSlotIndex
+                                            val (activeCount, maxConn) = computeProviderConnectionUsage(
+                                                slots = visibleSlots,
+                                                targetChannel = ch,
+                                                providers = providers
+                                            )
+                                            val replacingSameProvider = visibleSlots.getOrNull(targetSlot)?.providerId == ch.providerId
+                                            if (maxConn > 0 && activeCount >= maxConn && !replacingSameProvider) {
+                                                pickerSlotIndex = -1
+                                                pendingGuard = PendingConnectionGuard(
+                                                    targetSlotIndex = targetSlot,
+                                                    channel = ch,
+                                                    activeCount = activeCount,
+                                                    maxConnections = maxConn
+                                                )
+                                            } else {
+                                                onAssignSlot(targetSlot, ch)
+                                                onFocusSlot(targetSlot)
+                                                pickerSlotIndex = -1
+                                            }
                                         },
                                         contentPadding = PaddingValues(10.dp),
                                         modifier = Modifier.fillMaxWidth()
@@ -259,7 +356,7 @@ fun MultiViewScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(ch.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(ch.effectiveTitle(), style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 if (ch.categoryName.isNotBlank()) {
                                                     Text(ch.categoryName, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
@@ -275,6 +372,86 @@ fun MultiViewScreen(
             },
             confirmButton = {
                 VortixTvButton(label = tr("btn_close"), compact = true, onClick = { pickerSlotIndex = -1 })
+            }
+        )
+    }
+
+    val guard = pendingGuard
+    if (guard != null) {
+        AlertDialog(
+            onDismissRequest = { pendingGuard = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colors.glassSurfaceElevated,
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth(0.92f)
+                .border(1.dp, RatingGold.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                .testTag("multiview_conn_guard_dialog"),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = RatingGold)
+                    Text(
+                        text = "Provider Limit Reached (${guard.activeCount}/${guard.maxConnections} connections)",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Playing \"${guard.channel.effectiveTitle()}\" alongside existing tiles exceeds your provider's simultaneous connection limit (${guard.maxConnections}). Opening another stream may cause buffering, disconnects, or temporary provider blocks.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textMuted
+                    )
+                }
+            },
+            confirmButton = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VortixTvButton(
+                        label = "Replace Existing Tile",
+                        leadingIcon = Icons.Default.SwapHoriz,
+                        primary = true,
+                        compact = true,
+                        onClick = {
+                            val existingIdx = visibleSlots.indexOfFirst {
+                                it != null && it.providerId == guard.channel.providerId
+                            }
+                            val slotToUse = if (existingIdx >= 0) existingIdx else guard.targetSlotIndex
+                            onAssignSlot(slotToUse, guard.channel)
+                            onFocusSlot(slotToUse)
+                            pendingGuard = null
+                        },
+                        modifier = Modifier.testTag("mv_guard_replace")
+                    )
+                    VortixTvButton(
+                        label = "Play Anyway",
+                        compact = true,
+                        onClick = {
+                            onAssignSlot(guard.targetSlotIndex, guard.channel)
+                            onFocusSlot(guard.targetSlotIndex)
+                            pendingGuard = null
+                        },
+                        modifier = Modifier.testTag("mv_guard_override")
+                    )
+                }
+            },
+            dismissButton = {
+                VortixTvButton(
+                    label = tr("btn_cancel"),
+                    compact = true,
+                    onClick = { pendingGuard = null },
+                    modifier = Modifier.testTag("mv_guard_cancel")
+                )
             }
         )
     }
@@ -367,7 +544,11 @@ private fun MultiViewTile(
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
-            DisposableEffect(player, channel.id, candidates.size) {
+            var tileUrlOverride by remember(channel.id, candidateIndex, retryNonce) { mutableStateOf<String?>(null) }
+            var lastPreparedTileUrl by remember(channel.id, candidateIndex, retryNonce) { mutableStateOf("") }
+            var autoTsToHlsTried by remember(channel.id, candidateIndex, retryNonce) { mutableStateOf(false) }
+
+            DisposableEffect(player, channel.id, candidates.size, lastPreparedTileUrl) {
                 val listener = object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_READY) {
@@ -376,7 +557,14 @@ private fun MultiViewTile(
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        if (candidateIndex + 1 < candidates.size) {
+                        val hlsUrl = if (!autoTsToHlsTried && lastPreparedTileUrl.isNotBlank()) {
+                            VortixPlayerFactory.buildTsToHlsFallbackUrl(lastPreparedTileUrl)
+                        } else null
+                        if (hlsUrl != null && hlsUrl != lastPreparedTileUrl) {
+                            autoTsToHlsTried = true
+                            tileUrlOverride = hlsUrl
+                            playbackError = null
+                        } else if (candidateIndex + 1 < candidates.size) {
                             candidateIndex += 1
                         } else {
                             playbackError = error.errorCodeName.ifBlank { currentStreamFailedLabel }
@@ -389,14 +577,15 @@ private fun MultiViewTile(
                 }
             }
 
-            LaunchedEffect(player, channel.id, candidateIndex, retryNonce) {
+            LaunchedEffect(player, channel.id, candidateIndex, tileUrlOverride, retryNonce) {
                 playbackError = null
                 val activeCandidate = candidates.getOrNull(candidateIndex) ?: channel
-                val resolved = if (candidateIndex == 0) {
+                val resolved = tileUrlOverride ?: if (candidateIndex == 0) {
                     runCatching { resolvePlayableUrl(activeCandidate) }.getOrDefault(activeCandidate.streamUrl)
                 } else {
                     activeCandidate.streamUrl
                 }
+                lastPreparedTileUrl = resolved
                 VortixPlayerFactory.prepareStream(
                     player = player,
                     context = context,
@@ -475,7 +664,7 @@ private fun MultiViewTile(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = channel.title,
+                        text = channel.effectiveTitle(),
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White,
                         maxLines = 1,

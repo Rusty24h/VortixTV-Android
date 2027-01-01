@@ -42,7 +42,8 @@ enum class AccentTheme(val displayName: String, val primaryHex: Long, val glowHe
 
 enum class SurfaceStyle(val displayName: String) {
     LIQUID_GLASS("Liquid Glass"),
-    CLASSIC_DARK("Classic Dark")
+    CLASSIC_DARK("Classic Dark"),
+    BLACK_OLED("Black OLED")
 }
 
 enum class BufferProfile(
@@ -52,10 +53,24 @@ enum class BufferProfile(
     val bufferForPlaybackMs: Int,
     val bufferForRebufferMs: Int
 ) {
+    NONE("None (Zero Buffer)", 500, 2000, 250, 500),
     LOW_LATENCY("Small (Fast Zap)", 3000, 12000, 1000, 2000),
     BALANCED("Normal", 8000, 30000, 2000, 4000),
     HIGH_STABILITY("Large", 15000, 60000, 4000, 8000),
     VERY_LARGE("Very Large", 25000, 90000, 5000, 10000)
+}
+
+enum class LiveSortMode(val label: String) {
+    PLAYLIST_ORDER("Playlist Order"),
+    ALPHABETICAL("A–Z"),
+    MANUAL("Manual")
+}
+
+enum class ExternalPlayerMode(val label: String) {
+    OFF("Off (Built-in Player)"),
+    ALWAYS("Always"),
+    VOD_ONLY("Movies & Series Only"),
+    LIVE_ONLY("Live TV Only")
 }
 
 enum class StreamOutputFormat(val label: String, val extension: String) {
@@ -76,6 +91,27 @@ enum class SubtitleEncoding(val label: String, val charsetName: String) {
     UTF_16LE("UTF-16LE", "UTF-16LE"),
     WINDOWS_1256("Arabic (Win-1256)", "windows-1256"),
     ISO_8859_1("Latin-1 (ISO-8859-1)", "ISO-8859-1")
+}
+
+enum class SubtitleFontFamily(val label: String) {
+    ROUNDED("Rounded"),
+    SANS("Sans-Serif"),
+    SERIF("Serif"),
+    MONO("Monospace")
+}
+
+enum class SubtitleEdgeStyle(val label: String) {
+    NONE("None"),
+    OUTLINE("Outline"),
+    DROP_SHADOW("Drop Shadow"),
+    RAISED("Raised"),
+    DEPRESSED("Depressed")
+}
+
+enum class SubtitlePosition(val label: String) {
+    BOTTOM("Bottom"),
+    MIDDLE("Middle"),
+    TOP("Top")
 }
 
 enum class StartupBehavior(val label: String, val description: String) {
@@ -201,8 +237,11 @@ data class CategoryEntity(
     val sortOrder: Int = 0,
     val isPinned: Boolean = false,
     val isHidden: Boolean = false,
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    val customName: String = ""
 )
+
+fun CategoryEntity.effectiveName(): String = customName.ifBlank { name }
 
 @Entity(
     tableName = "stream_items",
@@ -280,8 +319,15 @@ data class StreamItemEntity(
     val isInWatchlist: Boolean = false,
     val isWatched: Boolean = false,
     val customLogoUrl: String = "",
-    val traktId: String = ""
+    val traktId: String = "",
+    val customTitle: String = "",
+    val epgOffsetMinutes: Int = 0,
+    val preferredAudioLang: String = "",
+    val preferredSubtitleLang: String = "",
+    val preferredAspectMode: String = ""
 )
+
+fun StreamItemEntity.effectiveTitle(): String = customTitle.ifBlank { title }
 
 @Entity(
     tableName = "episodes",
@@ -379,6 +425,21 @@ data class ProgramReminderEntity(
     val startTimeMs: Long,
     val endTimeMs: Long,
     val isTriggered: Boolean = false,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val autoTune: Boolean = false
+)
+
+@Entity(
+    tableName = "series_link_rules",
+    indices = [Index(name = "idx_series_link_rules_enabled", value = ["isEnabled"])]
+)
+data class SeriesLinkRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val titleQuery: String,
+    val channelId: Long = 0L,
+    val channelTitle: String = "",
+    val providerId: Long = 0L,
+    val isEnabled: Boolean = true,
     val createdAtMs: Long = System.currentTimeMillis()
 )
 
@@ -397,6 +458,52 @@ data class EpgSourceEntity(
     val lastStatus: String = ""
 )
 
+@Entity(tableName = "custom_groups")
+data class CustomGroupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val providerId: Long = 0L,
+    val sortOrder: Int = 0,
+    val isHidden: Boolean = false,
+    val isLocked: Boolean = false,
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "custom_group_members",
+    primaryKeys = ["customGroupId", "streamId"],
+    indices = [
+        Index(value = ["streamId"]),
+        Index(value = ["customGroupId", "sortOrder"])
+    ]
+)
+data class CustomGroupMemberEntity(
+    val customGroupId: Long,
+    val streamId: Long,
+    val sortOrder: Int = 0
+)
+
+@Entity(
+    tableName = "program_watch_history",
+    indices = [
+        Index(value = ["watchedAtMs"]),
+        Index(value = ["channelId", "startTimeMs"])
+    ]
+)
+data class ProgramWatchHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val channelId: Long,
+    val channelTitle: String,
+    val channelLogo: String = "",
+    val programTitle: String,
+    val programDescription: String = "",
+    val startTimeMs: Long,
+    val endTimeMs: Long,
+    val watchedAtMs: Long = System.currentTimeMillis(),
+    val hasCatchUp: Boolean = true,
+    val catchUpUrl: String = ""
+)
+
 enum class RemoteButtonKey(val label: String) {
     DPAD_UP("D-Pad Up"),
     DPAD_DOWN("D-Pad Down"),
@@ -407,7 +514,13 @@ enum class RemoteButtonKey(val label: String) {
     RED_KEY("Red Key"),
     GREEN_KEY("Green Key"),
     YELLOW_KEY("Yellow Key"),
-    BLUE_KEY("Blue Key")
+    BLUE_KEY("Blue Key"),
+    LONG_UP("Long-Press Up"),
+    LONG_DOWN("Long-Press Down"),
+    LONG_LEFT("Long-Press Left"),
+    LONG_RIGHT("Long-Press Right"),
+    BACK_KEY("Back Button"),
+    LONG_BACK("Long-Press Back")
 }
 
 enum class RemoteActionTarget(val label: String) {
@@ -423,7 +536,16 @@ enum class RemoteActionTarget(val label: String) {
     TIMESHIFT_REWIND("Timeshift Rewind −10s"),
     MULTI_VIEW("Add to Multi-View"),
     MINIMIZE_MINI_PLAYER("Minimize to Mini-Player"),
-    RECORD_DVR("Start / Stop DVR")
+    RECORD_DVR("Start / Stop DVR"),
+    PREVIOUS_CHANNEL("Previous Channel (Last 2)"),
+    OPEN_SEARCH("Open Global Search"),
+    CORNER_PROGRAM_INFO("Corner Program Info"),
+    CHANNELS_PREVIEW_LIST("Channels & Schedule Preview"),
+    CATCHUP_HISTORY("Catch-Up Watch History"),
+    OPEN_EPG("Open TV Guide (EPG)"),
+    VIDEO_QUALITY("Video Quality Picker"),
+    EXTERNAL_PLAYER("Open External Player"),
+    PIP_MODE("Picture-in-Picture")
 }
 
 object RemoteKeyBindings {
@@ -456,6 +578,60 @@ object RemoteKeyBindings {
     }
 }
 
+enum class TvGuideButtonKey(val label: String) {
+    LONG_OK("Long-Press OK"),
+    LONG_BACK("Long-Press Back"),
+    LONG_LEFT("Long-Press Left"),
+    LONG_RIGHT("Long-Press Right"),
+    MENU_KEY("Menu Button"),
+    RED_KEY("Red Key"),
+    GREEN_KEY("Green Key"),
+    YELLOW_KEY("Yellow Key"),
+    BLUE_KEY("Blue Key")
+}
+
+enum class TvGuideActionTarget(val label: String) {
+    DEFAULT("Default"),
+    RETURN_TO_PLAYER("Return to Playing Channel"),
+    CHANNEL_OPTIONS("Channel Options"),
+    MANAGE_FAVORITES("Bulk Manage Favorites"),
+    COPY_MOVE_CHANNELS("Bulk Copy / Move Channels"),
+    CATCHUP_DAYS("Open Catch-Up Days"),
+    OPEN_SEARCH("Open Global Search"),
+    TOGGLE_FAVORITE("Toggle Favorite"),
+    JUMP_TOP_GROUPS("Jump to Top of Groups")
+}
+
+object TvGuideKeyBindings {
+    fun parse(json: String): Map<TvGuideButtonKey, TvGuideActionTarget> {
+        if (json.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = org.json.JSONObject(json)
+            val map = LinkedHashMap<TvGuideButtonKey, TvGuideActionTarget>()
+            TvGuideButtonKey.entries.forEach { key ->
+                val raw = obj.optString(key.name, "")
+                val target = runCatching { TvGuideActionTarget.valueOf(raw) }.getOrNull()
+                if (target != null && target != TvGuideActionTarget.DEFAULT) {
+                    map[key] = target
+                }
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    fun encode(bindings: Map<TvGuideButtonKey, TvGuideActionTarget>): String {
+        val obj = org.json.JSONObject()
+        bindings.forEach { (k, v) ->
+            if (v != TvGuideActionTarget.DEFAULT) obj.put(k.name, v.name)
+        }
+        return if (obj.length() == 0) "" else obj.toString()
+    }
+
+    fun resolve(key: TvGuideButtonKey, bindings: Map<TvGuideButtonKey, TvGuideActionTarget>): TvGuideActionTarget {
+        return bindings[key] ?: TvGuideActionTarget.DEFAULT
+    }
+}
+
 data class VortixSettings(
     val accentTheme: AccentTheme = AccentTheme.CLASSIC_BLUE,
     val surfaceStyle: SurfaceStyle = SurfaceStyle.LIQUID_GLASS,
@@ -466,7 +642,15 @@ data class VortixSettings(
     val subtitleEncoding: SubtitleEncoding = SubtitleEncoding.UTF_8,
     val subtitleFontSizeSp: Int = 18,
     val subtitleOffsetMs: Long = 0L,
-    val subtitleBgOpacity: Float = 0.65f,
+    val subtitleBgOpacity: Float = 0.0f,
+    val subtitleFontFamily: SubtitleFontFamily = SubtitleFontFamily.ROUNDED,
+    val subtitleTextColorHex: Long = 0xFFFFFFFFL,
+    val subtitleEdgeStyle: SubtitleEdgeStyle = SubtitleEdgeStyle.RAISED,
+    val subtitlePosition: SubtitlePosition = SubtitlePosition.BOTTOM,
+    val dualSubtitlesEnabled: Boolean = false,
+    val onlineSubtitlesFreeEnabled: Boolean = true,
+    val onlineSubtitlesAutoFetch: Boolean = false,
+    val openSubtitlesApiKey: String = "",
     val oledIdleMinutes: Int = 5,
     val autoPlayNextEpisode: Boolean = true,
     val skipIntroSeconds: Int = 85,
@@ -518,7 +702,43 @@ data class VortixSettings(
     val webdavAutoSyncEnabled: Boolean = false,
     val webdavLastSyncMs: Long = 0L,
     // 43-Language App Display Localization ("system" or BCP-47 code e.g. "en", "ar", "pt-BR")
-    val appLanguage: String = "system"
+    val appLanguage: String = "system",
+    // TV Guide organization, sorting, channel name cleaning & history
+    val showAllPlaylistsCategory: Boolean = true,
+    val showFavoritesCategory: Boolean = true,
+    val showAllChannelsCategory: Boolean = true,
+    val groupsSortMode: LiveSortMode = LiveSortMode.PLAYLIST_ORDER,
+    val channelsSortMode: LiveSortMode = LiveSortMode.PLAYLIST_ORDER,
+    val channelNameEditorEnabled: Boolean = false,
+    val channelPrefixesToRemove: String = "",
+    val channelSuffixesToRemove: String = "",
+    val recentChannelsCount: Int = 10,
+    val historyRetentionDays: Int = 7,
+    val historyMinWatchSeconds: Int = 10,
+    // Granular parental PIN gates & appearance tuning
+    val requirePinForSettings: Boolean = false,
+    val requirePinForChannelOptions: Boolean = false,
+    val focusHighlightColorHex: Long = 0xFFFFFFFFL,
+    val uiFontScale: Float = 1.0f,
+    val overlayTransparency: Float = 0.85f,
+    val sidebarOrderCsv: String = "",
+    // EPG sync, audio passthrough, external player, DVR storage/padding & TV Guide remote remapping
+    val updateEpgOnPlaylistChange: Boolean = true,
+    val audioPassthroughEnabled: Boolean = false,
+    val externalPlayerMode: ExternalPlayerMode = ExternalPlayerMode.OFF,
+    val dvrFolderTreeUri: String = "",
+    val dvrStartPaddingMinutes: Int = 2,
+    val dvrEndPaddingMinutes: Int = 5,
+    val tvGuideKeyBindingsJson: String = "",
+    // Non-seamless HDMI AFR, Auto-Tune Reminders, Low-RAM / Firestick mode & NAS Network Share
+    val nonSeamlessAutoFrameRate: Boolean = false,
+    val autoTuneReminders: Boolean = false,
+    val lowRamMode: Boolean = false,
+    val nasShareUrl: String = "",
+    val nasShareUsername: String = "",
+    val nasSharePassword: String = "",
+    val nasAutoUploadDvr: Boolean = false,
+    val nasAutoUploadBackup: Boolean = false
 )
 
 data class StreamTelemetry(

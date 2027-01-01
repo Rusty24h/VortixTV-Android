@@ -282,10 +282,12 @@ fun AccentTheme.localizedName(): String = when (this) {
 fun SurfaceStyle.localizedName(): String = when (this) {
     SurfaceStyle.LIQUID_GLASS -> tr("ui_style_liquid_glass")
     SurfaceStyle.CLASSIC_DARK -> tr("ui_style_classic")
+    SurfaceStyle.BLACK_OLED -> "Black OLED"
 }
 
 @Composable
 fun BufferProfile.localizedName(): String = when (this) {
+    BufferProfile.NONE -> displayName
     BufferProfile.LOW_LATENCY -> tr("and_buf_small")
     BufferProfile.BALANCED -> tr("and_buf_normal")
     BufferProfile.HIGH_STABILITY -> tr("and_buf_large")
@@ -351,6 +353,12 @@ fun RemoteButtonKey.localizedLabel(): String = when (this) {
     RemoteButtonKey.GREEN_KEY -> tr("and_key_green")
     RemoteButtonKey.YELLOW_KEY -> tr("and_key_yellow")
     RemoteButtonKey.BLUE_KEY -> tr("and_key_blue")
+    RemoteButtonKey.LONG_UP,
+    RemoteButtonKey.LONG_DOWN,
+    RemoteButtonKey.LONG_LEFT,
+    RemoteButtonKey.LONG_RIGHT,
+    RemoteButtonKey.BACK_KEY,
+    RemoteButtonKey.LONG_BACK -> label
 }
 
 @Composable
@@ -368,4 +376,13 @@ fun RemoteActionTarget.localizedLabel(): String = when (this) {
     RemoteActionTarget.MULTI_VIEW -> tr("and_act_multiview")
     RemoteActionTarget.MINIMIZE_MINI_PLAYER -> tr("and_act_miniplayer")
     RemoteActionTarget.RECORD_DVR -> tr("and_act_dvr")
+    RemoteActionTarget.PREVIOUS_CHANNEL,
+    RemoteActionTarget.OPEN_SEARCH,
+    RemoteActionTarget.CORNER_PROGRAM_INFO,
+    RemoteActionTarget.CHANNELS_PREVIEW_LIST,
+    RemoteActionTarget.CATCHUP_HISTORY,
+    RemoteActionTarget.OPEN_EPG,
+    RemoteActionTarget.VIDEO_QUALITY,
+    RemoteActionTarget.EXTERNAL_PLAYER,
+    RemoteActionTarget.PIP_MODE -> label
 }

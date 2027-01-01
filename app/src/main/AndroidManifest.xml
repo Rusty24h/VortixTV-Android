@@ -20,7 +20,7 @@
     <application
         android:name=".VortixApplication"
         android:allowBackup="true"
-        android:banner="@drawable/img_tv_banner_1798483784754"
+        android:banner="@drawable/vortix_tv_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"

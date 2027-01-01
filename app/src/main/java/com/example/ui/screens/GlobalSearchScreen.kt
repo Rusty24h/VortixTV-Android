@@ -578,7 +578,7 @@ private fun CinemaSearchResultCard(
                         model = posterUrl,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
-                        error = painterResource(R.drawable.img_cinema_hero_1798483784778),
+                        error = painterResource(R.drawable.vortix_studio_backdrop),
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {

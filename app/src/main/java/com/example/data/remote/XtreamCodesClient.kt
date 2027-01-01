@@ -435,7 +435,7 @@ class XtreamCodesClient(private val okHttpClient: OkHttpClient) {
 
     suspend fun fetchSeriesEpisodes(provider: ProviderEntity, seriesExternalId: String): List<EpisodeEntity> =
         withContext(Dispatchers.IO) {
-            val raw = fetchString(apiUrl(provider, "get_series_info", "series_id=$seriesExternalId"))
+            val raw = fetchString(apiUrl(provider, "get_series_info", "series_id=$seriesExternalId"), provider.customUserAgent)
             val root = JSONObject(raw)
             val episodesObj = root.optJSONObject("episodes") ?: return@withContext emptyList()
             val base = baseUrl(provider.url)
@@ -475,21 +475,41 @@ class XtreamCodesClient(private val okHttpClient: OkHttpClient) {
         return if (trimmed.startsWith("http")) trimmed else "https://www.youtube.com/watch?v=$trimmed"
     }
 
+    fun buildCatchUpUrl(
+        provider: ProviderEntity,
+        channel: StreamItemEntity,
+        startMs: Long,
+        durationMinutes: Int,
+        extension: String = "ts"
+    ): String = Companion.buildCatchUpUrl(provider, channel, startMs, durationMinutes, extension)
+
     companion object {
-        fun buildTimeshiftUrl(
+        fun buildCatchUpUrl(
             provider: ProviderEntity,
             channel: StreamItemEntity,
             startMs: Long,
-            durationMinutes: Int
+            durationMinutes: Int,
+            extension: String = "ts"
         ): String {
             val base = provider.url.trim().trimEnd('/')
             val rawId = channel.externalId.removePrefix("xt_live_")
+            val encodedUser = URLEncoder.encode(provider.username, "UTF-8").replace("+", "%20")
+            val encodedPass = URLEncoder.encode(provider.password, "UTF-8").replace("+", "%20")
+            val safeExt = extension.trim().trimStart('.').ifBlank { "ts" }
             val fmt = SimpleDateFormat("yyyy-MM-dd:HH-mm", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
             val startStr = fmt.format(Date(startMs))
             val mins = durationMinutes.coerceAtLeast(1)
-            return "$base/timeshift/${provider.username}/${provider.password}/$mins/$startStr/$rawId.ts"
+            return "$base/timeshift/$encodedUser/$encodedPass/$mins/$startStr/$rawId.$safeExt"
         }
+
+        fun buildTimeshiftUrl(
+            provider: ProviderEntity,
+            channel: StreamItemEntity,
+            startMs: Long,
+            durationMinutes: Int,
+            extension: String = "ts"
+        ): String = buildCatchUpUrl(provider, channel, startMs, durationMinutes, extension)
     }
 }

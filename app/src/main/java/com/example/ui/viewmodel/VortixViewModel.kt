@@ -13,18 +13,23 @@ import com.example.data.model.BufferProfile
 import com.example.data.model.CategoryEntity
 import com.example.data.model.CinemaSortMode
 import com.example.data.model.ContentType
+import com.example.data.model.CustomGroupEntity
 import com.example.data.model.DvrRecordingEntity
 import com.example.data.model.EpgProgramEntity
 import com.example.data.model.EpgSourceEntity
 import com.example.data.model.EpisodeEntity
+import com.example.data.model.ExternalPlayerMode
+import com.example.data.model.LiveSortMode
 import com.example.data.model.OfflineDownloadEntity
 import com.example.data.model.ProgramReminderEntity
+import com.example.data.model.ProgramWatchHistoryEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
 import com.example.data.model.RemoteActionTarget
 import com.example.data.model.RemoteButtonKey
 import com.example.data.model.RemoteKeyBindings
 import com.example.data.model.ScheduledDvrEntity
+import com.example.data.model.SeriesLinkRuleEntity
 import com.example.data.model.StartupBehavior
 import com.example.data.model.StbModel
 import com.example.data.model.StreamItemEntity
@@ -32,25 +37,39 @@ import com.example.data.model.StreamOutputFormat
 import com.example.data.model.SubtitleEncoding
 import com.example.data.model.SurfaceStyle
 import com.example.data.model.SyncProgress
+import com.example.data.model.TvGuideActionTarget
+import com.example.data.model.TvGuideButtonKey
+import com.example.data.model.TvGuideKeyBindings
 import com.example.data.model.UserAgentPreset
 import com.example.data.model.UserProfileEntity
 import com.example.data.model.VortixSettings
+import com.example.data.model.effectiveName
+import com.example.data.model.effectiveTitle
 import com.example.data.parser.XmltvEpgParser
+import com.example.data.util.ChannelNameCleaner
+import com.example.data.util.DiagnosticLogExporter
 import com.example.data.remote.AppUpdateManager
 import com.example.data.remote.AppUpdateState
 import com.example.data.remote.CloudSyncClient
+import com.example.data.remote.CompanionChannelEntry
+import com.example.data.remote.CompanionDvrEntry
+import com.example.data.remote.CompanionNowPlaying
 import com.example.data.remote.LanPortalState
 import com.example.data.remote.LanRemoteCommand
 import com.example.data.remote.LanRemoteSetupServer
+import com.example.data.remote.NasShareClient
 import com.example.data.remote.OnlineSubtitleClient
 import com.example.data.remote.OnlineSubtitleResult
 import com.example.data.remote.RemoteSourcePayload
+import com.example.data.remote.SpeedDiagnosticReport
+import com.example.data.remote.SpeedDiagnosticsClient
 import com.example.data.remote.TmdbMetadataClient
 import com.example.data.remote.TraktDeviceCode
 import com.example.data.remote.TraktPollResult
 import com.example.data.remote.TraktSyncClient
 import com.example.data.repository.GlobalSearchResults
 import com.example.data.repository.VortixRepository
+import com.example.data.sync.Vtx1SyncCodec
 import com.example.data.sync.VortixSyncScheduler
 import com.example.data.tv.TvHomeChannelPublisher
 import com.example.i18n.VortixI18n
@@ -60,6 +79,7 @@ import com.example.player.ActiveRecordingState
 import com.example.player.DeviceDrmCapabilities
 import com.example.player.DvrRecorderManager
 import com.example.player.OfflineDownloadManager
+import com.example.player.RefreshedStreamCredentials
 import com.example.player.VortixDrmEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -139,7 +159,8 @@ class VortixViewModel(
     private val appContext: Context? = null,
     private val tmdbMetadataClient: TmdbMetadataClient? = null,
     private val traktSyncClient: TraktSyncClient? = null,
-    private val cloudSyncClient: CloudSyncClient? = null
+    private val cloudSyncClient: CloudSyncClient? = null,
+    private val nasShareClient: NasShareClient? = null
 ) : ViewModel() {
 
     val okHttpClient = repository.okHttpClient
@@ -185,6 +206,19 @@ class VortixViewModel(
     private val _selectedCustomGroup = MutableStateFlow("")
     val selectedCustomGroup: StateFlow<String> = _selectedCustomGroup.asStateFlow()
 
+    private val _selectedCustomGroupId = MutableStateFlow<Long?>(null)
+    val selectedCustomGroupId: StateFlow<Long?> = _selectedCustomGroupId.asStateFlow()
+
+    private val _unlockedCustomGroupIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val _pendingPinCustomGroup = MutableStateFlow<CustomGroupEntity?>(null)
+    val pendingPinCustomGroup: StateFlow<CustomGroupEntity?> = _pendingPinCustomGroup.asStateFlow()
+
+    private val _previousChannel = MutableStateFlow<StreamItemEntity?>(null)
+    val previousChannel: StateFlow<StreamItemEntity?> = _previousChannel.asStateFlow()
+
+    private val _externalPlayerLaunchEvent = MutableSharedFlow<PlaybackSession>(extraBufferCapacity = 4)
+    val externalPlayerLaunchEvent: SharedFlow<PlaybackSession> = _externalPlayerLaunchEvent.asSharedFlow()
+
     private val _hasLoadedLibrary = MutableStateFlow(false)
     val hasLoadedLibrary: StateFlow<Boolean> = _hasLoadedLibrary.asStateFlow()
 
@@ -211,6 +245,27 @@ class VortixViewModel(
     private val _cloudSyncStatusText = MutableStateFlow("")
     val cloudSyncStatusText: StateFlow<String> = _cloudSyncStatusText.asStateFlow()
 
+    private val speedDiagnosticsClient = SpeedDiagnosticsClient(okHttpClient)
+
+    private val _speedDiagnosticReport = MutableStateFlow<SpeedDiagnosticReport?>(null)
+    val speedDiagnosticReport: StateFlow<SpeedDiagnosticReport?> = _speedDiagnosticReport.asStateFlow()
+
+    private val _isRunningSpeedTest = MutableStateFlow(false)
+    val isRunningSpeedTest: StateFlow<Boolean> = _isRunningSpeedTest.asStateFlow()
+
+    private val _vtx1GeneratedCode = MutableStateFlow("")
+    val vtx1GeneratedCode: StateFlow<String> = _vtx1GeneratedCode.asStateFlow()
+
+    private val _nasStatusText = MutableStateFlow("")
+    val nasStatusText: StateFlow<String> = _nasStatusText.asStateFlow()
+
+    private val effectiveNasClient: NasShareClient by lazy {
+        nasShareClient ?: NasShareClient(okHttpClient)
+    }
+
+    val seriesLinkRules: StateFlow<List<SeriesLinkRuleEntity>> = repository.observeSeriesLinkRules()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     fun setCinemaSortMode(mode: CinemaSortMode) {
         _cinemaSortMode.value = mode
     }
@@ -233,12 +288,122 @@ class VortixViewModel(
             }.getOrElse { err ->
                 false to (err.message ?: "Invalid backup JSON")
             }
+        },
+        onGetNowPlaying = {
+            val active = _playbackSession.value ?: _miniPlayerSession.value
+            if (active != null) {
+                CompanionNowPlaying(
+                    title = active.stream.effectiveTitle(),
+                    subtitle = active.subtitleTitle.ifBlank { active.stream.categoryName },
+                    channelId = active.stream.id,
+                    isPlaying = true
+                )
+            } else {
+                CompanionNowPlaying()
+            }
+        },
+        onGetLiveChannels = { query ->
+            val q = query.trim()
+            val matches = if (q.length >= 2) {
+                runCatching {
+                    runBlocking {
+                        repository.database.streamDao()
+                            .searchAllContent(q, limit = 160)
+                            .filter { it.contentType == ContentType.LIVE }
+                    }
+                }.getOrDefault(emptyList())
+            } else {
+                val qLower = q.lowercase(Locale.US)
+                val pool = allLiveChannelsUnfiltered.value.ifEmpty { liveChannels.value }
+                pool.filter { ch ->
+                    qLower.isEmpty() ||
+                        ch.effectiveTitle().lowercase(Locale.US).contains(qLower) ||
+                        ch.categoryName.lowercase(Locale.US).contains(qLower) ||
+                        ch.channelNumber.toString() == qLower
+                }
+            }
+            matches.take(80).map { ch ->
+                CompanionChannelEntry(
+                    id = ch.id,
+                    number = ch.channelNumber,
+                    title = ch.effectiveTitle(),
+                    category = ch.categoryName
+                )
+            }
+        },
+        onSwitchChannelId = { channelId ->
+            val pool = allLiveChannelsUnfiltered.value.ifEmpty { liveChannels.value }
+            val match = pool.firstOrNull { it.id == channelId }
+                ?: runCatching { runBlocking { repository.getStreamById(channelId) } }.getOrNull()
+            if (match != null) {
+                viewModelScope.launch { playStream(match, pool) }
+                true to "Switched to ${match.effectiveTitle()}"
+            } else {
+                false to "Channel not found"
+            }
+        },
+        onUploadSubtitle = { fileName, contentBytes ->
+            attachUploadedSubtitleBytes(fileName, contentBytes)
+        },
+        onPushSyncConfig = { vtx1Code, tmdbKey, openSubKey ->
+            val actions = ArrayList<String>()
+            if (vtx1Code.isNotBlank()) {
+                importVtx1SyncCode(vtx1Code)
+                actions.add("VTX1 sync queued")
+            }
+            if (tmdbKey.isNotBlank()) {
+                setTmdbApiKey(tmdbKey)
+                actions.add("TMDB key saved")
+            }
+            if (openSubKey.isNotBlank()) {
+                viewModelScope.launch {
+                    preferencesRepository.update { it.copy(openSubtitlesApiKey = openSubKey.trim()) }
+                }
+                actions.add("OpenSubtitles key saved")
+            }
+            if (actions.isEmpty()) {
+                false to "Provide at least one VTX1 code or API key"
+            } else {
+                viewModelScope.launch { showStatus("Companion: ${actions.joinToString(" • ")}") }
+                true to actions.joinToString(" • ")
+            }
+        },
+        onGetDvrRecordings = {
+            dvrRecordings.value
+                .filter { it.status == com.example.data.model.DvrStatus.COMPLETED && it.filePath.isNotBlank() }
+                .map { rec ->
+                    CompanionDvrEntry(
+                        id = rec.id,
+                        title = rec.programTitle.ifBlank { rec.channelTitle },
+                        filePath = rec.filePath,
+                        fileSizeBytes = rec.fileSizeBytes
+                    )
+                }
         }
     )
     val lanPortalState: StateFlow<LanPortalState> = lanSetupServer.state
 
     init {
         viewModelScope.launch {
+            dvrRecorderManager.onRecordingCompleted = { recording ->
+                val cfg = settings.value
+                if (cfg.nasAutoUploadDvr && cfg.nasShareUrl.isNotBlank() && recording.filePath.isNotBlank()) {
+                    val file = File(recording.filePath)
+                    if (file.exists() && file.length() > 0L) {
+                        effectiveNasClient.uploadDvrRecording(
+                            shareUrl = cfg.nasShareUrl,
+                            username = cfg.nasShareUsername,
+                            password = cfg.nasSharePassword,
+                            file = file
+                        ).onSuccess { msg ->
+                            _nasStatusText.value = msg
+                            showStatus("NAS DVR Upload: $msg")
+                        }.onFailure { err ->
+                            _nasStatusText.value = "NAS DVR upload failed: ${err.message}"
+                        }
+                    }
+                }
+            }
             repository.ensureDefaultProfile()
             // Heal any partial sync provider counts asynchronously without blocking startup routing
             launch { runCatching { repository.reconcileProviderCounts() } }
@@ -284,6 +449,20 @@ class VortixViewModel(
             }
 
             _hasLoadedLibrary.value = true
+
+            // Hydrate persisted Recent Live Channels across app restarts
+            launch {
+                val persistedRecent = runCatching {
+                    repository.observeRecentLiveChannels(25).first()
+                }.getOrDefault(emptyList())
+                if (persistedRecent.isNotEmpty() && _recentChannels.value.isEmpty()) {
+                    val limit = cfg.recentChannelsCount.coerceIn(1, 30)
+                    _recentChannels.value = persistedRecent.take(limit)
+                    if (_previousChannel.value == null && persistedRecent.size >= 2) {
+                        _previousChannel.value = persistedRecent[1]
+                    }
+                }
+            }
 
             // Optional quiet EPG refresh on startup
             if (cfg.syncPlaylistsOnStartup) {
@@ -373,6 +552,28 @@ class VortixViewModel(
             preferredFormat = settings.value.preferredStreamFormat,
             forcePlaylistFetch = forcePlaylistFetch
         )
+    }
+
+    fun refreshStreamCredentialsForMiniOrPreview(stream: StreamItemEntity): RefreshedStreamCredentials? {
+        return runCatching {
+            runBlocking(Dispatchers.IO) {
+                val (freshEntity, freshUrl) = refreshStreamCredentials(stream, forcePlaylistFetch = true)
+                val freshHeaders = VortixDrmEngine.parseJsonMap(freshEntity.httpHeadersJson)
+                val freshCookie = freshHeaders.entries
+                    .firstOrNull { it.key.equals("Cookie", ignoreCase = true) }?.value.orEmpty()
+                val freshAuthQ = VortixDrmEngine.extractAuthQueryFromUrl(freshUrl)
+                val exp = listOf(
+                    VortixDrmEngine.parseTokenExpiryEpochSec(freshUrl),
+                    VortixDrmEngine.parseTokenExpiryEpochSec(freshCookie)
+                ).filter { it > 0L }.minOrNull() ?: 0L
+                RefreshedStreamCredentials(
+                    streamUrl = freshUrl,
+                    cookieHeader = freshCookie,
+                    authQuery = freshAuthQ,
+                    expiryEpochSec = exp
+                )
+            }
+        }.getOrNull()
     }
 
     private val _selectedProviderFilter = MutableStateFlow(0L)
@@ -549,32 +750,74 @@ class VortixViewModel(
         applyProfileFavorites(filterKidsStreams(list, kids), favIds)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val groupsSortModeFlow = settings
+        .map { it.groupsSortMode }
+        .distinctUntilChanged()
+
+    private val channelsSortModeFlow = settings
+        .map { it.channelsSortMode }
+        .distinctUntilChanged()
+
     val liveCategories: StateFlow<List<CategoryEntity>> = combine(
         repository.observeCategories(ContentType.LIVE).conflate(),
         isKidsModeActive,
-        _selectedProviderFilter
-    ) { cats, kids, providerFilter ->
+        _selectedProviderFilter,
+        groupsSortModeFlow
+    ) { cats, kids, providerFilter, sortMode ->
         val filtered = if (providerFilter > 0L) cats.filter { it.providerId == providerFilter } else cats
-        filterKidsCategories(filtered, kids)
+        applyCategorySort(filterKidsCategories(filtered, kids), sortMode)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val vodCategories: StateFlow<List<CategoryEntity>> = combine(
         repository.observeCategories(ContentType.VOD).conflate(),
         isKidsModeActive,
-        _selectedVodProviderFilter
-    ) { cats, kids, providerFilter ->
+        _selectedVodProviderFilter,
+        groupsSortModeFlow
+    ) { cats, kids, providerFilter, sortMode ->
         val filtered = if (providerFilter > 0L) cats.filter { it.providerId == providerFilter } else cats
-        filterKidsCategories(filtered, kids)
+        applyCategorySort(filterKidsCategories(filtered, kids), sortMode)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val seriesCategories: StateFlow<List<CategoryEntity>> = combine(
         repository.observeCategories(ContentType.SERIES).conflate(),
         isKidsModeActive,
-        _selectedSeriesProviderFilter
-    ) { cats, kids, providerFilter ->
+        _selectedSeriesProviderFilter,
+        groupsSortModeFlow
+    ) { cats, kids, providerFilter, sortMode ->
         val filtered = if (providerFilter > 0L) cats.filter { it.providerId == providerFilter } else cats
-        filterKidsCategories(filtered, kids)
+        applyCategorySort(filterKidsCategories(filtered, kids), sortMode)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allCustomGroups: StateFlow<List<CustomGroupEntity>> = combine(
+        repository.observeCustomGroups().conflate(),
+        groupsSortModeFlow
+    ) { groups, sortMode ->
+        applyCustomGroupSort(groups, sortMode)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customGroups: StateFlow<List<CustomGroupEntity>> = combine(
+        allCustomGroups,
+        isKidsModeActive,
+        _selectedProviderFilter
+    ) { groups, kids, providerFilter ->
+        groups.filter { g ->
+            !g.isHidden &&
+                (!kids || (!g.isLocked && !isAdultTitle(g.name))) &&
+                (providerFilter == 0L || g.providerId == 0L || g.providerId == providerFilter)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customGroupCounts: StateFlow<Map<Long, Int>> = repository.observeCustomGroupCounts()
+        .conflate()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val programWatchHistory: StateFlow<List<ProgramWatchHistoryEntity>> = settings
+        .map { it.historyRetentionDays }
+        .distinctUntilChanged()
+        .flatMapLatest { days ->
+            repository.observeProgramWatchHistory(retentionDays = days, limit = 100).conflate()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allCategories: StateFlow<List<CategoryEntity>> = repository.observeAllCategories()
         .conflate()
@@ -613,10 +856,12 @@ class VortixViewModel(
     }.flatMapLatest { key ->
         combine(
             repository.observeStreams(ContentType.LIVE, key.category, key.query, key.providerId).conflate(),
-            activeProfileFavoriteIds
-        ) { list, favIds ->
+            activeProfileFavoriteIds,
+            settings
+        ) { list, favIds, cfg ->
             val cleaned = if (key.hideSeparators) list.filterNot { isSeparatorBanner(it.title) } else list
-            applyProfileFavorites(filterKidsStreams(cleaned, key.kidsMode), favIds)
+            val hydrated = applyProfileFavorites(filterKidsStreams(cleaned, key.kidsMode), favIds)
+            applyLiveChannelSort(hydrated, cfg.channelsSortMode, cfg)
         }
     }
         .flowOn(Dispatchers.Default)
@@ -626,10 +871,12 @@ class VortixViewModel(
         repository.observeStreams(ContentType.LIVE).conflate(),
         isKidsModeActive,
         hideSeparatorFlow,
-        activeProfileFavoriteIds
-    ) { list, kids, hideSep, favIds ->
+        activeProfileFavoriteIds,
+        settings
+    ) { list, kids, hideSep, favIds, cfg ->
         val cleaned = if (hideSep) list.filterNot { isSeparatorBanner(it.title) } else list
-        applyProfileFavorites(filterKidsStreams(cleaned, kids), favIds).take(400)
+        val hydrated = applyProfileFavorites(filterKidsStreams(cleaned, kids), favIds)
+        applyLiveChannelSort(hydrated, cfg.channelsSortMode, cfg).take(400)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -696,14 +943,37 @@ class VortixViewModel(
     val hiddenChannels: StateFlow<List<StreamItemEntity>> = repository.hiddenChannelsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val customGroupNames: StateFlow<List<String>> = repository.customGroupNamesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val customGroupNames: StateFlow<List<String>> = combine(
+        customGroups,
+        repository.customGroupNamesFlow
+    ) { entityGroups, legacyNames ->
+        val merged = LinkedHashSet<String>()
+        entityGroups.forEach { if (it.name.isNotBlank()) merged.add(it.name) }
+        legacyNames.forEach { if (it.isNotBlank()) merged.add(it) }
+        merged.toList()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val customGroupChannels: StateFlow<List<StreamItemEntity>> = _selectedCustomGroup
-        .flatMapLatest { name ->
-            if (name.isBlank()) flowOf(emptyList())
-            else repository.observeStreamsByCustomGroup(name).conflate()
+    val customGroupChannels: StateFlow<List<StreamItemEntity>> = combine(
+        _selectedCustomGroupId,
+        _selectedCustomGroup
+    ) { groupId, groupName -> groupId to groupName }
+        .flatMapLatest { (groupId, name) ->
+            val sourceFlow = when {
+                groupId != null && groupId > 0L -> repository.observeCustomGroupStreams(groupId).conflate()
+                name.isNotBlank() -> {
+                    val matched = allCustomGroups.value.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                    if (matched != null) repository.observeCustomGroupStreams(matched.id).conflate()
+                    else repository.observeStreamsByCustomGroup(name).conflate()
+                }
+                else -> flowOf(emptyList())
+            }
+            combine(sourceFlow, isKidsModeActive, hideSeparatorFlow, activeProfileFavoriteIds, settings) { list, kids, hideSep, favIds, cfg ->
+                val cleaned = if (hideSep) list.filterNot { isSeparatorBanner(it.title) } else list
+                val hydrated = applyProfileFavorites(filterKidsStreams(cleaned, kids), favIds)
+                applyLiveChannelSort(hydrated, cfg.channelsSortMode, cfg)
+            }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Sliding 15-minute EPG window ticker so long TV sessions never freeze on stale timestamps
@@ -771,6 +1041,52 @@ class VortixViewModel(
                 it.year.trim().take(4).toIntOrNull() ?: 0
             }
             CinemaSortMode.TITLE_ASC -> list.sortedBy { it.title.lowercase(java.util.Locale.US) }
+        }
+    }
+
+    private fun applyCategorySort(list: List<CategoryEntity>, mode: LiveSortMode): List<CategoryEntity> {
+        return when (mode) {
+            LiveSortMode.PLAYLIST_ORDER -> list
+            LiveSortMode.ALPHABETICAL -> list.sortedWith(
+                compareByDescending<CategoryEntity> { it.isPinned }
+                    .thenBy { it.name.lowercase(Locale.US) }
+            )
+            LiveSortMode.MANUAL -> list.sortedWith(
+                compareByDescending<CategoryEntity> { it.isPinned }
+                    .thenBy { it.sortOrder }
+                    .thenBy { it.id }
+            )
+        }
+    }
+
+    private fun applyCustomGroupSort(list: List<CustomGroupEntity>, mode: LiveSortMode): List<CustomGroupEntity> {
+        return when (mode) {
+            LiveSortMode.PLAYLIST_ORDER -> list
+            LiveSortMode.ALPHABETICAL -> list.sortedBy { it.name.lowercase(Locale.US) }
+            LiveSortMode.MANUAL -> list.sortedWith(compareBy<CustomGroupEntity> { it.sortOrder }.thenBy { it.id })
+        }
+    }
+
+    private fun applyLiveChannelSort(
+        list: List<StreamItemEntity>,
+        mode: LiveSortMode,
+        cfg: VortixSettings
+    ): List<StreamItemEntity> {
+        return when (mode) {
+            LiveSortMode.PLAYLIST_ORDER -> list
+            LiveSortMode.ALPHABETICAL -> list.sortedBy {
+                ChannelNameCleaner.clean(it.title, cfg).lowercase(Locale.US)
+            }
+            LiveSortMode.MANUAL -> list.sortedWith(compareBy<StreamItemEntity> { it.sortOrder }.thenBy { it.id })
+        }
+    }
+
+    private fun shouldUseExternalPlayer(contentType: ContentType, mode: ExternalPlayerMode): Boolean {
+        return when (mode) {
+            ExternalPlayerMode.OFF -> false
+            ExternalPlayerMode.ALWAYS -> true
+            ExternalPlayerMode.VOD_ONLY -> contentType == ContentType.VOD || contentType == ContentType.SERIES
+            ExternalPlayerMode.LIVE_ONLY -> contentType == ContentType.LIVE
         }
     }
 
@@ -1033,7 +1349,9 @@ class VortixViewModel(
                 languageCode = lang,
                 year = session.stream.year,
                 season = session.activeEpisode?.seasonNumber,
-                episode = session.activeEpisode?.episodeNumber
+                episode = session.activeEpisode?.episodeNumber,
+                freeProvidersEnabled = settings.value.onlineSubtitlesFreeEnabled,
+                openSubtitlesApiKey = settings.value.openSubtitlesApiKey
             ).onSuccess { list ->
                 _onlineSubtitleResults.value = list
                 _onlineSubtitleStatus.value = if (list.isEmpty()) "No matching online subtitles found" else "Found ${list.size} subtitles"
@@ -1174,7 +1492,7 @@ class VortixViewModel(
             _onlineSubtitleStatus.value = "Downloading ${result.languageName} (${result.format.uppercase(Locale.US)})…"
             val encoding = settings.value.subtitleEncoding
             val offsetMs = settings.value.subtitleOffsetMs
-            client.downloadSubtitle(result, encoding)
+            client.downloadSubtitle(result, encoding, settings.value.openSubtitlesApiKey)
                 .onSuccess { uri ->
                     if (_playbackSession.value == null) return@onSuccess
                     val label = "${result.languageName} • ${result.title.take(24)}"
@@ -1295,6 +1613,39 @@ class VortixViewModel(
     }
 
     // Local sidecar subtitle attachment during playback
+    fun attachUploadedSubtitleBytes(fileName: String, bytes: ByteArray): Pair<Boolean, String> {
+        val current = _playbackSession.value ?: return false to "Start playing a video on TV first"
+        val ctx = appContext ?: return false to "Storage unavailable"
+        if (bytes.isEmpty()) return false to "Subtitle file is empty"
+        val label = fileName.trim().ifBlank { "Companion Subtitle.srt" }
+        val ext = extractSubtitleExtension(label)
+        sidecarSubtitleRenderJob?.cancel()
+        sidecarSubtitleRenderJob = viewModelScope.launch {
+            rawSidecarSubtitleBytes = bytes
+            rawSidecarSubtitleExt = ext
+            rawSidecarSubtitleLabel = label
+            rawSidecarSubtitleAlreadyUtf8 = false
+            lastOnlineSubtitleResult = null
+            val cfg = settings.value
+            val outUri = renderSidecarSubtitleToCache(
+                ctx = ctx,
+                rawBytes = bytes,
+                ext = ext,
+                encoding = cfg.subtitleEncoding,
+                offsetMs = cfg.subtitleOffsetMs
+            )
+            val latest = _playbackSession.value ?: return@launch
+            if (outUri != null) {
+                _playbackSession.value = latest.copy(
+                    localSubtitleUri = outUri,
+                    localSubtitleLabel = label
+                )
+                showStatus("Phone subtitle loaded: $label")
+            }
+        }
+        return true to "Loaded $label on TV"
+    }
+
     fun attachLocalSubtitle(uri: Uri) {
         val current = _playbackSession.value ?: return
         val ctx = appContext
@@ -1381,12 +1732,317 @@ class VortixViewModel(
             return
         }
         _selectedCustomGroup.value = ""
+        _selectedCustomGroupId.value = null
         _selectedLiveCategory.value = category?.externalId.orEmpty()
     }
 
     fun selectCustomGroup(groupName: String) {
+        val clean = groupName.trim()
+        val matched = allCustomGroups.value.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+        if (matched != null && matched.isLocked && settings.value.parentalLockEnabled && !_unlockedCustomGroupIds.value.contains(matched.id)) {
+            _pendingPinCustomGroup.value = matched
+            return
+        }
         _selectedLiveCategory.value = ""
-        _selectedCustomGroup.value = groupName.trim()
+        _selectedCustomGroup.value = clean
+        _selectedCustomGroupId.value = matched?.id
+    }
+
+    fun selectCustomGroupById(groupId: Long?) {
+        if (groupId == null || groupId <= 0L) {
+            _selectedCustomGroupId.value = null
+            _selectedCustomGroup.value = ""
+            return
+        }
+        val group = allCustomGroups.value.firstOrNull { it.id == groupId }
+        if (group != null && group.isLocked && settings.value.parentalLockEnabled && !_unlockedCustomGroupIds.value.contains(group.id)) {
+            _pendingPinCustomGroup.value = group
+            return
+        }
+        _selectedLiveCategory.value = ""
+        _selectedCustomGroupId.value = groupId
+        _selectedCustomGroup.value = group?.name.orEmpty()
+    }
+
+    fun unlockPendingCustomGroup() {
+        val group = _pendingPinCustomGroup.value ?: return
+        _unlockedCustomGroupIds.value = _unlockedCustomGroupIds.value + group.id
+        _pendingPinCustomGroup.value = null
+        _selectedLiveCategory.value = ""
+        _selectedCustomGroupId.value = group.id
+        _selectedCustomGroup.value = group.name
+    }
+
+    fun dismissCustomGroupPinGate() {
+        _pendingPinCustomGroup.value = null
+    }
+
+    suspend fun createCustomGroup(name: String, providerId: Long = 0L): Long {
+        val clean = name.trim()
+        if (clean.isBlank()) return 0L
+        val id = repository.createCustomGroup(clean, providerId)
+        if (id > 0L) {
+            showStatus("Created group \"$clean\"")
+        }
+        return id
+    }
+
+    fun deleteCustomGroup(groupId: Long) {
+        viewModelScope.launch {
+            val existing = allCustomGroups.value.firstOrNull { it.id == groupId }
+            if (_selectedCustomGroupId.value == groupId) {
+                _selectedCustomGroupId.value = null
+                _selectedCustomGroup.value = ""
+            }
+            repository.deleteCustomGroup(groupId)
+            showStatus("Deleted group${existing?.let { " \"${it.name}\"" }.orEmpty()}")
+        }
+    }
+
+    fun toggleCustomGroupHidden(group: CustomGroupEntity) {
+        viewModelScope.launch {
+            val next = !group.isHidden
+            repository.setCustomGroupHidden(group.id, next)
+            showStatus(if (next) "Hidden group \"${group.name}\"" else "Restored group \"${group.name}\"")
+        }
+    }
+
+    fun toggleCustomGroupLocked(group: CustomGroupEntity) {
+        viewModelScope.launch {
+            val next = !group.isLocked
+            repository.setCustomGroupLocked(group.id, next)
+            showStatus(if (next) "Locked group \"${group.name}\"" else "Unlocked group \"${group.name}\"")
+        }
+    }
+
+    fun bulkCopyOrMoveToCustomGroup(
+        streamIds: List<Long>,
+        targetGroupId: Long,
+        moveFromSourceGroupId: Long? = null
+    ) {
+        if (streamIds.isEmpty() || targetGroupId <= 0L) return
+        viewModelScope.launch {
+            repository.bulkCopyOrMoveChannelsToCustomGroup(streamIds, targetGroupId, moveFromSourceGroupId)
+            val targetName = allCustomGroups.value.firstOrNull { it.id == targetGroupId }?.name ?: "custom group"
+            val verb = if (moveFromSourceGroupId != null && moveFromSourceGroupId > 0L) "Moved" else "Added"
+            showStatus("$verb ${streamIds.size} channels to \"$targetName\"")
+        }
+    }
+
+    fun removeChannelFromCustomGroup(groupId: Long, streamId: Long) {
+        viewModelScope.launch {
+            repository.removeChannelFromCustomGroup(groupId, streamId)
+        }
+    }
+
+    fun bulkSetFavorites(streamIds: List<Long>, favorite: Boolean) {
+        if (streamIds.isEmpty()) return
+        val pid = activeProfile.value.id
+        viewModelScope.launch {
+            repository.setFavoritesBulk(streamIds, favorite, pid)
+            showStatus(
+                if (favorite) "Added ${streamIds.size} channels to Favorites"
+                else "Removed ${streamIds.size} channels from Favorites"
+            )
+            delay(250L)
+            syncAndroidTvHomeChannels()
+        }
+    }
+
+    fun reorderCategory(category: CategoryEntity, moveUp: Boolean) {
+        val list = when (category.contentType) {
+            ContentType.LIVE -> liveCategories.value
+            ContentType.VOD -> vodCategories.value
+            ContentType.SERIES -> seriesCategories.value
+            ContentType.RADIO -> allCategories.value.filter { it.contentType == ContentType.RADIO }
+        }.toMutableList()
+        val idx = list.indexOfFirst { it.id == category.id }
+        if (idx < 0) return
+        val swapIdx = if (moveUp) idx - 1 else idx + 1
+        if (swapIdx !in list.indices) return
+        val moved = list.removeAt(idx)
+        list.add(swapIdx, moved)
+        viewModelScope.launch {
+            repository.reorderCategories(list.map { it.id })
+            if (settings.value.groupsSortMode == LiveSortMode.ALPHABETICAL) {
+                preferencesRepository.update { it.copy(groupsSortMode = LiveSortMode.MANUAL) }
+            }
+        }
+    }
+
+    fun reorderCustomGroup(group: CustomGroupEntity, moveUp: Boolean) {
+        val list = customGroups.value.toMutableList()
+        val idx = list.indexOfFirst { it.id == group.id }
+        if (idx < 0) return
+        val swapIdx = if (moveUp) idx - 1 else idx + 1
+        if (swapIdx !in list.indices) return
+        val moved = list.removeAt(idx)
+        list.add(swapIdx, moved)
+        viewModelScope.launch {
+            repository.reorderCustomGroups(list.map { it.id })
+            if (settings.value.groupsSortMode == LiveSortMode.ALPHABETICAL) {
+                preferencesRepository.update { it.copy(groupsSortMode = LiveSortMode.MANUAL) }
+            }
+        }
+    }
+
+    fun reorderChannelInCurrentList(
+        channel: StreamItemEntity,
+        currentList: List<StreamItemEntity>,
+        moveUp: Boolean
+    ) {
+        val reordered = currentList.toMutableList()
+        val idx = reordered.indexOfFirst { it.id == channel.id }
+        if (idx < 0) return
+        val swapIdx = if (moveUp) idx - 1 else idx + 1
+        if (swapIdx !in reordered.indices) return
+        val moved = reordered.removeAt(idx)
+        reordered.add(swapIdx, moved)
+        val activeCustomGroup = _selectedCustomGroupId.value
+        viewModelScope.launch {
+            if (activeCustomGroup != null && activeCustomGroup > 0L) {
+                repository.reorderCustomGroupMembers(activeCustomGroup, reordered.map { it.id })
+            } else {
+                repository.reorderChannels(reordered.map { it.id })
+            }
+            if (settings.value.channelsSortMode == LiveSortMode.ALPHABETICAL) {
+                preferencesRepository.update { it.copy(channelsSortMode = LiveSortMode.MANUAL) }
+            }
+        }
+    }
+
+    fun switchToPreviousChannel() {
+        val currentLiveId = _playbackSession.value?.stream
+            ?.takeIf { it.contentType == ContentType.LIVE }
+            ?.id ?: 0L
+        val target = _previousChannel.value?.takeIf { it.id != currentLiveId }
+            ?: _recentChannels.value.firstOrNull { it.id != currentLiveId }
+            ?: _recentChannels.value.firstOrNull()
+        if (target == null) {
+            showStatus("No previous channel yet")
+            return
+        }
+        val pool = _playbackSession.value?.channelList?.takeIf { it.isNotEmpty() }
+            ?: liveChannels.value.ifEmpty { allLiveChannelsUnfiltered.value }
+        playStream(target, pool)
+    }
+
+    fun returnToLiveFromCatchUp() {
+        val current = _playbackSession.value ?: return
+        if (!current.isCatchUp) return
+        val pool = current.channelList.ifEmpty { liveChannels.value.ifEmpty { allLiveChannelsUnfiltered.value } }
+        playStream(current.stream, pool, forceInternalPlayer = true)
+    }
+
+    fun recordProgramWatch(channel: StreamItemEntity, program: EpgProgramEntity, watchedSeconds: Int) {
+        val cfg = settings.value
+        if (watchedSeconds < cfg.historyMinWatchSeconds.coerceAtLeast(1)) return
+        if (channel.contentType != ContentType.LIVE || channel.id <= 0L) return
+        viewModelScope.launch {
+            val hasCatchUp = program.hasArchive ||
+                channel.catchupDays > 0 ||
+                channel.catchupType.isNotBlank() ||
+                channel.catchupSource.isNotBlank()
+            val catchUpUrl = if (hasCatchUp) {
+                runCatching { repository.buildCatchUpUrl(channel, program) }.getOrDefault("")
+            } else {
+                ""
+            }
+            repository.recordProgramWatch(
+                channel = channel,
+                programTitle = program.title,
+                programDescription = program.description,
+                startTimeMs = program.startTimeMs,
+                endTimeMs = program.endTimeMs,
+                hasCatchUp = hasCatchUp,
+                catchUpUrl = catchUpUrl,
+                retentionDays = cfg.historyRetentionDays
+            )
+        }
+    }
+
+    fun playHistoryItem(item: ProgramWatchHistoryEntity) {
+        viewModelScope.launch {
+            val channel = if (item.channelId > 0L) repository.getStreamById(item.channelId) else null
+            val syntheticProgram = EpgProgramEntity(
+                providerId = channel?.providerId ?: 0L,
+                epgChannelId = channel?.epgChannelId.orEmpty(),
+                title = item.programTitle,
+                description = item.programDescription,
+                startTimeMs = item.startTimeMs,
+                endTimeMs = item.endTimeMs,
+                hasArchive = item.hasCatchUp
+            )
+            if (channel != null) {
+                if (item.hasCatchUp) {
+                    val resolvedCatchUp = item.catchUpUrl.ifBlank {
+                        repository.buildCatchUpUrl(channel, syntheticProgram)
+                    }
+                    clearOnlineSubtitleState()
+                    clearSidecarSubtitleCache()
+                    _miniPlayerSession.value = null
+                    val session = PlaybackSession(
+                        stream = channel,
+                        resolvedUrl = resolvedCatchUp,
+                        channelList = liveChannels.value.ifEmpty { allLiveChannelsUnfiltered.value },
+                        subtitleTitle = "Catch-Up: ${item.programTitle}",
+                        isCatchUp = true
+                    )
+                    if (shouldUseExternalPlayer(channel.contentType, settings.value.externalPlayerMode)) {
+                        _externalPlayerLaunchEvent.tryEmit(session)
+                    } else {
+                        _playbackSession.value = session
+                    }
+                } else {
+                    playStream(channel, liveChannels.value.ifEmpty { allLiveChannelsUnfiltered.value })
+                }
+            } else if (item.catchUpUrl.isNotBlank()) {
+                clearOnlineSubtitleState()
+                clearSidecarSubtitleCache()
+                _miniPlayerSession.value = null
+                val fallbackStream = StreamItemEntity(
+                    id = -20_000L - item.id,
+                    providerId = 0L,
+                    externalId = "history_${item.id}",
+                    categoryExternalId = "history",
+                    categoryName = "Watch History",
+                    contentType = ContentType.LIVE,
+                    title = item.channelTitle,
+                    streamUrl = item.catchUpUrl,
+                    logoUrl = item.channelLogo
+                )
+                val session = PlaybackSession(
+                    stream = fallbackStream,
+                    resolvedUrl = item.catchUpUrl,
+                    subtitleTitle = "Catch-Up: ${item.programTitle}",
+                    isCatchUp = item.hasCatchUp
+                )
+                if (shouldUseExternalPlayer(ContentType.LIVE, settings.value.externalPlayerMode)) {
+                    _externalPlayerLaunchEvent.tryEmit(session)
+                } else {
+                    _playbackSession.value = session
+                }
+            } else {
+                showStatus("Channel is no longer in your playlist")
+            }
+        }
+    }
+
+    fun clearProgramHistory() {
+        viewModelScope.launch {
+            repository.clearProgramWatchHistory()
+            showStatus("Cleared watch history")
+        }
+    }
+
+    fun deleteProgramHistoryItem(id: Long) {
+        viewModelScope.launch {
+            repository.deleteProgramWatchHistoryEntry(id)
+        }
+    }
+
+    suspend fun loadChannelCatchUpDays(channel: StreamItemEntity, daysBack: Int = 7): List<EpgProgramEntity> {
+        return repository.getChannelEpgForDays(channel, daysBack = daysBack)
     }
 
     fun hideChannel(channel: StreamItemEntity) {
@@ -1421,11 +2077,25 @@ class VortixViewModel(
     }
 
     fun setChannelCustomGroup(channel: StreamItemEntity, customGroup: String) {
+        val clean = customGroup.trim()
         viewModelScope.launch {
-            repository.setCustomGroupName(channel.id, customGroup)
+            repository.setCustomGroupName(channel.id, clean)
+            if (clean.isNotBlank()) {
+                val gid = repository.createCustomGroup(clean, providerId = 0L)
+                if (gid > 0L) {
+                    repository.bulkCopyOrMoveChannelsToCustomGroup(listOf(channel.id), gid)
+                }
+            } else {
+                val prevName = channel.customGroupName.trim()
+                if (prevName.isNotBlank()) {
+                    allCustomGroups.value.firstOrNull { it.name.equals(prevName, ignoreCase = true) }?.let {
+                        repository.removeChannelFromCustomGroup(it.id, channel.id)
+                    }
+                }
+            }
             showStatus(
-                if (customGroup.isBlank()) "Removed ${channel.title} from custom group"
-                else "Added ${channel.title} to \"$customGroup\""
+                if (clean.isBlank()) "Removed ${channel.title} from custom group"
+                else "Added ${channel.title} to \"$clean\""
             )
         }
     }
@@ -1620,8 +2290,101 @@ class VortixViewModel(
         viewModelScope.launch {
             showStatus("Refreshing EPG Guide…")
             val count = repository.refreshAllEpg()
-            showStatus(if (count > 0) "Updated $count EPG programs" else "EPG is up to date")
+            val autoScheduled = applySeriesLinkAutoSchedulingInternal()
+            val suffix = if (autoScheduled > 0) " • $autoScheduled Series-Link DVRs scheduled" else ""
+            showStatus(if (count > 0) "Updated $count EPG programs$suffix" else "EPG is up to date$suffix")
         }
+    }
+
+    fun renameChannel(channel: StreamItemEntity, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameChannel(channel.id, newTitle)
+            val label = newTitle.trim()
+            showStatus(if (label.isBlank()) "Restored original channel name" else "Renamed channel to \"$label\"")
+        }
+    }
+
+    fun setChannelEpgOffset(channel: StreamItemEntity, offsetMinutes: Int) {
+        viewModelScope.launch {
+            val clamped = offsetMinutes.coerceIn(-720, 720)
+            repository.setChannelEpgOffset(channel.id, clamped)
+            val hrs = clamped / 60f
+            val label = if (clamped == 0) "0m (Default)" else String.format(Locale.US, "%+.1fh", hrs)
+            showStatus("EPG offset for ${channel.effectiveTitle()}: $label")
+        }
+    }
+
+    fun saveChannelTrackPrefs(streamId: Long, audioLang: String, subtitleLang: String, aspectMode: String) {
+        if (streamId <= 0L) return
+        viewModelScope.launch {
+            repository.saveChannelTrackPreferences(streamId, audioLang, subtitleLang, aspectMode)
+        }
+    }
+
+    fun renameCategory(category: CategoryEntity, newName: String) {
+        viewModelScope.launch {
+            repository.renameCategory(category.id, newName)
+            val clean = newName.trim()
+            showStatus(if (clean.isBlank()) "Restored group name \"${category.name}\"" else "Renamed group to \"$clean\"")
+        }
+    }
+
+    fun renameCustomGroup(group: CustomGroupEntity, newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            repository.renameCustomGroup(group.id, clean)
+            showStatus("Renamed custom group to \"$clean\"")
+        }
+    }
+
+    fun createSeriesLinkRule(titleQuery: String, channel: StreamItemEntity? = null) {
+        val clean = titleQuery.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            repository.addSeriesLinkRule(
+                titleQuery = clean,
+                channelId = channel?.id ?: 0L,
+                channelTitle = channel?.effectiveTitle().orEmpty(),
+                providerId = channel?.providerId ?: 0L
+            )
+            val scheduled = applySeriesLinkAutoSchedulingInternal()
+            val extra = if (scheduled > 0) " ($scheduled upcoming scheduled)" else ""
+            showStatus("Series-Link added for \"$clean\"$extra")
+        }
+    }
+
+    fun toggleSeriesLinkRule(ruleId: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setSeriesLinkEnabled(ruleId, enabled)
+            if (enabled) {
+                val scheduled = applySeriesLinkAutoSchedulingInternal()
+                if (scheduled > 0) showStatus("Series-Link enabled ($scheduled upcoming scheduled)")
+            }
+        }
+    }
+
+    fun deleteSeriesLinkRule(ruleId: Long) {
+        viewModelScope.launch {
+            repository.deleteSeriesLinkRule(ruleId)
+            showStatus("Removed Series-Link rule")
+        }
+    }
+
+    private suspend fun applySeriesLinkAutoSchedulingInternal(): Int {
+        val matches = runCatching { repository.findUpcomingSeriesLinkMatches() }.getOrDefault(emptyList())
+        if (matches.isEmpty()) return 0
+        val existing = scheduledDvrRecordings.value
+            .mapTo(HashSet()) { "${it.channelId}|${it.startTimeMs}|${it.programTitle.lowercase(Locale.US)}" }
+        var scheduledCount = 0
+        for ((ch, prog) in matches) {
+            val key = "${ch.id}|${prog.startTimeMs}|${prog.title.lowercase(Locale.US)}"
+            if (existing.add(key)) {
+                runCatching { repository.scheduleDvrRecording(ch, prog) }
+                    .onSuccess { scheduledCount++ }
+            }
+        }
+        return scheduledCount
     }
 
     fun clearEpgCache() {
@@ -1672,10 +2435,20 @@ class VortixViewModel(
         _statusBanner.value = null
     }
 
-    fun playStream(item: StreamItemEntity, channelList: List<StreamItemEntity> = liveChannels.value) {
+    fun playStream(
+        item: StreamItemEntity,
+        channelList: List<StreamItemEntity> = liveChannels.value,
+        forceInternalPlayer: Boolean = false
+    ) {
         val pid = activeProfile.value.id
         if (item.contentType == ContentType.LIVE) {
-            _recentChannels.value = (listOf(item) + _recentChannels.value.filterNot { it.id == item.id }).take(12)
+            val limit = settings.value.recentChannelsCount.coerceIn(1, 30)
+            val prevLive = _playbackSession.value?.stream?.takeIf { it.contentType == ContentType.LIVE && it.id != item.id }
+                ?: _recentChannels.value.firstOrNull { it.id != item.id }
+            if (prevLive != null) {
+                _previousChannel.value = prevLive
+            }
+            _recentChannels.value = (listOf(item) + _recentChannels.value.filterNot { it.id == item.id }).take(limit)
         }
         clearOnlineSubtitleState()
         clearSidecarSubtitleCache()
@@ -1704,13 +2477,18 @@ class VortixViewModel(
             if (effectiveItem.contentType == ContentType.LIVE && effectiveItem.id > 0L) {
                 preferencesRepository.update { it.copy(lastPlayedChannelId = effectiveItem.id) }
             }
-            _playbackSession.value = PlaybackSession(
+            val session = PlaybackSession(
                 stream = effectiveItem,
                 resolvedUrl = resolved,
                 channelList = if (effectiveItem.contentType == ContentType.LIVE || effectiveItem.contentType == ContentType.RADIO) channelList else emptyList(),
                 startPositionMs = if (effectiveItem.contentType == ContentType.VOD) effectiveItem.resumePositionMs else 0L,
                 nextStream = nextVod
             )
+            if (!forceInternalPlayer && shouldUseExternalPlayer(effectiveItem.contentType, settings.value.externalPlayerMode)) {
+                _externalPlayerLaunchEvent.tryEmit(session)
+            } else {
+                _playbackSession.value = session
+            }
             if (effectiveItem.contentType == ContentType.LIVE) {
                 repository.hydrateChannelShortEpg(effectiveItem)
             } else if (effectiveItem.contentType == ContentType.VOD) {
@@ -1719,7 +2497,12 @@ class VortixViewModel(
         }
     }
 
-    fun playEpisode(series: StreamItemEntity, episode: EpisodeEntity, allEpisodes: List<EpisodeEntity>) {
+    fun playEpisode(
+        series: StreamItemEntity,
+        episode: EpisodeEntity,
+        allEpisodes: List<EpisodeEntity>,
+        forceInternalPlayer: Boolean = false
+    ) {
         val pid = activeProfile.value.id
         val sortedEpisodes = allEpisodes.sortedWith(compareBy<EpisodeEntity> { it.seasonNumber }.thenBy { it.episodeNumber })
         val currentIdx = sortedEpisodes.indexOfFirst { it.id == episode.id }
@@ -1735,7 +2518,7 @@ class VortixViewModel(
                 containerExt = episode.containerExt
             )
             repository.recordWatchProgress(series.id, episode.resumePositionMs, episode.durationSec * 1000L, pid)
-            _playbackSession.value = PlaybackSession(
+            val session = PlaybackSession(
                 stream = epStream,
                 resolvedUrl = resolved,
                 subtitleTitle = "Season ${episode.seasonNumber}, Episode ${episode.episodeNumber}",
@@ -1744,7 +2527,20 @@ class VortixViewModel(
                 activeEpisode = episode,
                 episodeList = sortedEpisodes
             )
+            if (!forceInternalPlayer && shouldUseExternalPlayer(ContentType.SERIES, settings.value.externalPlayerMode)) {
+                _externalPlayerLaunchEvent.tryEmit(session)
+            } else {
+                _playbackSession.value = session
+            }
         }
+    }
+
+    fun playStreamFromStart(
+        item: StreamItemEntity,
+        channelList: List<StreamItemEntity> = vodItems.value,
+        forceInternalPlayer: Boolean = false
+    ) {
+        playStream(item.copy(resumePositionMs = 0L), channelList, forceInternalPlayer)
     }
 
     fun playNextInSession() {
@@ -1762,19 +2558,35 @@ class VortixViewModel(
         }
     }
 
-    fun playCatchUp(channel: StreamItemEntity, program: EpgProgramEntity) {
+    fun playEpisodeInSession(episode: EpisodeEntity) {
+        val current = _playbackSession.value ?: return
+        val parentSeries = _selectedCinemaItem.value ?: current.stream
+        val pool = current.episodeList.ifEmpty { selectedSeriesEpisodes.value }
+        playEpisode(parentSeries, episode, pool)
+    }
+
+    fun playCatchUp(
+        channel: StreamItemEntity,
+        program: EpgProgramEntity,
+        forceInternalPlayer: Boolean = false
+    ) {
         clearOnlineSubtitleState()
         clearSidecarSubtitleCache()
         _miniPlayerSession.value = null
         viewModelScope.launch {
             val catchUpUrl = repository.buildCatchUpUrl(channel, program)
-            _playbackSession.value = PlaybackSession(
+            val session = PlaybackSession(
                 stream = channel,
                 resolvedUrl = catchUpUrl,
                 channelList = liveChannels.value.ifEmpty { allLiveChannelsUnfiltered.value },
                 subtitleTitle = "Catch-Up: ${program.title}",
                 isCatchUp = true
             )
+            if (!forceInternalPlayer && shouldUseExternalPlayer(channel.contentType, settings.value.externalPlayerMode)) {
+                _externalPlayerLaunchEvent.tryEmit(session)
+            } else {
+                _playbackSession.value = session
+            }
         }
     }
 
@@ -1852,6 +2664,14 @@ class VortixViewModel(
         clearOnlineSubtitleState()
         clearSidecarSubtitleCache()
         _miniPlayerSession.value = null
+        val playableUrl = if (
+            recording.filePath.startsWith("content://", ignoreCase = true) ||
+            recording.filePath.startsWith("file://", ignoreCase = true)
+        ) {
+            recording.filePath
+        } else {
+            Uri.fromFile(File(recording.filePath)).toString()
+        }
         val synthetic = StreamItemEntity(
             id = -recording.id,
             providerId = 0,
@@ -1860,7 +2680,7 @@ class VortixViewModel(
             categoryName = "DVR Recordings",
             contentType = ContentType.VOD,
             title = "${recording.programTitle} (DVR)",
-            streamUrl = Uri.fromFile(File(recording.filePath)).toString(),
+            streamUrl = playableUrl,
             containerExt = "ts"
         )
         _playbackSession.value = PlaybackSession(
@@ -1965,6 +2785,29 @@ class VortixViewModel(
         viewModelScope.launch {
             preferencesRepository.update { it.copy(remoteKeyBindingsJson = "") }
             showStatus("Remote buttons reset to defaults")
+        }
+    }
+
+    // TV Guide Remote Button Remapping
+    fun setTvGuideKeyBinding(key: TvGuideButtonKey, target: TvGuideActionTarget) {
+        viewModelScope.launch {
+            preferencesRepository.update { cfg ->
+                val map = TvGuideKeyBindings.parse(cfg.tvGuideKeyBindingsJson).toMutableMap()
+                if (target == TvGuideActionTarget.DEFAULT) {
+                    map.remove(key)
+                } else {
+                    map[key] = target
+                }
+                cfg.copy(tvGuideKeyBindingsJson = TvGuideKeyBindings.encode(map))
+            }
+            showStatus("TV Guide: ${key.label} → ${target.label}")
+        }
+    }
+
+    fun resetTvGuideKeyBindings() {
+        viewModelScope.launch {
+            preferencesRepository.update { it.copy(tvGuideKeyBindingsJson = "") }
+            showStatus("TV Guide buttons reset to defaults")
         }
     }
 
@@ -2189,8 +3032,14 @@ class VortixViewModel(
             showStatus("Stopped recording ${channel.title}")
         } else {
             viewModelScope.launch {
-                val url = repository.resolvePlayableUrl(channel, settings.value.preferredStreamFormat)
-                dvrRecorderManager.startRecording(channel, url, programTitle.ifBlank { channel.title })
+                val cfg = settings.value
+                val url = repository.resolvePlayableUrl(channel, cfg.preferredStreamFormat)
+                dvrRecorderManager.startRecording(
+                    channel = channel,
+                    resolvedUrl = url,
+                    programTitle = programTitle.ifBlank { channel.title },
+                    customFolderTreeUri = cfg.dvrFolderTreeUri
+                )
                 showStatus("Recording ${channel.title} to DVR…")
             }
         }
@@ -2295,6 +3144,119 @@ class VortixViewModel(
         viewModelScope.launch { repository.setCategoryLocked(cat.id, !cat.isLocked) }
     }
 
+    fun bulkSetCategoriesHidden(categoryIds: List<Long>, hidden: Boolean, prefixLabel: String = "") {
+        if (categoryIds.isEmpty()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                categoryIds.forEach { id ->
+                    repository.setCategoryHidden(id, hidden)
+                }
+            }
+            val action = if (hidden) "Hidden" else "Restored"
+            val scope = if (prefixLabel.isNotBlank()) " in $prefixLabel" else ""
+            showStatus("$action ${categoryIds.size} groups$scope")
+        }
+    }
+
+    fun runSpeedDiagnostics() {
+        if (_isRunningSpeedTest.value) return
+        viewModelScope.launch {
+            _isRunningSpeedTest.value = true
+            val result = speedDiagnosticsClient.runDiagnostics()
+            _isRunningSpeedTest.value = false
+            result.onSuccess { report ->
+                _speedDiagnosticReport.value = report
+                showStatus("Speed Test: ${String.format(Locale.US, "%.1f", report.downloadMbps)} Mbps • ${report.latencyMs}ms — ${report.ratingLabel}")
+            }.onFailure { err ->
+                showStatus("Speed test failed: ${err.message ?: "Network unreachable"}")
+            }
+        }
+    }
+
+    fun applyRecommendedBuffer() {
+        val report = _speedDiagnosticReport.value ?: return
+        setBufferProfile(report.recommendedBuffer)
+        showStatus("Applied recommended buffer: ${report.recommendedBuffer.displayName}")
+    }
+
+    fun generateVtx1SyncCode(): String {
+        val payload = Vtx1SyncCodec.fromEntities(
+            providers = providers.value,
+            favorites = favorites.value,
+            settings = settings.value
+        )
+        val encoded = Vtx1SyncCodec.encode(payload)
+        _vtx1GeneratedCode.value = encoded
+        showStatus("Generated VTX1 sync code (${payload.providers.size} sources, ${payload.favoriteTitles.size} favorites)")
+        return encoded
+    }
+
+    fun importVtx1SyncCode(rawCode: String) {
+        val trimmed = rawCode.trim()
+        if (trimmed.isBlank()) {
+            showStatus("Paste a VTX1: sync code first")
+            return
+        }
+        viewModelScope.launch {
+            val decoded = Vtx1SyncCodec.decode(trimmed)
+            decoded.onFailure { err ->
+                showStatus("Invalid VTX1 code: ${err.message ?: "Could not decode"}")
+                return@launch
+            }
+            val payload = decoded.getOrThrow()
+            var importedProviders = 0
+            var skippedDuplicates = 0
+            val existing = providers.value
+            val format = settings.value.preferredStreamFormat
+            payload.providers.forEach { entry ->
+                val pType = when (entry.type.uppercase(Locale.US)) {
+                    "XTREAM", "XTREAM_CODES" -> ProviderType.XTREAM
+                    "STALKER", "STALKER_MAG", "MAG" -> ProviderType.STALKER
+                    else -> ProviderType.M3U
+                }
+                val isDuplicate = existing.any {
+                    it.type == pType &&
+                        it.url.equals(entry.url.trim(), ignoreCase = true) &&
+                        it.username.equals(entry.username.trim(), ignoreCase = true) &&
+                        it.macAddress.equals(entry.macAddress.trim(), ignoreCase = true)
+                }
+                if (isDuplicate) {
+                    skippedDuplicates++
+                } else {
+                    val stb = StbModel.entries.firstOrNull { it.name.equals(entry.stbModel, ignoreCase = true) }
+                        ?: StbModel.MAG254
+                    val entity = ProviderEntity(
+                        name = entry.name.ifBlank { pType.label },
+                        type = pType,
+                        url = entry.url.trim(),
+                        username = entry.username.trim(),
+                        password = entry.password,
+                        macAddress = entry.macAddress.trim().uppercase(Locale.US),
+                        stbModel = stb,
+                        epgUrl = entry.epgUrl.trim()
+                    )
+                    val res = repository.addAndSyncProvider(entity, null, format)
+                    if (res.isSuccess) importedProviders++
+                }
+            }
+            // Restore cross-platform theme/language preferences if recognized
+            val targetAccent = AccentTheme.entries.firstOrNull { it.name.equals(payload.accentTheme, ignoreCase = true) }
+            val targetSurface = SurfaceStyle.entries.firstOrNull { it.name.equals(payload.surfaceStyle, ignoreCase = true) }
+            val targetLang = payload.appLanguage.trim().takeIf { it.isNotBlank() }
+            if (targetAccent != null || targetSurface != null || targetLang != null) {
+                preferencesRepository.update { cur ->
+                    cur.copy(
+                        accentTheme = targetAccent ?: cur.accentTheme,
+                        surfaceStyle = targetSurface ?: cur.surfaceStyle,
+                        appLanguage = targetLang ?: cur.appLanguage
+                    )
+                }
+            }
+            val dupNote = if (skippedDuplicates > 0) " ($skippedDuplicates already present)" else ""
+            showStatus("Imported VTX1 (${payload.sourcePlatform}): $importedProviders new sources synced$dupNote")
+        }
+    }
+
     // Settings
     fun setAccentTheme(theme: AccentTheme) = viewModelScope.launch {
         preferencesRepository.update { it.copy(accentTheme = theme) }
@@ -2314,6 +3276,94 @@ class VortixViewModel(
 
     fun setAutoFrameRate(enabled: Boolean) = viewModelScope.launch {
         preferencesRepository.update { it.copy(autoFrameRateEnabled = enabled) }
+    }
+
+    fun setNonSeamlessAutoFrameRate(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(nonSeamlessAutoFrameRate = enabled) }
+    }
+
+    fun setAutoTuneReminders(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(autoTuneReminders = enabled) }
+    }
+
+    fun setLowRamMode(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(lowRamMode = enabled) }
+        appContext?.let { com.example.VortixApplication.persistLowRamFlag(it, enabled) }
+        showStatus(
+            if (enabled) "Low-RAM mode enabled (animations & EPG preview disabled)"
+            else "Low-RAM mode disabled"
+        )
+    }
+
+    fun saveNasShareConfig(
+        url: String,
+        username: String,
+        password: String,
+        autoUploadDvr: Boolean,
+        autoUploadBackup: Boolean
+    ) = viewModelScope.launch {
+        preferencesRepository.update {
+            it.copy(
+                nasShareUrl = url.trim(),
+                nasShareUsername = username.trim(),
+                nasSharePassword = password,
+                nasAutoUploadDvr = autoUploadDvr,
+                nasAutoUploadBackup = autoUploadBackup
+            )
+        }
+        showStatus("NAS share settings saved")
+    }
+
+    fun testNasShareConnection(url: String, username: String, password: String) = viewModelScope.launch {
+        _nasStatusText.value = "Testing NAS share…"
+        effectiveNasClient.testShareConnection(url, username, password)
+            .onSuccess { msg ->
+                _nasStatusText.value = msg
+                showStatus(msg)
+            }
+            .onFailure { err ->
+                val msg = err.message ?: "NAS share unreachable"
+                _nasStatusText.value = msg
+                showStatus(msg)
+            }
+    }
+
+    fun uploadBackupToNasNow(url: String, username: String, password: String) = viewModelScope.launch {
+        _nasStatusText.value = "Uploading backup to NAS…"
+        val json = runCatching { backupManager.exportToJson() }.getOrElse { err ->
+            val msg = "Backup export failed: ${err.message}"
+            _nasStatusText.value = msg
+            showStatus(msg)
+            return@launch
+        }
+        effectiveNasClient.uploadBackupJson(url, username, password, json)
+            .onSuccess { msg ->
+                _nasStatusText.value = msg
+                showStatus(msg)
+            }
+            .onFailure { err ->
+                val msg = err.message ?: "NAS upload failed"
+                _nasStatusText.value = msg
+                showStatus(msg)
+            }
+    }
+
+    fun exportDebugReport(uri: Uri) = viewModelScope.launch {
+        val ctx = appContext ?: return@launch
+        val report = DiagnosticLogExporter.buildSanitizedReport(
+            context = ctx,
+            settings = settings.value,
+            providers = providers.value,
+            drmCapabilities = deviceDrmCapabilities.value,
+            includeLogcat = true
+        )
+        DiagnosticLogExporter.exportReportToUri(ctx, uri, report)
+            .onSuccess { bytes ->
+                showStatus("Exported sanitized debug report (${bytes / 1024} KB)")
+            }
+            .onFailure { err ->
+                showStatus("Debug export failed: ${err.message}")
+            }
     }
 
     fun setPreferHardwareDecoding(enabled: Boolean) = viewModelScope.launch {
@@ -2438,6 +3488,53 @@ class VortixViewModel(
         preferencesRepository.update { it.copy(tmdbApiKey = apiKey.trim()) }
     }
 
+    fun testOnlineSubtitleSearch(freeEnabled: Boolean, apiKeyInput: String) = viewModelScope.launch {
+        val client = onlineSubtitleClient ?: return@launch
+        val key = apiKeyInput.trim().ifBlank { settings.value.openSubtitlesApiKey.trim() }
+        if (!freeEnabled && key.isBlank()) {
+            showStatus("Enable Free Online Search or enter an OpenSubtitles API key")
+            return@launch
+        }
+        showStatus("Testing online subtitle search…")
+        client.testSubtitleSearch(
+            freeProvidersEnabled = freeEnabled,
+            openSubtitlesApiKey = key,
+            languageCode = settings.value.preferredSubtitleLanguage.ifBlank { "en" }
+        ).onSuccess { (provider, count) ->
+            if (count > 0) {
+                showStatus("Subtitles OK ✓ Found $count tracks via $provider")
+            } else {
+                showStatus("Connected to $provider — no tracks returned for test query")
+            }
+        }.onFailure { err ->
+            showStatus("Subtitle test failed: ${err.message ?: "Network error"}")
+        }
+    }
+
+    fun testTmdbConnection(apiKeyInput: String = "") = viewModelScope.launch {
+        val client = tmdbMetadataClient ?: return@launch
+        val key = apiKeyInput.trim().ifBlank { settings.value.tmdbApiKey.trim() }
+        if (key.isBlank()) {
+            showStatus("Enter a TMDB API key first (or using free Cinemeta fallback)")
+            return@launch
+        }
+        showStatus("Testing TMDB API key…")
+        client.fetchMetadata(
+            rawTitle = "Inception",
+            yearHint = "2010",
+            isSeries = false,
+            apiKey = key
+        ).onSuccess { meta ->
+            if (meta != null && meta.posterUrl.contains("tmdb.org")) {
+                showStatus("TMDB Connected ✓ Inception (${meta.year.ifBlank { "2010" }}) ★ ${meta.rating}")
+            } else {
+                showStatus("TMDB key rejected — fell back to Cinemeta")
+            }
+        }.onFailure { err ->
+            showStatus("TMDB test failed: ${err.message}")
+        }
+    }
+
     fun setTmdbEnrichmentEnabled(enabled: Boolean) = viewModelScope.launch {
         preferencesRepository.update { it.copy(tmdbEnrichmentEnabled = enabled) }
     }
@@ -2465,9 +3562,9 @@ class VortixViewModel(
         val client = traktSyncClient ?: return
         val cid = clientIdInput.trim().ifBlank { settings.value.traktClientId.trim() }
         val csec = clientSecretInput.trim().ifBlank { settings.value.traktClientSecret.trim() }
-        if (cid.isEmpty() || csec.isEmpty()) {
-            _traktStatusText.value = "Enter Trakt Client ID & Secret first"
-            showStatus("Enter Trakt Client ID & Secret first")
+        if (cid.isEmpty()) {
+            _traktStatusText.value = "Enter Trakt Client ID first"
+            showStatus("Enter Trakt Client ID first")
             return
         }
         traktPollJob?.cancel()
@@ -2616,6 +3713,100 @@ class VortixViewModel(
         preferencesRepository.update { it.copy(confirmBackToExit = enabled) }
     }
 
+    fun setShowAllPlaylistsCategory(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(showAllPlaylistsCategory = enabled) }
+    }
+
+    fun setShowFavoritesCategory(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(showFavoritesCategory = enabled) }
+    }
+
+    fun setShowAllChannelsCategory(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(showAllChannelsCategory = enabled) }
+    }
+
+    fun setGroupsSortMode(mode: LiveSortMode) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(groupsSortMode = mode) }
+    }
+
+    fun setChannelsSortMode(mode: LiveSortMode) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(channelsSortMode = mode) }
+    }
+
+    fun setChannelNameEditorEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(channelNameEditorEnabled = enabled) }
+    }
+
+    fun setChannelPrefixesToRemove(csv: String) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(channelPrefixesToRemove = csv) }
+    }
+
+    fun setChannelSuffixesToRemove(csv: String) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(channelSuffixesToRemove = csv) }
+    }
+
+    fun setRecentChannelsCount(count: Int) = viewModelScope.launch {
+        val clamped = count.coerceIn(1, 30)
+        preferencesRepository.update { it.copy(recentChannelsCount = clamped) }
+        _recentChannels.value = _recentChannels.value.take(clamped)
+    }
+
+    fun setHistoryRetentionDays(days: Int) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(historyRetentionDays = days.coerceIn(1, 90)) }
+    }
+
+    fun setHistoryMinWatchSeconds(seconds: Int) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(historyMinWatchSeconds = seconds.coerceIn(1, 300)) }
+    }
+
+    fun setRequirePinForSettings(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(requirePinForSettings = enabled) }
+    }
+
+    fun setRequirePinForChannelOptions(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(requirePinForChannelOptions = enabled) }
+    }
+
+    fun setFocusHighlightColorHex(colorHex: Long) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(focusHighlightColorHex = colorHex) }
+    }
+
+    fun setUiFontScale(scale: Float) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(uiFontScale = scale.coerceIn(0.85f, 1.35f)) }
+    }
+
+    fun setOverlayTransparency(alpha: Float) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(overlayTransparency = alpha.coerceIn(0.35f, 1.0f)) }
+    }
+
+    fun setSidebarOrderCsv(csv: String) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(sidebarOrderCsv = csv.trim()) }
+    }
+
+    fun setUpdateEpgOnPlaylistChange(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(updateEpgOnPlaylistChange = enabled) }
+    }
+
+    fun setAudioPassthroughEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(audioPassthroughEnabled = enabled) }
+    }
+
+    fun setExternalPlayerMode(mode: ExternalPlayerMode) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(externalPlayerMode = mode) }
+    }
+
+    fun setDvrFolderTreeUri(uriString: String) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(dvrFolderTreeUri = uriString.trim()) }
+    }
+
+    fun setDvrStartPaddingMinutes(minutes: Int) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(dvrStartPaddingMinutes = minutes.coerceIn(0, 30)) }
+    }
+
+    fun setDvrEndPaddingMinutes(minutes: Int) = viewModelScope.launch {
+        preferencesRepository.update { it.copy(dvrEndPaddingMinutes = minutes.coerceIn(0, 60)) }
+    }
+
     companion object {
         private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000
         private val separatorBannerRegex = Regex("""^[#=*|\-~_•●◆■]{3,}.*[#=*|\-~_•●◆■]{3,}$""")
@@ -2669,7 +3860,13 @@ class VortixViewModel(
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
             backupManager.exportToUri(uri)
-                .onSuccess { showStatus("Backup exported (${it.providersCount} sources, ${it.favoritesCount} favorites)") }
+                .onSuccess {
+                    showStatus("Backup exported (${it.providersCount} sources, ${it.favoritesCount} favorites)")
+                    val cfg = settings.value
+                    if (cfg.nasAutoUploadBackup && cfg.nasShareUrl.isNotBlank()) {
+                        uploadBackupToNasNow(cfg.nasShareUrl, cfg.nasShareUsername, cfg.nasSharePassword)
+                    }
+                }
                 .onFailure { showStatus("Backup failed: ${it.message}") }
         }
     }
@@ -2696,7 +3893,8 @@ class VortixViewModel(
                 appContext = container.appContext,
                 tmdbMetadataClient = container.tmdbMetadataClient,
                 traktSyncClient = container.traktSyncClient,
-                cloudSyncClient = container.cloudSyncClient
+                cloudSyncClient = container.cloudSyncClient,
+                nasShareClient = container.nasShareClient
             ) as T
         }
     }
