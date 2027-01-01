@@ -3,6 +3,12 @@
 All notable changes to **VortixTV for Android TV, Tablet & Phone** are documented here.
 The release workflow automatically extracts the matching `## [vX.Y.Z]` section into GitHub Release notes and the in-app **Settings → Updates** card.
 
+## [v1.3.1] - 2027-01-01
+- **📱 New Phone & Tablet Launcher Icon**: Introduced a new luminous cyan-to-magenta vortex play icon with the Play triangle placed dead-center in every launcher mask (circle, squircle, rounded square).
+- **✨ Clean Adaptive Layers**: The artwork background was removed into a true transparent foreground over a seamless deep-midnight gradient, so adaptive icon parallax has no seams or dark halos.
+- **🎨 Material You Themed Icon**: Added a crisp white monochrome silhouette for Android 13+ themed launcher icons, and regenerated all legacy `mdpi`–`xxxhdpi` square & round icons.
+- The Android TV banner and in-app brand mark are unchanged.
+
 ## [v1.3.0] - 2027-01-01
 - **🎨 Refined Studio Design, Black OLED & Unified VortixTV Branding**: Replaced the legacy backdrop with a clean matte obsidian studio canvas, added true `#000000` **Black OLED** alongside **Liquid Glass** & **Classic Dark** with live 3-up preview cards, redesigned **Settings** with Swiss-modernist grouping and TV click-to-cycle pills, introduced a bold full-frame Android TV launcher banner & adaptive icons, and matched the in-app **VORTIX TV** mark cleanly to the active accent color.
 - **⚡ Automatic TS → HLS Failover, Adaptive Seek & Non-Seamless HDMI AFR**: Added automatic one-shot `.ts` → `.m3u8` failover across all 4 playback engines (Fullscreen Player, Mini-Player, EPG Preview, and Multi-View), progressive hold-to-seek acceleration (`10s → 30s → 2m → 5m`), `0–9` percentage timeline jump on VOD/Series, optional **Non-Seamless HDMI Refresh Mode** (`23.976 / 24 / 25 / 29.97 / 50 / 59.94 / 60 Hz`), `0.5x–2.0x` VOD/Series/Catch-Up playback speed, and one-click live program **↺ Restart**.
