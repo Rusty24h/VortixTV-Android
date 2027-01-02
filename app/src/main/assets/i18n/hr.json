@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Ostani uključen (+15 min)",
   "and_sleep_cancel": "Otkaži mjerač",
   "and_sleep_stop_now": "Zaustavi odmah",
-  "and_mv_conn_limit": "Dosegnuto je ograničenje veza pružatelja usluge"
+  "and_mv_conn_limit": "Dosegnuto je ograničenje veza pružatelja usluge",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Istječe ⁨{date}⁩",
+  "settings_connections": "Veze ⁨{n}⁩",
+  "settings_remove_playlist": "Izbrisati ovaj popis za reprodukciju?"
 }

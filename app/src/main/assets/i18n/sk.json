@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Nevypínať (+15 min)",
   "and_sleep_cancel": "Zrušiť časovač",
   "and_sleep_stop_now": "Zastaviť teraz",
-  "and_mv_conn_limit": "Dosiahnutý limit pripojení poskytovateľa"
+  "and_mv_conn_limit": "Dosiahnutý limit pripojení poskytovateľa",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Platnosť do ⁨{date}⁩",
+  "settings_connections": "Pripojenia ⁨{n}⁩",
+  "settings_remove_playlist": "Odstrániť tento zoznam?"
 }

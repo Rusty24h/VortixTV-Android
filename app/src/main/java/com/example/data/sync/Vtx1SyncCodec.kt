@@ -8,7 +8,6 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Locale
-import java.util.zip.Deflater
 import java.util.zip.GZIPInputStream
 import java.util.zip.Inflater
 
@@ -38,16 +37,18 @@ data class Vtx1ProviderEntry(
  * Portable cross-platform `VTX1:` sync code codec compatible across VortixTV
  * Tizen TV, Windows, and Android builds.
  *
- * Encodes compact UTF-8 JSON compressed with standard zlib (`Deflater`) and
- * URL-safe Base64 (no padding) prefixed with `VTX1:`. Decodes both zlib/deflate/gzip
- * compressed and plain UTF-8 JSON payloads, with flexible cross-platform field aliases.
+ * Windows and Tizen read plain Base64-encoded UTF-8 JSON with source profiles.
+ * Continue accepting legacy Android zlib, raw deflate, gzip and URL-safe codes.
  */
 object Vtx1SyncCodec {
 
     const val PREFIX = "VTX1:"
 
     private const val MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024 // 4 MB safety ceiling
-    private const val BASE64_URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    private val themeNames = mapOf(
+        "CLASSIC_BLUE" to "blue", "ROYAL_PURPLE" to "purple", "CYBER_CYAN" to "cyan",
+        "EMERALD_GREEN" to "green", "CRIMSON_RED" to "red", "GOLD_AMBER" to "amber", "ROSE_QUARTZ" to "rose"
+    )
 
     private val BASE64_DECODE_TABLE = IntArray(128) { -1 }.apply {
         for (c in 'A'..'Z') this[c.code] = c - 'A'
@@ -65,22 +66,37 @@ object Vtx1SyncCodec {
             put("sourcePlatform", payload.sourcePlatform)
             put("exportedAtMs", payload.exportedAtMs)
 
-            val providersArray = JSONArray()
-            for (provider in payload.providers) {
-                providersArray.put(
-                    JSONObject().apply {
-                        put("name", provider.name)
-                        put("type", provider.type)
-                        put("url", provider.url)
-                        put("username", provider.username)
-                        put("password", provider.password)
-                        put("macAddress", provider.macAddress)
-                        put("stbModel", provider.stbModel)
-                        put("epgUrl", provider.epgUrl)
+            val profiles = JSONArray()
+            for ((index, provider) in payload.providers.withIndex()) {
+                val type = provider.type.lowercase(Locale.US)
+                profiles.put(JSONObject().apply {
+                    put("id", "android_${index + 1}")
+                    put("name", provider.name)
+                    put("type", type)
+                    put("epgUrl", provider.epgUrl)
+                    // Keep the aliases older Android importers use.
+                    put("url", provider.url)
+                    when (type) {
+                        "m3u" -> put("m3uUrl", provider.url)
+                        "xtream" -> {
+                            put("xtreamUrl", provider.url)
+                            put("xtreamUser", provider.username)
+                            put("xtreamPass", provider.password)
+                            put("username", provider.username)
+                            put("password", provider.password)
+                        }
+                        "stalker" -> {
+                            put("portal", provider.url)
+                            put("mac", provider.macAddress)
+                            put("magModel", provider.stbModel)
+                            put("stbModel", provider.stbModel)
+                        }
                     }
-                )
+                })
             }
-            put("providers", providersArray)
+            put("profiles", profiles)
+            if (profiles.length() > 0) put("activeProfileId", "android_1")
+            themeNames[payload.accentTheme]?.let { put("theme", it) }
 
             val favoritesArray = JSONArray()
             for (title in payload.favoriteTitles) {
@@ -94,8 +110,7 @@ object Vtx1SyncCodec {
         }
 
         val jsonBytes = root.toString().toByteArray(Charsets.UTF_8)
-        val compressed = deflateZlib(jsonBytes)
-        return PREFIX + encodeBase64UrlNoPadding(compressed)
+        return PREFIX + android.util.Base64.encodeToString(jsonBytes, android.util.Base64.NO_WRAP)
     }
 
     fun decode(rawCode: String): Result<Vtx1SyncPayload> = runCatching {
@@ -169,22 +184,29 @@ object Vtx1SyncCodec {
             default = 0L
         )
 
+        val storage = root.optJSONObject("storage")
         val providersArray = root.optArrayAliases("providers", "profiles", "sources", "playlists")
+            ?: storage?.optString("cfg_profiles")?.takeIf { it.isNotBlank() }?.let { JSONArray(it) }
         val providers = ArrayList<Vtx1ProviderEntry>(providersArray?.length() ?: 0)
         if (providersArray != null) {
             for (i in 0 until providersArray.length()) {
                 val obj = providersArray.optJSONObject(i) ?: continue
                 val name = obj.optStringAliases("name", "title", "label", "profileName", default = "")
+                val rawType = obj.optStringAliases("type", "providerType", "mode", "kind", default = "")
+                val primaryKey = when (rawType.lowercase(Locale.US)) {
+                    "xtream", "xc" -> "xtreamUrl"
+                    "stalker", "mag" -> "portal"
+                    else -> "m3uUrl"
+                }
                 val url = obj.optStringAliases(
-                    "url", "portalUrl", "m3uUrl", "serverUrl", "playlistUrl", "host",
+                    primaryKey, "url", "portalUrl", "m3uUrl", "serverUrl", "playlistUrl", "host", "portal", "xtreamUrl",
                     default = ""
                 )
-                val username = obj.optStringAliases("username", "user", "login", default = "")
-                val password = obj.optStringAliases("password", "pass", "pwd", default = "")
+                val username = obj.optStringAliases("xtreamUser", "username", "user", "login", default = "")
+                val password = obj.optStringAliases("xtreamPass", "password", "pass", "pwd", default = "")
                 val macAddress = obj.optStringAliases("macAddress", "mac", "mac_address", "stbMac", default = "")
-                val stbModel = obj.optStringAliases("stbModel", "stb_model", "stbType", "model", default = "MAG254")
+                val stbModel = obj.optStringAliases("magModel", "stbModel", "stb_model", "stbType", "model", default = "MAG254")
                 val epgUrl = obj.optStringAliases("epgUrl", "epg_url", "xmltvUrl", "epg", default = "")
-                val rawType = obj.optStringAliases("type", "providerType", "mode", "kind", default = "")
                 val normalizedType = normalizeProviderType(
                     rawType = rawType,
                     macAddress = macAddress,
@@ -227,6 +249,11 @@ object Vtx1SyncCodec {
 
         val accentTheme = root.optStringAliases("accentTheme", "accent", "themeAccent", default = "")
             .ifEmpty { settingsObj?.optStringAliases("accentTheme", "accent", "themeAccent", default = "").orEmpty() }
+
+            .ifEmpty {
+                val theme = root.optString("theme").ifBlank { storage?.optString("cfg_theme").orEmpty() }
+                themeNames.entries.firstOrNull { it.value == theme }?.key.orEmpty()
+            }
 
         val surfaceStyle = root.optStringAliases("surfaceStyle", "surface", "themeSurface", default = "")
             .ifEmpty { settingsObj?.optStringAliases("surfaceStyle", "surface", "themeSurface", default = "").orEmpty() }
@@ -335,27 +362,6 @@ object Vtx1SyncCodec {
         return String(bytes, offset, bytes.size - offset, Charsets.UTF_8)
     }
 
-    private fun deflateZlib(input: ByteArray): ByteArray {
-        val deflater = Deflater(Deflater.DEFAULT_COMPRESSION)
-        try {
-            deflater.setInput(input)
-            deflater.finish()
-            val out = ByteArrayOutputStream(input.size.coerceAtLeast(64))
-            val buffer = ByteArray(4096)
-            while (!deflater.finished()) {
-                val written = deflater.deflate(buffer)
-                if (written > 0) {
-                    out.write(buffer, 0, written)
-                } else if (deflater.needsInput()) {
-                    break
-                }
-            }
-            return out.toByteArray()
-        } finally {
-            deflater.end()
-        }
-    }
-
     private fun inflateBounded(compressed: ByteArray, nowrap: Boolean): ByteArray {
         val inflater = Inflater(nowrap)
         try {
@@ -408,35 +414,6 @@ object Vtx1SyncCodec {
     /**
      * Pure Kotlin RFC 4648 URL-safe Base64 encoder (no padding, no line wraps).
      * Works identically on Android API 24+, Robolectric, and plain JVM unit tests.
-     */
-    private fun encodeBase64UrlNoPadding(bytes: ByteArray): String {
-        if (bytes.isEmpty()) return ""
-        val out = StringBuilder(((bytes.size + 2) / 3) * 4)
-        var i = 0
-        while (i < bytes.size) {
-            val b0 = bytes[i].toInt() and 0xFF
-            out.append(BASE64_URL_ALPHABET[b0 ushr 2])
-            if (i + 1 < bytes.size) {
-                val b1 = bytes[i + 1].toInt() and 0xFF
-                out.append(BASE64_URL_ALPHABET[((b0 and 0x03) shl 4) or (b1 ushr 4)])
-                if (i + 2 < bytes.size) {
-                    val b2 = bytes[i + 2].toInt() and 0xFF
-                    out.append(BASE64_URL_ALPHABET[((b1 and 0x0F) shl 2) or (b2 ushr 6)])
-                    out.append(BASE64_URL_ALPHABET[b2 and 0x3F])
-                } else {
-                    out.append(BASE64_URL_ALPHABET[(b1 and 0x0F) shl 2])
-                }
-            } else {
-                out.append(BASE64_URL_ALPHABET[(b0 and 0x03) shl 4])
-            }
-            i += 3
-        }
-        return out.toString()
-    }
-
-    /**
-     * Pure Kotlin RFC 4648 Base64 decoder accepting both URL-safe (`-`, `_`) and
-     * standard (`+`, `/`) alphabets with or without `=` padding.
      */
     private fun decodeBase64Flexible(input: String): ByteArray {
         val clean = input.trimEnd('=')

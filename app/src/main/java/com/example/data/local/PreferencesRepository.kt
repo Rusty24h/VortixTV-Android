@@ -105,6 +105,7 @@ class PreferencesRepository(private val context: Context) {
         val FOCUS_HIGHLIGHT_COLOR_HEX = longPreferencesKey("focus_highlight_color_hex")
         val UI_FONT_SCALE = floatPreferencesKey("ui_font_scale")
         val OVERLAY_TRANSPARENCY = floatPreferencesKey("overlay_transparency")
+        val HOME_LAYOUT = stringPreferencesKey("home_layout")
         val SIDEBAR_ORDER_CSV = stringPreferencesKey("sidebar_order_csv")
         val UPDATE_EPG_ON_PLAYLIST_CHANGE = booleanPreferencesKey("update_epg_on_playlist_change")
         val AUDIO_PASSTHROUGH_ENABLED = booleanPreferencesKey("audio_passthrough_enabled")
@@ -139,7 +140,7 @@ class PreferencesRepository(private val context: Context) {
                 ?: SurfaceStyle.LIQUID_GLASS,
             parentalPin = prefs[Keys.PARENTAL_PIN] ?: "",
             parentalLockEnabled = prefs[Keys.PARENTAL_LOCK_ENABLED] ?: false,
-            zapDebounceMs = prefs[Keys.ZAP_DEBOUNCE_MS] ?: 350,
+            zapDebounceMs = prefs[Keys.ZAP_DEBOUNCE_MS] ?: 150,
             bufferProfile = prefs[Keys.BUFFER_PROFILE]?.let { runCatching { BufferProfile.valueOf(it) }.getOrNull() }
                 ?: BufferProfile.BALANCED,
             subtitleEncoding = prefs[Keys.SUBTITLE_ENCODING]?.let { runCatching { SubtitleEncoding.valueOf(it) }.getOrNull() }
@@ -225,6 +226,7 @@ class PreferencesRepository(private val context: Context) {
             focusHighlightColorHex = prefs[Keys.FOCUS_HIGHLIGHT_COLOR_HEX] ?: 0xFFFFFFFFL,
             uiFontScale = prefs[Keys.UI_FONT_SCALE] ?: 1.0f,
             overlayTransparency = prefs[Keys.OVERLAY_TRANSPARENCY] ?: 0.85f,
+            homeLayoutCsv = prefs[Keys.HOME_LAYOUT] ?: "",
             sidebarOrderCsv = prefs[Keys.SIDEBAR_ORDER_CSV] ?: "",
             updateEpgOnPlaylistChange = prefs[Keys.UPDATE_EPG_ON_PLAYLIST_CHANGE] ?: true,
             audioPassthroughEnabled = prefs[Keys.AUDIO_PASSTHROUGH_ENABLED] ?: false,
@@ -326,6 +328,7 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.FOCUS_HIGHLIGHT_COLOR_HEX] = settings.focusHighlightColorHex
             prefs[Keys.UI_FONT_SCALE] = settings.uiFontScale
             prefs[Keys.OVERLAY_TRANSPARENCY] = settings.overlayTransparency
+            prefs[Keys.HOME_LAYOUT] = settings.homeLayoutCsv
             prefs[Keys.SIDEBAR_ORDER_CSV] = settings.sidebarOrderCsv
             prefs[Keys.UPDATE_EPG_ON_PLAYLIST_CHANGE] = settings.updateEpgOnPlaylistChange
             prefs[Keys.AUDIO_PASSTHROUGH_ENABLED] = settings.audioPassthroughEnabled

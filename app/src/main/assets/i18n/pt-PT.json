@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Permanecer acordado (+15m)",
   "and_sleep_cancel": "Cancelar temporizador",
   "and_sleep_stop_now": "Parar agora",
-  "and_mv_conn_limit": "Limite de ligações do fornecedor atingido"
+  "and_mv_conn_limit": "Limite de ligações do fornecedor atingido",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Validade ⁨{date}⁩",
+  "settings_connections": "Ligações ⁨{n}⁩",
+  "settings_remove_playlist": "Eliminar esta lista de reprodução?"
 }

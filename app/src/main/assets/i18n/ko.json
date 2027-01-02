@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "계속 시청 (+15분)",
   "and_sleep_cancel": "타이머 취소",
   "and_sleep_stop_now": "지금 중지",
-  "and_mv_conn_limit": "공급자 동시 연결 한도에 도달했습니다"
+  "and_mv_conn_limit": "공급자 동시 연결 한도에 도달했습니다",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "만료일 ⁨{date}⁩",
+  "settings_connections": "연결 수 ⁨{n}⁩",
+  "settings_remove_playlist": "이 재생목록을 삭제하시겠습니까?"
 }

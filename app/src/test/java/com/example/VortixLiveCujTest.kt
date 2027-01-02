@@ -1,6 +1,8 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsSelected
+import com.example.data.model.StreamOutputFormat
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -87,7 +89,7 @@ class VortixLiveCujTest {
         }
 
         // 3. We are now on SETTINGS: exercise all Settings sections including Startup & Sync, Updates & About
-        for (sectionName in listOf("SOURCES", "STARTUP", "APPEARANCE", "PLAYBACK", "EPG", "REMOTE", "SUBTITLES", "PARENTAL", "BACKUP", "UPDATES", "ABOUT")) {
+        for (sectionName in listOf("SOURCES", "PLAYBACK", "EPG", "SUBTITLES", "REMOTE", "PARENTAL", "APPEARANCE", "LANGUAGE", "STARTUP", "SERVICES", "BACKUP", "UPDATES", "ABOUT")) {
             composeRule.onNodeWithTag("settings_section_$sectionName").performClick()
             composeRule.waitForIdle()
         }
@@ -103,14 +105,27 @@ class VortixLiveCujTest {
         composeRule.onNodeWithTag("settings_section_PLAYBACK").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_ffmpeg_status").assertIsDisplayed()
+        composeRule.onNodeWithTag("picker_stream_fmt_HLS").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("stream_fmt_HLS").assertIsSelected()
+        composeRule.onNodeWithTag("stream_fmt_MPEG_TS").performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            viewModel.settings.value.preferredStreamFormat == StreamOutputFormat.MPEG_TS
+        }
+        composeRule.onNodeWithTag("picker_stream_fmt_MPEG_TS").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("stream_fmt_MPEG_TS").assertIsSelected()
+        composeRule.onNodeWithTag("stream_fmt_HLS").performClick()
         composeRule.onNodeWithTag("settings_section_UPDATES").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_check_updates_button").assertIsDisplayed()
 
-        // 4. Open Add Source dialog via Settings -> Sources & verify Trakt panel exists
+        composeRule.onNodeWithTag("settings_section_SERVICES").performClick()
+        composeRule.onNodeWithTag("settings_trakt_panel").assertIsDisplayed()
+
+        // 4. Open Add Source dialog via Settings -> Sources
         composeRule.onNodeWithTag("settings_section_SOURCES").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_trakt_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_add_source").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("source_name_input").assertIsDisplayed()

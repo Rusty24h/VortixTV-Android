@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "继续播放 (+15分钟)",
   "and_sleep_cancel": "取消定时",
   "and_sleep_stop_now": "立即停止",
-  "and_mv_conn_limit": "已达到服务商连接数上限"
+  "and_mv_conn_limit": "已达到服务商连接数上限",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "到期日期 ⁨{date}⁩",
+  "settings_connections": "连接数 ⁨{n}⁩",
+  "settings_remove_playlist": "删除此播放列表？"
 }

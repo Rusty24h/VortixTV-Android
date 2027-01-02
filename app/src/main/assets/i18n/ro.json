@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Rămâi activ (+15 min)",
   "and_sleep_cancel": "Anulează temporizatorul",
   "and_sleep_stop_now": "Oprește acum",
-  "and_mv_conn_limit": "Limita de conexiuni a furnizorului a fost atinsă"
+  "and_mv_conn_limit": "Limita de conexiuni a furnizorului a fost atinsă",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Expiră ⁨{date}⁩",
+  "settings_connections": "Conexiuni ⁨{n}⁩",
+  "settings_remove_playlist": "Ștergi această listă de redare?"
 }

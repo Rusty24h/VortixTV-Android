@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Manatiling Gising (+15m)",
   "and_sleep_cancel": "Kanselahin ang Timer",
   "and_sleep_stop_now": "Ihinto Ngayon",
-  "and_mv_conn_limit": "Naabot na ang Limitasyon ng Koneksyon ng Provider"
+  "and_mv_conn_limit": "Naabot na ang Limitasyon ng Koneksyon ng Provider",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Mag-e-expire ⁨{date}⁩",
+  "settings_connections": "Mga koneksyon ⁨{n}⁩",
+  "settings_remove_playlist": "I-delete ang playlist na ito?"
 }

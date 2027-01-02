@@ -17,8 +17,8 @@ android {
     applicationId = "com.rusty24h.vortixtv"
     minSdk = 24
     targetSdk = 37
-    versionCode = 9
-    versionName = "1.3.1"
+    versionCode = 10
+    versionName = "1.4.0"
 
     val localEnvProps = Properties().apply {
       val envFile = rootProject.file(".env")
@@ -65,6 +65,12 @@ android {
     }
     debug {
       signingConfig = signingConfigs.getByName("debugConfig")
+    }
+    // Exercise the same optimized code as release on a disposable TV emulator.
+    create("benchmark") {
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("debugConfig")
+      matchingFallbacks += "release"
     }
   }
   compileOptions {

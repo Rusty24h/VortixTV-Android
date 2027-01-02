@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Maradjon ébren (+15 perc)",
   "and_sleep_cancel": "Időzítő törlése",
   "and_sleep_stop_now": "Leállítás most",
-  "and_mv_conn_limit": "Elérte a szolgáltató csatlakozási korlátját"
+  "and_mv_conn_limit": "Elérte a szolgáltató csatlakozási korlátját",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Lejárat ⁨{date}⁩",
+  "settings_connections": "Kapcsolatok ⁨{n}⁩",
+  "settings_remove_playlist": "Törli ezt a lejátszási listát?"
 }

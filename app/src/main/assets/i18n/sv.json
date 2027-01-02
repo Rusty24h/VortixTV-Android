@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Håll vaken (+15m)",
   "and_sleep_cancel": "Avbryt timer",
   "and_sleep_stop_now": "Stoppa nu",
-  "and_mv_conn_limit": "Leverantörens anslutningsgräns uppnådd"
+  "and_mv_conn_limit": "Leverantörens anslutningsgräns uppnådd",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Går ut ⁨{date}⁩",
+  "settings_connections": "Anslutningar ⁨{n}⁩",
+  "settings_remove_playlist": "Radera den här spellistan?"
 }

@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Ostani buden (+15 min)",
   "and_sleep_cancel": "Prekliči časovnik",
   "and_sleep_stop_now": "Ustavi zdaj",
-  "and_mv_conn_limit": "Dosežena je omejitev povezav ponudnika"
+  "and_mv_conn_limit": "Dosežena je omejitev povezav ponudnika",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Velja do ⁨{date}⁩",
+  "settings_connections": "Povezave ⁨{n}⁩",
+  "settings_remove_playlist": "Izbrišem ta seznam predvajanja?"
 }

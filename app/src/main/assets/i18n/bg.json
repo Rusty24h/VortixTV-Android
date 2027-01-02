@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Остани активен (+15 мин)",
   "and_sleep_cancel": "Отмени таймера",
   "and_sleep_stop_now": "Спри сега",
-  "and_mv_conn_limit": "Достигнат е лимитът за връзки на доставчика"
+  "and_mv_conn_limit": "Достигнат е лимитът за връзки на доставчика",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Валидност ⁨{date}⁩",
+  "settings_connections": "Връзки ⁨{n}⁩",
+  "settings_remove_playlist": "Да се изтрие ли този плейлист?"
 }

@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "繼續觀看 (+15分鐘)",
   "and_sleep_cancel": "取消計時器",
   "and_sleep_stop_now": "立即停止",
-  "and_mv_conn_limit": "已達到供應商連線數量上限"
+  "and_mv_conn_limit": "已達到供應商連線數量上限",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "到期日 ⁨{date}⁩",
+  "settings_connections": "連線數 ⁨{n}⁩",
+  "settings_remove_playlist": "刪除此播放清單？"
 }

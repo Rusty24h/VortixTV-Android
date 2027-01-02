@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Continua despert (+15m)",
   "and_sleep_cancel": "Cancel·la el temporitzador",
   "and_sleep_stop_now": "Atura ara",
-  "and_mv_conn_limit": "S'ha assolit el límit de connexions del proveïdor"
+  "and_mv_conn_limit": "S'ha assolit el límit de connexions del proveïdor",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Caducitat ⁨{date}⁩",
+  "settings_connections": "Connexions ⁨{n}⁩",
+  "settings_remove_playlist": "Vols suprimir aquesta llista?"
 }

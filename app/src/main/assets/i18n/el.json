@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Παραμονή σε λειτουργία (+15λ)",
   "and_sleep_cancel": "Ακύρωση Χρονοδιακόπτη",
   "and_sleep_stop_now": "Διακοπή Τώρα",
-  "and_mv_conn_limit": "Συμπληρώθηκε το Όριο Συνδέσεων Παρόχου"
+  "and_mv_conn_limit": "Συμπληρώθηκε το Όριο Συνδέσεων Παρόχου",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Λήξη ⁨{date}⁩",
+  "settings_connections": "Συνδέσεις ⁨{n}⁩",
+  "settings_remove_playlist": "Διαγραφή αυτής της λίστας αναπαραγωγής;"
 }

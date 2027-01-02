@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Açık Kal (+15 dk)",
   "and_sleep_cancel": "Zamanlayıcıyı İptal Et",
   "and_sleep_stop_now": "Şimdi Durdur",
-  "and_mv_conn_limit": "Sağlayıcı Bağlantı Sınırına Ulaşıldı"
+  "and_mv_conn_limit": "Sağlayıcı Bağlantı Sınırına Ulaşıldı",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Bitiş tarihi ⁨{date}⁩",
+  "settings_connections": "Bağlantılar ⁨{n}⁩",
+  "settings_remove_playlist": "Bu oynatma listesi silinsin mi?"
 }

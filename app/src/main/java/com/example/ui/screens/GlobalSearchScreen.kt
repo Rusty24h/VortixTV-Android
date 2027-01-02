@@ -39,17 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.example.R
 import com.example.data.model.CategoryEntity
 import com.example.data.model.ContentType
 import com.example.data.model.StreamItemEntity
@@ -66,11 +63,8 @@ import com.example.ui.components.VortixPillChip
 import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
 import com.example.ui.components.VortixTvIconButton
-import com.example.ui.components.formatRatingBadge
-import com.example.ui.theme.CatchUpSky
 import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
-import com.example.ui.theme.RatingGold
 import com.example.ui.theme.VortixMonoStyle
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -116,12 +110,12 @@ fun GlobalSearchScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = tr("and_global_search"),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                text = tr("mode_search"),
+                style = MaterialTheme.typography.headlineLarge,
                 color = Color.White
             )
             if (query.trim().length >= 2) {
-                VortixStatusBadge(tr("and_n_hits", "n" to results.totalCount), colors.accentGlow)
+                Text(tr("and_n_hits", "n" to results.totalCount), color = colors.textMuted, style = MaterialTheme.typography.bodyLarge)
             }
             if (results.isSearching || results.isSearchingRemote) {
                 CircularProgressIndicator(
@@ -232,7 +226,7 @@ fun GlobalSearchScreen(
 
         // Scope Filter Chips
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(GlobalSearchScope.entries, key = { it.name }) { s ->
@@ -346,7 +340,7 @@ fun GlobalSearchScreen(
                     }
                     item(key = "row_groups") {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(results.categories, key = { "gcat_${it.id}" }) { cat ->
@@ -355,7 +349,7 @@ fun GlobalSearchScreen(
                                     ContentType.VOD -> tr("mode_vod")
                                     ContentType.SERIES -> tr("mode_series")
                                     ContentType.RADIO -> tr("and_nav_radio")
-                                }.uppercase()
+                                }
                                 VortixGlassCard(
                                     onClick = { onOpenCategory(cat) },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -370,7 +364,7 @@ fun GlobalSearchScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.widthIn(max = 220.dp)
                                         )
-                                        VortixStatusBadge(catTypeBadge, colors.accentGlow)
+                                        Text(catTypeBadge, style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                                     }
                                 }
                             }
@@ -389,7 +383,7 @@ fun GlobalSearchScreen(
                         }
                         VortixGlassCard(
                             onClick = { onPlayLive(ch) },
-                            contentPadding = PaddingValues(10.dp),
+                            contentPadding = PaddingValues(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("search_live_${ch.id}")
@@ -409,16 +403,15 @@ fun GlobalSearchScreen(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (settings.showChannelNumbers && ch.channelNumber > 0) {
-                                            Text("#${ch.channelNumber}", style = VortixMonoStyle, color = colors.accentGlow)
+                                            Text(ch.channelNumber.toString(), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
                                         }
-                                        Text(ch.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(displayChannelTitle(ch, settings), style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     if (ch.categoryName.isNotBlank()) {
                                         Text(ch.categoryName, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 VortixDrmBadge(ch.drmScheme)
-                                VortixStatusBadge(tr("osd_live"), DrmEmerald)
                             }
                         }
                     }
@@ -433,7 +426,7 @@ fun GlobalSearchScreen(
                         EpgSearchResultCard(
                             hit = hit,
                             timeFmt = timeFmt,
-                            epgOffsetMs = epgOffsetMs,
+                            epgOffsetMs = hit.channel?.let { effectiveEpgOffsetMs(settings, it) } ?: epgOffsetMs,
                             onClick = { hit.channel?.let(onPlayLive) }
                         )
                     }
@@ -447,9 +440,6 @@ fun GlobalSearchScreen(
                     items(results.movies, key = { "svod_${it.id}" }) { movie ->
                         CinemaSearchResultCard(
                             item = movie,
-                            badgeText = tr("vod_type_movie").uppercase(),
-                            badgeColor = CatchUpSky,
-                            isSeries = false,
                             onClick = { onOpenCinema(movie) }
                         )
                     }
@@ -463,9 +453,6 @@ fun GlobalSearchScreen(
                     items(results.series, key = { "sser_${it.id}" }) { ser ->
                         CinemaSearchResultCard(
                             item = ser,
-                            badgeText = tr("mode_series").uppercase(),
-                            badgeColor = RatingGold,
-                            isSeries = true,
                             onClick = { onOpenCinema(ser) }
                         )
                     }
@@ -508,7 +495,7 @@ private fun EpgSearchResultCard(
 
     VortixGlassCard(
         onClick = onClick,
-        contentPadding = PaddingValues(10.dp),
+        contentPadding = PaddingValues(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("search_epg_${hit.program.id}")
@@ -546,15 +533,12 @@ private fun EpgSearchResultCard(
 @Composable
 private fun CinemaSearchResultCard(
     item: StreamItemEntity,
-    badgeText: String,
-    badgeColor: Color,
-    isSeries: Boolean,
     onClick: () -> Unit
 ) {
     val colors = LocalVortixColors.current
     VortixGlassCard(
         onClick = onClick,
-        contentPadding = PaddingValues(10.dp),
+        contentPadding = PaddingValues(12.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("search_cinema_${item.id}")
@@ -564,56 +548,24 @@ private fun CinemaSearchResultCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .width(42.dp)
-                    .height(63.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.canvasBackground)
-            ) {
-                val posterUrl = item.logoUrl.ifBlank { item.backdropUrl }
-                if (posterUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = posterUrl,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        error = painterResource(R.drawable.vortix_studio_backdrop),
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(colors.glassSurfaceElevated, colors.canvasBackground)
-                                )
-                            )
-                    ) {
-                        Icon(
-                            imageVector = if (isSeries) Icons.Default.Tv else Icons.Default.Movie,
-                            contentDescription = null,
-                            tint = colors.textMuted.copy(alpha = 0.55f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+            val cover = item.logoUrl.ifBlank { item.backdropUrl }
+            val thumbnail = Modifier.width(48.dp).height(72.dp).clip(RoundedCornerShape(4.dp))
+            if (cover.isBlank()) {
+                Box(thumbnail.background(colors.glassSurfaceElevated), contentAlignment = Alignment.Center) {
+                    Icon(if (item.contentType == ContentType.SERIES) Icons.Default.Tv else Icons.Default.Movie,
+                        contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
                 }
+            } else {
+                AsyncImage(model = cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = thumbnail)
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(item.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val formattedSearchRating = formatRatingBadge(item.rating)
-                val meta = buildList {
-                    if (item.year.isNotBlank()) add(item.year)
-                    if (formattedSearchRating.isNotEmpty()) add("★ $formattedSearchRating")
-                    if (item.categoryName.isNotBlank()) add(item.categoryName)
-                }.joinToString("  •  ")
-                if (meta.isNotEmpty()) {
-                    Text(meta, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(item.libraryTitle(), style = MaterialTheme.typography.titleMedium, color = Color.White,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val details = listOf(item.year, item.categoryName).filter { it.isNotBlank() }
+                if (details.isNotEmpty()) Text(details.joinToString("   ·   "), style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            VortixStatusBadge(badgeText, badgeColor)
+            LibraryRating(item.rating)
         }
     }
 }

@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Wakker blijven (+15m)",
   "and_sleep_cancel": "Timer annuleren",
   "and_sleep_stop_now": "Nu stoppen",
-  "and_mv_conn_limit": "Verbindingslimiet van provider bereikt"
+  "and_mv_conn_limit": "Verbindingslimiet van provider bereikt",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Vervalt ⁨{date}⁩",
+  "settings_connections": "Verbindingen ⁨{n}⁩",
+  "settings_remove_playlist": "Deze afspeellijst verwijderen?"
 }

@@ -9,7 +9,6 @@ import com.example.data.model.CategoryEntity
 import com.example.data.model.ContentType
 import com.example.data.model.CustomGroupEntity
 import com.example.data.model.CustomGroupMemberEntity
-import com.example.data.model.DrmScheme
 import com.example.data.model.DvrStatus
 import com.example.data.model.EpgProgramEntity
 import com.example.data.model.EpgSourceEntity
@@ -31,25 +30,26 @@ import com.example.data.remote.EnrichedMediaMetadata
 import com.example.data.remote.StalkerPortalClient
 import com.example.data.remote.XtreamCodesClient
 import com.example.data.sync.ScheduledDvrScheduler
-import com.example.player.VortixDrmEngine
+import com.example.data.util.ExperienceMetrics
 import java.io.ByteArrayInputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 class VortixRepository(
     private val context: Context,
@@ -70,6 +70,19 @@ class VortixRepository(
 
     private val _syncProgress = MutableStateFlow(SyncProgress())
     val syncProgress: StateFlow<SyncProgress> = _syncProgress.asStateFlow()
+
+    private val catalogSync = ProviderCatalogSync(
+        context = context,
+        database = database,
+        okHttpClient = okHttpClient,
+        syncOkHttpClient = syncOkHttpClient,
+        preferencesRepository = preferencesRepository,
+        xtreamClient = xtreamClient,
+        stalkerClient = stalkerClient,
+        progress = _syncProgress,
+        reconcileProviderCounts = { reconcileProviderCounts() },
+        syncExternalEpgSources = ::syncExternalEpgSources
+    )
 
     val providersFlow: Flow<List<ProviderEntity>> = database.providerDao().observeAll()
     val favoritesFlow: Flow<List<StreamItemEntity>> = database.streamDao().observeFavorites()
@@ -124,7 +137,7 @@ class VortixRepository(
         database.profileStreamStateDao().observeFavoritesForProfile(profileId)
 
     fun observeContinueWatchingForProfile(profileId: Long): Flow<List<StreamItemEntity>> =
-        database.profileStreamStateDao().observeContinueWatchingForProfile(profileId)
+        database.profileStreamStateDao().observeViewing(profileId).map { rows -> rows.map { it.item(profileId) } }
 
     fun observeCategories(type: ContentType, includeHidden: Boolean = false): Flow<List<CategoryEntity>> =
         database.categoryDao().observeByType(type, includeHidden)
@@ -139,6 +152,7 @@ class VortixRepository(
     ): Flow<List<StreamItemEntity>> {
         val q = query.trim()
         return when {
+            type == ContentType.LIVE && categoryExtId.isEmpty() && q.isEmpty() -> database.streamDao().observeLive(providerId)
             categoryExtId.isEmpty() && q.isEmpty() -> database.streamDao().observeByType(type, providerId)
             categoryExtId.isNotEmpty() && q.isEmpty() -> database.streamDao().observeByTypeAndCategory(type, categoryExtId, providerId)
             categoryExtId.isEmpty() -> database.streamDao().searchByType(type, q, providerId)
@@ -750,10 +764,10 @@ class VortixRepository(
         }
     }
 
-    suspend fun enrichStreamMetadata(item: StreamItemEntity, meta: EnrichedMediaMetadata): StreamItemEntity =
+    suspend fun enrichStreamMetadata(item: StreamItemEntity, meta: EnrichedMediaMetadata, refreshPoster: Boolean = false): StreamItemEntity =
         withContext(Dispatchers.IO) {
             val updated = item.copy(
-                logoUrl = item.logoUrl.ifBlank { meta.posterUrl },
+                logoUrl = if (refreshPoster && meta.posterUrl.isNotBlank()) meta.posterUrl else item.logoUrl.ifBlank { meta.posterUrl },
                 backdropUrl = item.backdropUrl.ifBlank { meta.backdropUrl.ifBlank { meta.posterUrl } },
                 plot = item.plot.ifBlank { meta.plot },
                 rating = item.rating.ifBlank { meta.rating },
@@ -844,7 +858,7 @@ class VortixRepository(
             }
             database.providerDao().update(merged)
             if (resyncAfterSave) {
-                syncProviderInternal(merged, null, liveFormat)
+                catalogSync.sync(merged, null, liveFormat)
             } else {
                 merged
             }
@@ -860,11 +874,19 @@ class VortixRepository(
     ): Result<ProviderEntity> =
         withContext(Dispatchers.IO) {
             runCatching {
+                if (ExperienceMetrics.benchmarking) {
+                    android.util.Log.d("VortixSync", "${provider.type} begin")
+                }
                 _syncProgress.value = SyncProgress(true, "Connecting", "Saving source configuration…", 0.05f)
                 val savedId = database.providerDao().insert(provider)
                 val persisted = provider.copy(id = savedId)
-                syncProviderInternal(persisted, localM3uUri, liveFormat)
+                catalogSync.sync(persisted, localM3uUri, liveFormat)
             }.onFailure { err ->
+                if (ExperienceMetrics.benchmarking) {
+                    // Exception messages and request URLs may include provider credentials.
+                    val http = Regex("""HTTP[ :]+([1-5]\d{2})""").find(err.message.orEmpty())?.groupValues?.get(1)
+                    android.util.Log.d("VortixSync", "${provider.type} failed cause=${err.javaClass.simpleName} http=${http ?: 0}")
+                }
                 _syncProgress.value = SyncProgress(
                     isSyncing = false,
                     stage = "Sync Failed",
@@ -924,320 +946,10 @@ class VortixRepository(
         liveFormat: StreamOutputFormat = StreamOutputFormat.HLS
     ): Result<ProviderEntity> = withContext(Dispatchers.IO) {
         runCatching {
-            syncProviderInternal(provider, null, liveFormat)
+            catalogSync.sync(provider, null, liveFormat)
         }.onFailure { err ->
             _syncProgress.value = SyncProgress(false, "Sync Failed", err.message ?: "Error", 0f, err.message)
         }
-    }
-
-    private data class CategorySnapshot(
-        val isPinned: Boolean,
-        val isHidden: Boolean,
-        val isLocked: Boolean,
-        val sortOrder: Int,
-        val customName: String
-    )
-
-    private data class StreamSnapshot(
-        val isFavorite: Boolean,
-        val isHidden: Boolean,
-        val customGroupName: String,
-        val customEpgChannelId: String,
-        val customLogoUrl: String,
-        val customTitle: String,
-        val epgOffsetMinutes: Int,
-        val preferredAudioLang: String,
-        val preferredSubtitleLang: String,
-        val preferredAspectMode: String,
-        val favoriteSortOrder: Int,
-        val isInWatchlist: Boolean,
-        val isWatched: Boolean,
-        val resumePositionMs: Long,
-        val durationMs: Long,
-        val lastWatchedAt: Long,
-        val sortOrder: Int,
-        val customGroupMemberships: List<Pair<Long, Int>>,
-        val profileStates: List<ProfileStreamStateEntity>
-    )
-
-    private suspend fun syncProviderInternal(
-        provider: ProviderEntity,
-        localM3uUri: Uri?,
-        liveFormat: StreamOutputFormat
-    ): ProviderEntity {
-        var updatedProvider = provider
-        var epgUrlToLoad = provider.epgUrl
-        val shouldUpdateEpg = runCatching { preferencesRepository.getCurrent().updateEpgOnPlaylistChange }
-            .getOrDefault(true)
-
-        // Snapshot user customizations across resyncs (categories, stream flags, custom group memberships & profile states)
-        val oldCategories = database.categoryDao().getByProvider(provider.id)
-        val catSnapByExt = HashMap<Pair<String, ContentType>, CategorySnapshot>(oldCategories.size)
-        val catSnapByName = HashMap<Pair<String, ContentType>, CategorySnapshot>(oldCategories.size)
-        for (c in oldCategories) {
-            val snap = CategorySnapshot(c.isPinned, c.isHidden, c.isLocked, c.sortOrder, c.customName)
-            catSnapByExt[c.externalId to c.contentType] = snap
-            catSnapByName[c.name.trim().lowercase(Locale.US) to c.contentType] = snap
-        }
-
-        val oldStreams = database.streamDao().getByProvider(provider.id)
-        val oldMembershipsByStream = database.customGroupDao()
-            .getMembershipsForProvider(provider.id)
-            .groupBy { it.streamId }
-        val oldProfileStatesByStream = database.profileStreamStateDao()
-            .getStatesForProvider(provider.id)
-            .groupBy { it.streamId }
-        val hasRelationalStateToRestore = oldMembershipsByStream.isNotEmpty() || oldProfileStatesByStream.isNotEmpty()
-
-        val streamSnapByExt = HashMap<Pair<String, ContentType>, StreamSnapshot>(oldStreams.size)
-        val streamSnapByTitle = HashMap<Pair<String, ContentType>, StreamSnapshot>(oldStreams.size)
-        for (s in oldStreams) {
-            val snap = StreamSnapshot(
-                isFavorite = s.isFavorite,
-                isHidden = s.isHidden,
-                customGroupName = s.customGroupName,
-                customEpgChannelId = s.customEpgChannelId,
-                customLogoUrl = s.customLogoUrl,
-                customTitle = s.customTitle,
-                epgOffsetMinutes = s.epgOffsetMinutes,
-                preferredAudioLang = s.preferredAudioLang,
-                preferredSubtitleLang = s.preferredSubtitleLang,
-                preferredAspectMode = s.preferredAspectMode,
-                favoriteSortOrder = s.favoriteSortOrder,
-                isInWatchlist = s.isInWatchlist,
-                isWatched = s.isWatched,
-                resumePositionMs = s.resumePositionMs,
-                durationMs = s.durationMs,
-                lastWatchedAt = s.lastWatchedAt,
-                sortOrder = s.sortOrder,
-                customGroupMemberships = oldMembershipsByStream[s.id]?.map { it.customGroupId to it.sortOrder }.orEmpty(),
-                profileStates = oldProfileStatesByStream[s.id].orEmpty()
-            )
-            if (s.externalId.isNotBlank()) {
-                streamSnapByExt.putIfAbsent(s.externalId to s.contentType, snap)
-            }
-            streamSnapByTitle.putIfAbsent(s.title.trim().lowercase(Locale.US) to s.contentType, snap)
-        }
-
-        fun applyCategorySnapshots(cats: List<CategoryEntity>): List<CategoryEntity> {
-            if (catSnapByExt.isEmpty()) return cats
-            return cats.map { cat ->
-                val snap = catSnapByExt[cat.externalId to cat.contentType]
-                    ?: catSnapByName[cat.name.trim().lowercase(Locale.US) to cat.contentType]
-                    ?: return@map cat
-                cat.copy(
-                    isPinned = snap.isPinned,
-                    isHidden = snap.isHidden,
-                    isLocked = snap.isLocked,
-                    sortOrder = snap.sortOrder,
-                    customName = snap.customName
-                )
-            }
-        }
-
-        fun findStreamSnapshot(item: StreamItemEntity): StreamSnapshot? {
-            if (streamSnapByExt.isEmpty() && streamSnapByTitle.isEmpty()) return null
-            return (if (item.externalId.isNotBlank()) streamSnapByExt[item.externalId to item.contentType] else null)
-                ?: streamSnapByTitle[item.title.trim().lowercase(Locale.US) to item.contentType]
-        }
-
-        fun applyStreamSnapshots(items: List<StreamItemEntity>): List<StreamItemEntity> {
-            if (streamSnapByExt.isEmpty() && streamSnapByTitle.isEmpty()) return items
-            return items.map { item ->
-                val snap = findStreamSnapshot(item) ?: return@map item
-                item.copy(
-                    isFavorite = snap.isFavorite,
-                    isHidden = snap.isHidden,
-                    customGroupName = snap.customGroupName,
-                    customEpgChannelId = snap.customEpgChannelId,
-                    customLogoUrl = snap.customLogoUrl,
-                    customTitle = snap.customTitle,
-                    epgOffsetMinutes = snap.epgOffsetMinutes,
-                    preferredAudioLang = snap.preferredAudioLang,
-                    preferredSubtitleLang = snap.preferredSubtitleLang,
-                    preferredAspectMode = snap.preferredAspectMode,
-                    favoriteSortOrder = snap.favoriteSortOrder,
-                    isInWatchlist = snap.isInWatchlist,
-                    isWatched = snap.isWatched,
-                    resumePositionMs = snap.resumePositionMs,
-                    durationMs = snap.durationMs,
-                    lastWatchedAt = snap.lastWatchedAt,
-                    sortOrder = snap.sortOrder
-                )
-            }
-        }
-
-        suspend fun restoreRelationalStates() {
-            if (!hasRelationalStateToRestore) return
-            val newStreams = database.streamDao().getByProvider(provider.id)
-            val membersToInsert = ArrayList<CustomGroupMemberEntity>()
-            val statesToInsert = ArrayList<ProfileStreamStateEntity>()
-            for (s in newStreams) {
-                val snap = findStreamSnapshot(s) ?: continue
-                for ((groupId, order) in snap.customGroupMemberships) {
-                    membersToInsert.add(CustomGroupMemberEntity(customGroupId = groupId, streamId = s.id, sortOrder = order))
-                }
-                for (st in snap.profileStates) {
-                    statesToInsert.add(st.copy(streamId = s.id))
-                }
-            }
-            membersToInsert.chunked(500).forEach { database.customGroupDao().insertMembers(it) }
-            statesToInsert.chunked(500).forEach { database.profileStreamStateDao().upsertAll(it) }
-        }
-
-        when (provider.type) {
-            ProviderType.M3U -> {
-                _syncProgress.value = SyncProgress(true, "Downloading M3U", "Streaming playlist entries…", 0.25f)
-                val parsed = if (localM3uUri != null) {
-                    context.contentResolver.openInputStream(localM3uUri)?.use { stream ->
-                        M3uPlaylistParser.parse(stream, provider.id) { count ->
-                            _syncProgress.value = SyncProgress(true, "Parsing M3U", "$count entries parsed…", 0.55f)
-                        }
-                    } ?: error("Cannot open selected M3U file")
-                } else {
-                    val effectiveUa = provider.customUserAgent.trim().ifBlank { "VortixTV-Android/2.1" }
-                    val req = Request.Builder()
-                        .url(provider.url)
-                        .header("User-Agent", effectiveUa)
-                        .build()
-                    syncOkHttpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) error("Playlist HTTP ${resp.code}")
-                        val finalUrl = resp.request.url.toString().ifBlank { provider.url }
-                        val stream = resp.body?.byteStream() ?: error("Empty playlist response")
-                        M3uPlaylistParser.parse(stream, provider.id, sourceUrl = finalUrl) { count ->
-                            _syncProgress.value = SyncProgress(true, "Parsing M3U", "$count entries parsed…", 0.55f)
-                        }
-                    }
-                }
-
-                if (epgUrlToLoad.isBlank() && parsed.detectedEpgUrl.isNotBlank()) {
-                    epgUrlToLoad = parsed.detectedEpgUrl
-                }
-
-                _syncProgress.value = SyncProgress(true, "Indexing Catalog", "Writing ${parsed.items.size} items to Room…", 0.78f)
-                database.customGroupDao().deleteMembersForProvider(provider.id)
-                database.profileStreamStateDao().deleteForProvider(provider.id)
-                database.categoryDao().deleteForProvider(provider.id)
-                database.streamDao().deleteForProvider(provider.id)
-                database.categoryDao().insertAll(applyCategorySnapshots(parsed.categories))
-                database.streamDao().insertChunked(applyStreamSnapshots(parsed.items), chunkSize = 2000)
-                restoreRelationalStates()
-
-                updatedProvider = provider.copy(
-                    epgUrl = epgUrlToLoad,
-                    accountStatus = "Active",
-                    lastSyncedAt = System.currentTimeMillis(),
-                    channelCount = parsed.items.count { it.contentType == ContentType.LIVE || it.contentType == ContentType.RADIO },
-                    vodCount = parsed.items.count { it.contentType == ContentType.VOD },
-                    seriesCount = parsed.items.count { it.contentType == ContentType.SERIES }
-                )
-            }
-
-            ProviderType.XTREAM -> {
-                database.customGroupDao().deleteMembersForProvider(provider.id)
-                database.profileStreamStateDao().deleteForProvider(provider.id)
-                database.categoryDao().deleteForProvider(provider.id)
-                database.streamDao().deleteForProvider(provider.id)
-                val summary = xtreamClient.syncFullCatalogBatched(
-                    provider = provider,
-                    batchSize = 2500,
-                    liveFormat = liveFormat,
-                    onCategoriesBatch = { database.categoryDao().insertAll(applyCategorySnapshots(it)) },
-                    onStreamsBatch = { database.streamDao().insertAll(applyStreamSnapshots(it)) },
-                    onStage = { stage, pct ->
-                        _syncProgress.value = SyncProgress(true, "Xtream Sync", stage, pct)
-                    }
-                )
-                restoreRelationalStates()
-                if (epgUrlToLoad.isBlank()) epgUrlToLoad = summary.xmltvUrl
-
-                updatedProvider = provider.copy(
-                    epgUrl = epgUrlToLoad,
-                    accountStatus = summary.accountStatus,
-                    expiryDate = summary.expiryDate,
-                    maxConnections = summary.maxConnections,
-                    lastSyncedAt = System.currentTimeMillis(),
-                    channelCount = summary.liveCount,
-                    vodCount = summary.vodCount,
-                    seriesCount = summary.seriesCount
-                )
-            }
-
-            ProviderType.STALKER -> {
-                database.customGroupDao().deleteMembersForProvider(provider.id)
-                database.profileStreamStateDao().deleteForProvider(provider.id)
-                database.categoryDao().deleteForProvider(provider.id)
-                database.streamDao().deleteForProvider(provider.id)
-                if (shouldUpdateEpg) {
-                    database.epgDao().deleteForProvider(provider.id)
-                }
-                val summary = try {
-                    stalkerClient.syncPortalBatched(
-                        provider = provider,
-                        batchSize = 2500,
-                        onCategoriesBatch = { database.categoryDao().insertAll(applyCategorySnapshots(it)) },
-                        onStreamsBatch = { database.streamDao().insertAll(applyStreamSnapshots(it)) },
-                        onEpgBatch = { if (shouldUpdateEpg) database.epgDao().insertAll(it) },
-                        onStage = { stage, pct ->
-                            _syncProgress.value = SyncProgress(true, "Stalker MAG", stage, pct)
-                        }
-                    )
-                } finally {
-                    restoreRelationalStates()
-                    reconcileProviderCounts()
-                }
-
-                val liveDb = database.streamDao().countByProviderAndType(provider.id, ContentType.LIVE) +
-                    database.streamDao().countByProviderAndType(provider.id, ContentType.RADIO)
-                val vodDb = database.streamDao().countByProviderAndType(provider.id, ContentType.VOD)
-                val seriesDb = database.streamDao().countByProviderAndType(provider.id, ContentType.SERIES)
-
-                updatedProvider = provider.copy(
-                    stalkerToken = summary.token,
-                    portalEndpoint = summary.endpoint,
-                    accountStatus = summary.accountStatus.ifBlank { if (liveDb + vodDb + seriesDb > 0) "Active" else "" },
-                    expiryDate = summary.expiryDate,
-                    lastSyncedAt = System.currentTimeMillis(),
-                    channelCount = maxOf(summary.channelCount, liveDb),
-                    vodCount = maxOf(summary.vodCount, vodDb),
-                    seriesCount = maxOf(summary.seriesCount, seriesDb)
-                )
-            }
-        }
-
-        // Optional XMLTV EPG download (parses programs + fuzzy channel aliases) when updateEpgOnPlaylistChange is enabled
-        if (shouldUpdateEpg) {
-            if (epgUrlToLoad.isNotBlank() && epgUrlToLoad.startsWith("http") && provider.type != ProviderType.STALKER) {
-                _syncProgress.value = SyncProgress(true, "Updating EPG Guide", "Fetching XMLTV schedule…", 0.94f)
-                runCatching {
-                    val effectiveUa = provider.customUserAgent.trim().ifBlank { "VortixTV-Android/2.1" }
-                    val req = Request.Builder().url(epgUrlToLoad).header("User-Agent", effectiveUa).build()
-                    okHttpClient.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            resp.body?.byteStream()?.let { stream ->
-                                val parsedEpg = XmltvEpgParser.parseWithAliases(stream, provider.id, maxPrograms = 25_000)
-                                if (parsedEpg.programs.isNotEmpty()) {
-                                    database.epgDao().deleteForProvider(provider.id)
-                                    database.epgAliasDao().deleteForProvider(provider.id)
-                                    database.epgDao().insertChunked(parsedEpg.programs)
-                                    if (parsedEpg.aliases.isNotEmpty()) {
-                                        database.epgAliasDao().insertChunked(parsedEpg.aliases)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (database.epgSourceDao().getEnabled().isNotEmpty()) {
-                _syncProgress.value = SyncProgress(true, "Updating EPG Guide", "Syncing external EPG sources…", 0.97f)
-                runCatching { syncExternalEpgSources() }
-            }
-        }
-
-        database.providerDao().update(updatedProvider)
-        _syncProgress.value = SyncProgress(false, "Ready", "Synced ${updatedProvider.channelCount + updatedProvider.vodCount + updatedProvider.seriesCount} items", 1f)
-        return updatedProvider
     }
 
     /**
@@ -1338,9 +1050,11 @@ class VortixRepository(
         if (q.length < 2) return@withContext GlobalSearchResults(query = q)
 
         val nowMs = System.currentTimeMillis() - epgOffsetMinutes * 60_000L
+        val categories = async { database.categoryDao().searchByName(q, limit = 40) }
+        val programs = async { database.epgDao().searchPrograms(q, nowMs = nowMs, limit = 100) }
         val rawStreams = database.streamDao().searchAllContent(q, limit = 300)
-        val rawCategories = database.categoryDao().searchByName(q, limit = 40)
-        val rawPrograms = database.epgDao().searchPrograms(q, nowMs = nowMs, limit = 100)
+        val rawCategories = categories.await()
+        val rawPrograms = programs.await()
 
         fun isBlocked(text: String): Boolean {
             if (!kidsMode) return false
@@ -1456,19 +1170,13 @@ class VortixRepository(
         when (provider.type) {
             ProviderType.XTREAM -> runCatching {
                 val eps = xtreamClient.fetchSeriesEpisodes(provider, series.externalId)
-                if (eps.isNotEmpty()) {
-                    database.episodeDao().deleteForSeries(series.providerId, series.externalId)
-                    database.episodeDao().insertAll(eps)
-                }
+                database.episodeDao().refresh(series.providerId, series.externalId, eps)
             }
             ProviderType.STALKER -> runCatching {
                 val eps = stalkerClient.fetchSeriesEpisodes(provider, series.externalId) { ep, tok ->
                     database.providerDao().update(provider.copy(portalEndpoint = ep, stalkerToken = tok))
                 }
-                if (eps.isNotEmpty()) {
-                    database.episodeDao().deleteForSeries(series.providerId, series.externalId)
-                    database.episodeDao().insertAll(eps)
-                }
+                database.episodeDao().refresh(series.providerId, series.externalId, eps)
             }
             ProviderType.M3U -> Unit
         }
@@ -1802,360 +1510,5 @@ class VortixRepository(
         _syncProgress.value = SyncProgress()
     }
 
-    /**
-     * Loads legal, royalty-free public HLS, MPEG-DASH, Widevine, ClearKey, VOD, Series,
-     * Radio, and 2D EPG test streams (Google Shaka / Blender Foundation / Dash-IF)
-     * when the user explicitly clicks "Load Open-Stream Demo".
-     */
-    suspend fun loadPublicOpenStreamDemo() = withContext(Dispatchers.IO) {
-        _syncProgress.value = SyncProgress(true, "Open-Stream Demo", "Preparing public HLS, DASH & DRM test streams…", 0.35f)
-        val existing = database.providerDao().getAll().firstOrNull { it.url == "https://vortixtv.demo/open-streams.m3u8" }
-        if (existing != null) {
-            deleteProvider(existing.id)
-        }
-
-        val providerId = database.providerDao().insert(
-            ProviderEntity(
-                name = "Public Open-Stream Lab (HLS • DASH • DRM)",
-                type = ProviderType.M3U,
-                url = "https://vortixtv.demo/open-streams.m3u8",
-                isActive = true,
-                lastSyncedAt = System.currentTimeMillis(),
-                channelCount = 10,
-                vodCount = 4,
-                seriesCount = 2
-            )
-        )
-
-        val categories = listOf(
-            CategoryEntity(providerId = providerId, externalId = "demo_drm", name = "DRM Reference (Widevine & ClearKey)", contentType = ContentType.LIVE, sortOrder = 0, isPinned = true),
-            CategoryEntity(providerId = providerId, externalId = "demo_uhd", name = "4K UHD & Live Broadcast", contentType = ContentType.LIVE, sortOrder = 1),
-            CategoryEntity(providerId = providerId, externalId = "demo_movies", name = "Open Cinema 4K", contentType = ContentType.VOD, sortOrder = 0, isPinned = true),
-            CategoryEntity(providerId = providerId, externalId = "demo_series", name = "Open Animation Series", contentType = ContentType.SERIES, sortOrder = 0),
-            CategoryEntity(providerId = providerId, externalId = "demo_radio", name = "Ambient & Hi-Fi Radio", contentType = ContentType.RADIO, sortOrder = 0)
-        )
-        database.categoryDao().insertAll(categories)
-
-        val streams = listOf(
-            // DRM Widevine & ClearKey Reference Channels
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_wv_1",
-                categoryExternalId = "demo_drm",
-                categoryName = "DRM Reference (Widevine & ClearKey)",
-                contentType = ContentType.LIVE,
-                title = "Shaka Angel One (Widevine DASH)",
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/dash.mpd",
-                epgChannelId = "epg.shaka.wv",
-                channelNumber = 101,
-                drmScheme = DrmScheme.WIDEVINE,
-                drmLicenseUri = "https://cwip-shaka-proxy.appspot.com/no_auth",
-                drmMultiSession = true,
-                catchupType = "default",
-                catchupDays = 3,
-                containerExt = "mpd",
-                isFavorite = true,
-                sortOrder = 1
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_wv_2",
-                categoryExternalId = "demo_drm",
-                categoryName = "DRM Reference (Widevine & ClearKey)",
-                contentType = ContentType.LIVE,
-                title = "Sintel 4K (Widevine Multi-Track)",
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/sintel-widevine/dash.mpd",
-                epgChannelId = "epg.sintel.wv",
-                channelNumber = 102,
-                drmScheme = DrmScheme.WIDEVINE,
-                drmLicenseUri = "https://cwip-shaka-proxy.appspot.com/no_auth",
-                drmMultiSession = true,
-                catchupType = "default",
-                catchupDays = 3,
-                containerExt = "mpd",
-                sortOrder = 2
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_ck_1",
-                categoryExternalId = "demo_drm",
-                categoryName = "DRM Reference (Widevine & ClearKey)",
-                contentType = ContentType.LIVE,
-                title = "Angel One (ClearKey Inline JWK)",
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/angel-one-clearkey/dash.mpd",
-                epgChannelId = "epg.clearkey.1",
-                channelNumber = 103,
-                drmScheme = DrmScheme.CLEARKEY,
-                drmClearKeyJson = "4d97930a3d7b55fa81d0028653f5e499:429ec76475e7a952d224d8ef867f12b6",
-                drmMultiSession = true,
-                containerExt = "mpd",
-                isFavorite = true,
-                sortOrder = 3
-            ),
-            // Clear HLS & DASH Live Broadcast Reference
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_hls_1",
-                categoryExternalId = "demo_uhd",
-                categoryName = "4K UHD & Live Broadcast",
-                contentType = ContentType.LIVE,
-                title = "Mux Broadcast Test (HLS 1080p)",
-                streamUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-                epgChannelId = "epg.mux.hd",
-                channelNumber = 201,
-                catchupType = "default",
-                catchupDays = 7,
-                containerExt = "m3u8",
-                isFavorite = true,
-                sortOrder = 4
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_hls_2",
-                categoryExternalId = "demo_uhd",
-                categoryName = "4K UHD & Live Broadcast",
-                contentType = ContentType.LIVE,
-                title = "Apple BipBop Advanced (HLS)",
-                streamUrl = "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8",
-                epgChannelId = "epg.apple.bipbop",
-                channelNumber = 202,
-                catchupType = "default",
-                catchupDays = 5,
-                containerExt = "m3u8",
-                sortOrder = 5
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_dash_1",
-                categoryExternalId = "demo_uhd",
-                categoryName = "4K UHD & Live Broadcast",
-                contentType = ContentType.LIVE,
-                title = "Shaka Tears of Steel (DASH 4K)",
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/tos-ttml/dash.mpd",
-                epgChannelId = "epg.tos.4k",
-                channelNumber = 203,
-                catchupType = "default",
-                catchupDays = 2,
-                containerExt = "mpd",
-                sortOrder = 6
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_dash_2",
-                categoryExternalId = "demo_uhd",
-                categoryName = "4K UHD & Live Broadcast",
-                contentType = ContentType.LIVE,
-                title = "Dash-IF Live Clock Reference",
-                streamUrl = "https://livesim2.dashif.org/livesim2/testpic_2s/Manifest.mpd",
-                epgChannelId = "epg.dashif.live",
-                channelNumber = 204,
-                containerExt = "mpd",
-                sortOrder = 7
-            ),
-            // Cinema VOD
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_vod_1",
-                categoryExternalId = "demo_movies",
-                categoryName = "Open Cinema 4K",
-                contentType = ContentType.VOD,
-                title = "Tears of Steel",
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/tos-ttml/dash.mpd",
-                year = "2012",
-                rating = "8.1",
-                plot = "In an apocalyptic Amsterdam, a group of warriors and scientists gather at the Oude Kerk to stage a desperate technological experiment to rescue the world from destructive robots.",
-                genres = "Sci-Fi, Action, Cyberpunk",
-                director = "Ian Hubert",
-                cast = "Derek de Lint, Sergio Hasselbaink, Rogier Schippers",
-                trailerUrl = "https://www.youtube.com/watch?v=R6MlUcmOul8",
-                containerExt = "mpd",
-                sortOrder = 1
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_vod_2",
-                categoryExternalId = "demo_movies",
-                categoryName = "Open Cinema 4K",
-                contentType = ContentType.VOD,
-                title = "Sintel",
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/sintel-mp4-only/dash.mpd",
-                year = "2010",
-                rating = "8.5",
-                plot = "A lonely young woman named Sintel searches relentlessly for a baby dragon she rescued and named Scales, uncovering a haunting truth at the end of her journey.",
-                genres = "Fantasy, Adventure, Animation",
-                director = "Colin Levy",
-                cast = "Halina Reijn, Thom Hoffman",
-                trailerUrl = "https://www.youtube.com/watch?v=eRsGyueVLvQ",
-                containerExt = "mpd",
-                sortOrder = 2
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_vod_3",
-                categoryExternalId = "demo_movies",
-                categoryName = "Open Cinema 4K",
-                contentType = ContentType.VOD,
-                title = "Big Buck Bunny",
-                streamUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-                year = "2008",
-                rating = "7.9",
-                plot = "A giant, gentle rabbit deals with three mischievous forest rodents who relentlessly bully the woodland creatures around his burrow.",
-                genres = "Comedy, Family, Animation",
-                director = "Sacha Goedegebure",
-                cast = "Blender Open Movie Studio",
-                trailerUrl = "https://www.youtube.com/watch?v=YE7VzlLtp-4",
-                containerExt = "m3u8",
-                sortOrder = 3
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_vod_4",
-                categoryExternalId = "demo_movies",
-                categoryName = "Open Cinema 4K",
-                contentType = ContentType.VOD,
-                title = "Angel One (Multi-Language)",
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/angel-one/dash.mpd",
-                year = "2015",
-                rating = "7.7",
-                plot = "Reference multi-audio and multi-subtitle sci-fi broadcast showcase designed for validating track switching, captions, and adaptive bitrate transitions.",
-                genres = "Sci-Fi, Showcase",
-                director = "Shaka Reference Studio",
-                cast = "Reference Broadcast Cast",
-                containerExt = "mpd",
-                sortOrder = 4
-            ),
-            // Series
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_series_1",
-                categoryExternalId = "demo_series",
-                categoryName = "Open Animation Series",
-                contentType = ContentType.SERIES,
-                title = "Blender Open Anthology",
-                streamUrl = "",
-                year = "2024",
-                rating = "8.7",
-                plot = "Curated multi-season showcase of open cinema shorts and technical HDR/DASH reference episodes with Up-Next countdown and Skip-Intro support.",
-                genres = "Sci-Fi, Fantasy, Anthology",
-                director = "Blender Studio Collective",
-                cast = "Open Cinema Creators",
-                trailerUrl = "https://www.youtube.com/watch?v=YE7VzlLtp-4",
-                sortOrder = 1
-            ),
-            // Radio
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_radio_1",
-                categoryExternalId = "demo_radio",
-                categoryName = "Ambient & Hi-Fi Radio",
-                contentType = ContentType.RADIO,
-                title = "SomaFM Groove Salad (Ambient)",
-                streamUrl = "https://ice2.somafm.com/groovesalad-128-mp3",
-                channelNumber = 901,
-                containerExt = "mp3",
-                sortOrder = 1
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_radio_2",
-                categoryExternalId = "demo_radio",
-                categoryName = "Ambient & Hi-Fi Radio",
-                contentType = ContentType.RADIO,
-                title = "SomaFM Drone Zone (Atmospheric)",
-                streamUrl = "https://ice2.somafm.com/dronezone-128-mp3",
-                channelNumber = 902,
-                containerExt = "mp3",
-                sortOrder = 2
-            ),
-            StreamItemEntity(
-                providerId = providerId,
-                externalId = "demo_radio_3",
-                categoryExternalId = "demo_radio",
-                categoryName = "Ambient & Hi-Fi Radio",
-                contentType = ContentType.RADIO,
-                title = "SomaFM DEF CON Radio (Synth)",
-                streamUrl = "https://ice2.somafm.com/defcon-128-mp3",
-                channelNumber = 903,
-                containerExt = "mp3",
-                sortOrder = 3
-            )
-        )
-        database.streamDao().insertChunked(streams)
-
-        val demoEpisodes = listOf(
-            EpisodeEntity(
-                providerId = providerId,
-                seriesExternalId = "demo_series_1",
-                externalId = "ep_s1e1",
-                seasonNumber = 1,
-                episodeNumber = 1,
-                title = "Episode 1: Angel One Pilot",
-                plot = "Multi-track audio and subtitle showcase episode.",
-                durationSec = 60,
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/angel-one/dash.mpd",
-                containerExt = "mpd"
-            ),
-            EpisodeEntity(
-                providerId = providerId,
-                seriesExternalId = "demo_series_1",
-                externalId = "ep_s1e2",
-                seasonNumber = 1,
-                episodeNumber = 2,
-                title = "Episode 2: Big Buck Bunny",
-                plot = "High-bitrate HLS animation episode.",
-                durationSec = 596,
-                streamUrl = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-                containerExt = "m3u8"
-            ),
-            EpisodeEntity(
-                providerId = providerId,
-                seriesExternalId = "demo_series_1",
-                externalId = "ep_s2e1",
-                seasonNumber = 2,
-                episodeNumber = 1,
-                title = "Episode 1: Tears of Steel",
-                plot = "Cyberpunk VFX live-action short in MPEG-DASH.",
-                durationSec = 734,
-                streamUrl = "https://storage.googleapis.com/shaka-demo-assets/tos-ttml/dash.mpd",
-                containerExt = "mpd"
-            )
-        )
-        database.episodeDao().insertAll(demoEpisodes)
-
-        // Generate real-time 2D EPG timeline entries spanning past (Catch-Up) -> now -> +6h
-        val now = System.currentTimeMillis()
-        val hourMs = 3_600_000L
-        val baseHour = (now / hourMs) * hourMs
-        val channelEpgPairs = listOf(
-            "epg.shaka.wv" to listOf("Widevine L1 Encryption Lab", "Adaptive 4K Streaming Live", "DRM Key Rotation Deep Dive", "HDR10 Broadcast Mastering", "Late Night Cinema Feed"),
-            "epg.sintel.wv" to listOf("Sintel Director Commentary", "Multi-Audio Track Showcase", "4K Fantasy Feature Replay", "Behind the Render Farm", "Open Cinema Spotlight"),
-            "epg.clearkey.1" to listOf("W3C ClearKey Inline JWK", "CENC Decryption Telemetry", "Low-Latency DASH Lab", "Subtitle Styling Demo", "Midnight Broadcast Test"),
-            "epg.mux.hd" to listOf("Global News & Tech Live", "Mux Broadcast Hour", "Live Sports Telemetry", "Evening Documentary", "Overnight World Feed"),
-            "epg.apple.bipbop" to listOf("fMP4 Low-Latency Broadcast", "Audio Sync & Closed Captions", "Adaptive Bitrate Stress Test", "Studio Control Live", "Nightly Signal Check"),
-            "epg.tos.4k" to listOf("Sci-Fi Cinema Classics", "Tears of Steel 4K Feature", "Cyberpunk Visual Effects", "Director Q&A Archive", "Future Vision Marathon"),
-            "epg.dashif.live" to listOf("UTC Sync Reference Feed", "Live Segment Clock", "DASH-IF Interop Stream", "Frame-Accurate Sync", "Continuous Live Signal")
-        )
-
-        val epgItems = ArrayList<EpgProgramEntity>()
-        channelEpgPairs.forEach { (epgId, titles) ->
-            titles.forEachIndexed { idx, showTitle ->
-                val start = baseHour + (idx - 2) * hourMs
-                val end = start + hourMs
-                epgItems.add(
-                    EpgProgramEntity(
-                        providerId = providerId,
-                        epgChannelId = epgId,
-                        title = showTitle,
-                        description = "Live adaptive stream showcase on VortixTV with telemetry HUD and instant Catch-Up archive support.",
-                        category = if (epgId.contains("wv") || epgId.contains("clearkey")) "DRM Reference" else "Broadcast",
-                        startTimeMs = start,
-                        endTimeMs = end,
-                        hasArchive = end <= now
-                    )
-                )
-            }
-        }
-        database.epgDao().insertChunked(epgItems)
-        _syncProgress.value = SyncProgress(false, "Ready", "Open-Stream Lab loaded (Widevine, ClearKey, HLS, DASH, EPG)", 1f)
-    }
+    suspend fun loadPublicOpenStreamDemo() = loadDemoCatalog(_syncProgress)
 }

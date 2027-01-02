@@ -4,9 +4,12 @@ import android.net.Uri
 import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,18 +37,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -54,23 +56,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -79,10 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
-import com.example.R
 import com.example.data.model.ContentType
-import com.example.data.model.DrmScheme
 import com.example.data.model.EpgProgramEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.ProviderType
@@ -92,9 +96,7 @@ import com.example.data.model.SyncProgress
 import com.example.data.model.UserProfileEntity
 import com.example.data.model.effectiveTitle
 import com.example.data.parser.XmltvEpgParser
-import com.example.data.remote.ChannelLogoResolver
 import com.example.i18n.tr
-import com.example.ui.components.VortixChannelLogoBox
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixGlassPanel
@@ -102,17 +104,20 @@ import com.example.ui.components.VortixLiveDotBadge
 import com.example.ui.components.VortixPillChip
 import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
+import com.example.ui.components.VortixTvIconButton
 import com.example.ui.components.VortixWordmark
-import com.example.ui.components.formatRatingBadge
 import com.example.ui.theme.CatchUpSky
-import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LiveRed
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.VortixMonoStyle
 import com.example.ui.viewmodel.VortixDestination
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private fun homeKeyCodeToDigitChar(keyCode: Int): Char? = when (keyCode) {
     KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0 -> '0'
@@ -128,12 +133,38 @@ private fun homeKeyCodeToDigitChar(keyCode: Int): Char? = when (keyCode) {
     else -> null
 }
 
+// TV's default pivot scrolls even a fully visible Play button toward the top,
+// cutting the header off on entry. Only scroll when focus leaves the viewport.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun CinemaFeed(
+    isTelevision: Boolean,
+    modifier: Modifier = Modifier.fillMaxSize(),
+    padding: PaddingValues = PaddingValues(bottom = 28.dp),
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
+) {
+    val spec = if (isTelevision) remember { object : BringIntoViewSpec {} } else LocalBringIntoViewSpec.current
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
+        LazyColumn(
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = modifier,
+            content = content
+        )
+    }
+}
+
 @Composable
 fun HomeScreen(
     providers: List<ProviderEntity>,
     activeProfile: UserProfileEntity,
     continueWatching: List<StreamItemEntity>,
     watchlist: List<StreamItemEntity> = emptyList(),
+    history: List<StreamItemEntity> = emptyList(),
+    layoutCsv: String = "",
+    onLayoutChange: (String) -> Unit = {},
+    onEnrich: (StreamItemEntity) -> Unit = {},
+    onRepairPoster: (StreamItemEntity) -> Unit = {},
     favorites: List<StreamItemEntity>,
     drmChannels: List<StreamItemEntity>,
     liveChannels: List<StreamItemEntity>,
@@ -144,13 +175,18 @@ fun HomeScreen(
     totalSeriesCount: Int = seriesItems.size,
     syncProgress: SyncProgress,
     isWideLayout: Boolean,
+    isTelevision: Boolean = false,
     hasLoadedLibrary: Boolean = true,
+    sourceDialogOpen: Boolean = false,
     onAddSource: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onNavigate: (VortixDestination) -> Unit,
     onPlayStream: (StreamItemEntity) -> Unit,
     onOpenCinema: (StreamItemEntity) -> Unit,
     epgPrograms: List<EpgProgramEntity> = emptyList(),
+    use24HourClock: Boolean = true,
+    epgOffsetMinutes: Int = 0,
+    showChannelNumbers: Boolean = true,
     onJumpToChannelNumber: (Int) -> Unit = { num ->
         val target = liveChannels.firstOrNull { it.channelNumber == num }
             ?: liveChannels.getOrNull(num - 1)
@@ -158,11 +194,13 @@ fun HomeScreen(
     }
 ) {
     val colors = LocalVortixColors.current
-    val previewPainter = if (LocalInspectionMode.current) painterResource(R.drawable.vortix_studio_backdrop) else null
     val shelfPad = if (isWideLayout) 24.dp else 16.dp
     // Sized cleanly with non-overlapping SpaceBetween Column so Hero Spotlight never collides with the top VORTIX header
-    val heroHeight = if (isWideLayout) 300.dp else 310.dp
+    val heroHeight = if (isWideLayout) 312.dp else 320.dp
 
+    val primaryFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
+    var needsInitialFocus by remember { mutableStateOf(isTelevision) }
     var numericBuffer by remember { mutableStateOf("") }
     fun commitNumericJump() {
         val num = numericBuffer.toIntOrNull()
@@ -178,28 +216,76 @@ fun HomeScreen(
     }
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(epgPrograms.isNotEmpty()) {
-        if (epgPrograms.isEmpty()) return@LaunchedEffect
+    val clock = remember(use24HourClock) {
+        SimpleDateFormat(if (use24HourClock) "HH:mm" else "h:mm a", Locale.getDefault())
+    }
+    LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000L)
             nowMs = System.currentTimeMillis()
+            delay(60_000L - nowMs % 60_000L)
         }
     }
 
-    val sportsSpotlight = remember(liveChannels, epgPrograms, nowMs / 60_000L) {
-        buildSportsSpotlightEntries(
-            liveChannels = liveChannels,
-            epgPrograms = epgPrograms,
-            nowMs = nowMs
-        )
+    val layout = remember(layoutCsv) { HomeLayout.decode(layoutCsv) }
+    var editing by remember { mutableStateOf(false) }
+    val editFocus = remember { FocusRequester() }
+    var restoreEditorFocus by remember { mutableStateOf(false) }
+    if (editing) {
+        HomeEditor(layout, {
+            editing = false
+            restoreEditorFocus = true
+        }) { csv ->
+            onLayoutChange(csv)
+            editing = false
+            restoreEditorFocus = true
+        }
     }
-
-    val featured = remember(continueWatching, vodItems, seriesItems, liveChannels) {
-        continueWatching.firstOrNull()
-            ?: vodItems.firstOrNull { it.backdropUrl.isNotBlank() || it.logoUrl.isNotBlank() }
-            ?: seriesItems.firstOrNull { it.backdropUrl.isNotBlank() || it.logoUrl.isNotBlank() }
-            ?: liveChannels.firstOrNull()
+    val recent = remember(history) { history.filter { it.contentType == ContentType.LIVE }.take(12) }
+    val inProgress = remember(continueWatching) {
+        continueWatching.filter { (it.contentType == ContentType.VOD || it.contentType == ContentType.SERIES) &&
+            !it.finished() && it.resumePositionMs > 5000L }
     }
+    val discover by produceState(Discoveries(), vodItems, seriesItems, history, favorites, colors.lowRamMode) {
+        val limit = if (colors.lowRamMode) 120 else 600
+        value = withContext(Dispatchers.Default) {
+            discoveries(vodItems.asSequence().take(limit) + seriesItems.asSequence().take(limit), history, favorites)
+        }
+    }
+    val sportsSpotlight by produceState(emptyList<SportsSpotlightEntry>(), liveChannels, epgPrograms,
+        nowMs / 60_000L, layout.hidden) {
+        value = if (HomeRow.SPORTS in layout.hidden) emptyList() else withContext(Dispatchers.Default) {
+            buildSportsSpotlightEntries(liveChannels, epgPrograms, nowMs)
+        }
+    }
+    val featured = inProgress.firstOrNull() ?: recent.firstOrNull()
+        ?: vodItems.firstOrNull { !it.finished() } ?: seriesItems.firstOrNull() ?: liveChannels.firstOrNull()
+        ?: vodItems.firstOrNull() ?: favorites.firstOrNull()
+    val offset = ((featured?.epgOffsetMinutes ?: 0) + epgOffsetMinutes) * 60_000L
+    val liveProgram by produceState<EpgProgramEntity?>(null, featured, epgPrograms, nowMs / 60_000L, offset) {
+        value = if (featured?.contentType == ContentType.LIVE) {
+            withContext(Dispatchers.Default) {
+                val id = featured.customEpgChannelId.ifBlank { featured.epgChannelId }
+                val shifted = nowMs - offset
+                epgPrograms.firstOrNull { id.isNotBlank() && it.epgChannelId == id && shifted in it.startTimeMs until it.endTimeMs }
+            }
+        } else null
+    }
+    LaunchedEffect(featured?.id) {
+        if (featured != null && featured.contentType in listOf(ContentType.VOD, ContentType.SERIES) &&
+            (featured.backdropUrl.isBlank() || featured.plot.isBlank())) onEnrich(featured)
+    }
+    PreloadPosters(vodItems.take(4) + seriesItems.take(2), colors.lowRamMode)
+    // Counts, sources and shelves arrive through separate Room queries. Avoid
+    // briefly showing onboarding or consuming focus before the first row arrives.
+    var settledEmpty by remember { mutableStateOf(false) }
+    LaunchedEffect(hasLoadedLibrary, featured == null, providers.size, syncProgress.isSyncing) {
+        settledEmpty = false
+        if (hasLoadedLibrary && featured == null && !syncProgress.isSyncing) {
+            delay(750)
+            settledEmpty = true
+        }
+    }
+    val loading = featured == null && !settledEmpty
 
     Box(
         modifier = Modifier
@@ -241,63 +327,59 @@ fun HomeScreen(
                 false
             }
     ) {
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
+        CinemaFeed(isTelevision) {
         // Full-Bleed Netflix-Style Cinema Hero
         item(key = "home_hero") {
+            // Wait for a real action to be in the lazy layout. The avatar is composed first.
+            val ready = featured != null || !loading
+            LaunchedEffect(isTelevision, ready, featured != null, sourceDialogOpen) {
+                if (sourceDialogOpen) {
+                    needsInitialFocus = isTelevision
+                    return@LaunchedEffect
+                }
+                if (!ready) return@LaunchedEffect
+                // After using the pointer or IME to add a source, Android TV can stay
+                // in touch mode. Enter D-pad mode before asking the hero for focus.
+                if (needsInitialFocus && inputMode.inputMode == InputMode.Touch) {
+                    inputMode.requestInputMode(InputMode.Keyboard)
+                }
+                androidx.compose.runtime.withFrameNanos { }
+                if (needsInitialFocus) {
+                    if (!primaryFocus.requestFocus()) {
+                        androidx.compose.runtime.withFrameNanos { }
+                        if (!primaryFocus.requestFocus()) return@LaunchedEffect
+                    }
+                    if (featured != null) needsInitialFocus = false
+                }
+                com.example.data.util.ExperienceMetrics.homeReady()
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = heroHeight)
             ) {
-                // Never stretch a low-res Live TV channel logo across the 1920px hero backdrop
-                val heroArtwork: Any = when {
-                    featured == null -> R.drawable.vortix_studio_backdrop
-                    featured.backdropUrl.isNotBlank() -> featured.backdropUrl
-                    featured.contentType != ContentType.LIVE && featured.logoUrl.isNotBlank() -> featured.logoUrl
-                    else -> R.drawable.vortix_studio_backdrop
+                // Cache the artwork and gradients separately from focus animations on TV.
+                val artwork = if (isTelevision && !colors.lowRamMode) Modifier.graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                } else Modifier
+                Box(Modifier.matchParentSize().then(artwork)) {
+                    CinemaArtwork(featured, Modifier.matchParentSize(), hero = true, showNumbers = showChannelNumbers)
+                    Box(Modifier.matchParentSize().background(artworkShade(colors.canvasBackground)))
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to colors.canvasBackground.copy(alpha = 0.58f),
+                                        0.32f to Color.Transparent,
+                                        0.68f to colors.canvasBackground.copy(alpha = 0.50f),
+                                        1.0f to colors.canvasBackground
+                                    )
+                                )
+                            )
+                    )
                 }
-
-                AsyncImage(
-                    model = heroArtwork,
-                    contentDescription = featured?.title ?: "VortixTV",
-                    placeholder = previewPainter,
-                    error = painterResource(R.drawable.vortix_studio_backdrop),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize()
-                )
-
-                // Top + Left + Bottom Obsidian Vignettes
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to colors.canvasBackground.copy(alpha = 0.96f),
-                                    0.46f to colors.canvasBackground.copy(alpha = 0.62f),
-                                    1.0f to Color.Transparent
-                                )
-                            )
-                        )
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to colors.canvasBackground.copy(alpha = 0.58f),
-                                    0.32f to Color.Transparent,
-                                    0.68f to colors.canvasBackground.copy(alpha = 0.50f),
-                                    1.0f to colors.canvasBackground
-                                )
-                            )
-                        )
-                )
 
                 Column(
                     verticalArrangement = Arrangement.SpaceBetween,
@@ -318,8 +400,18 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            VortixWordmark(markSize = 26.dp)
-                            if (isWideLayout && providers.isNotEmpty()) {
+                            if (isTelevision) {
+                                Text(clock.format(Date(nowMs)), style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                                    color = Color.White)
+                                Text(remember(nowMs) {
+                                    val locale = Locale.getDefault()
+                                    val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEEMMMd")
+                                    SimpleDateFormat(pattern, locale).format(Date(nowMs))
+                                }, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.8f))
+                            } else {
+                                VortixWordmark(markSize = 26.dp)
+                            }
+                            if (isWideLayout && !isTelevision && providers.isNotEmpty()) {
                                 val totalLive = maxOf(totalLiveCount, liveChannels.size)
                                 val totalVod = maxOf(totalVodCount, vodItems.size) + maxOf(totalSeriesCount, seriesItems.size)
                                 val livePart = if (totalLive > 0) tr("and_n_live", "n" to totalLive) else ""
@@ -333,10 +425,24 @@ fun HomeScreen(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (activeProfile.isKidsMode) {
                                 VortixStatusBadge(tr("and_kids_badge"), CatchUpSky)
+                            }
+                            if (providers.isNotEmpty()) {
+                                LaunchedEffect(restoreEditorFocus) {
+                                    if (restoreEditorFocus && isTelevision) {
+                                        androidx.compose.runtime.withFrameNanos { }
+                                        editFocus.requestFocus()
+                                        restoreEditorFocus = false
+                                    }
+                                }
+                                VortixTvIconButton(
+                                    icon = Icons.Default.Tune, contentDescription = tr("and_edit"),
+                                    onClick = { editing = true }, size = 40.dp,
+                                    modifier = Modifier.focusRequester(editFocus).testTag("home_edit")
+                                )
                             }
                             var isProfileFocused by remember { mutableStateOf(false) }
                             Box(
@@ -367,13 +473,13 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            VortixTvButton(
-                                label = if (isWideLayout) tr("and_add_source") else tr("and_add_short"),
-                                leadingIcon = Icons.Default.Add,
-                                compact = true,
-                                onClick = onAddSource,
-                                modifier = Modifier.testTag("home_add_source_button")
-                            )
+                            if (providers.isNotEmpty() || loading) {
+                                VortixTvButton(
+                                    label = if (isWideLayout) tr("and_add_source") else tr("and_add_short"),
+                                    leadingIcon = Icons.Default.Add, compact = true, onClick = onAddSource,
+                                    modifier = Modifier.testTag("home_add_source_button")
+                                )
+                            }
                         }
                     }
 
@@ -385,29 +491,25 @@ fun HomeScreen(
                             .padding(start = shelfPad, end = shelfPad, top = 8.dp, bottom = 14.dp)
                     ) {
                         if (featured != null) {
+                            val live = featured.contentType == ContentType.LIVE
+                            val program = liveProgram
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                if (featured.contentType == ContentType.LIVE) {
-                                    VortixLiveDotBadge()
-                                }
+                                if (live) VortixLiveDotBadge()
                                 VortixDrmBadge(featured.drmScheme)
                                 if (featured.year.isNotBlank()) {
-                                    Text(featured.year, style = VortixMonoStyle, color = Color.White.copy(alpha = 0.85f))
+                                    Text(featured.year, style = MaterialTheme.typography.bodyLarge, color = Color.White)
                                 }
-                                val formattedHeroRating = formatRatingBadge(featured.rating)
-                                if (formattedHeroRating.isNotEmpty()) {
-                                    Text("★ $formattedHeroRating", style = VortixMonoStyle, color = RatingGold)
+                                LibraryRating(featured.rating)
+                                val identity = when {
+                                    live && program != null -> featured.effectiveTitle()
+                                    else -> featured.categoryName
                                 }
-                                if (featured.categoryName.isNotBlank()) {
-                                    Text(
-                                        text = featured.categoryName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White.copy(alpha = 0.72f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                if (identity.isNotBlank()) {
+                                    Text(identity, style = MaterialTheme.typography.bodyLarge,
+                                        color = Color.White.copy(alpha = 0.88f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
 
@@ -415,25 +517,12 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                val resolvedFeaturedLogo = remember(featured.id, featured.customLogoUrl, featured.logoUrl) {
-                                    ChannelLogoResolver.resolveLogoUrl(featured)
-                                }
-                                if (featured.contentType == ContentType.LIVE && resolvedFeaturedLogo.isNotBlank()) {
-                                    VortixChannelLogoBox(
-                                        logoUrl = resolvedFeaturedLogo,
-                                        title = featured.title,
-                                        fallbackIcon = Icons.Default.LiveTv,
-                                        compact = true,
-                                        modifier = Modifier
-                                            .size(width = 62.dp, height = 40.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                    )
-                                }
                                 Text(
-                                    text = featured.effectiveTitle(),
+                                    text = program?.title?.takeIf { it.isNotBlank() } ?: featured.libraryTitle(),
                                     style = MaterialTheme.typography.headlineLarge.copy(
-                                        fontSize = if (isWideLayout) 30.sp else 26.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontSize = if (isWideLayout) 38.sp else 26.sp,
+                                        lineHeight = if (isWideLayout) 43.sp else 32.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     ),
                                     color = Color.White,
                                     maxLines = 2,
@@ -441,14 +530,21 @@ fun HomeScreen(
                                 )
                             }
 
-                            if (featured.plot.isNotBlank()) {
-                                Text(
-                                    text = featured.plot,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.78f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            if (program != null) {
+                                ProgramTiming(program, nowMs, offset, clock, Modifier.fillMaxWidth(0.88f))
+                            } else {
+                                if (featured.plot.isNotBlank()) {
+                                    Text(featured.plot, style = MaterialTheme.typography.bodyLarge,
+                                        color = Color.White.copy(alpha = 0.86f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (!live && featured.resumePositionMs > 5000L && !featured.finished() && featured.durationMs > 0) {
+                                    Row(Modifier.fillMaxWidth(0.88f), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        ViewingProgress(watchedFraction(featured.resumePositionMs, featured.durationMs), Modifier.weight(1f))
+                                        Text(formatResumeTimestamp(featured.resumePositionMs) + " / " + formatResumeTimestamp(featured.durationMs),
+                                            style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                    }
+                                }
                             }
 
                             Row(
@@ -456,32 +552,47 @@ fun HomeScreen(
                                 modifier = Modifier.padding(top = 2.dp)
                             ) {
                                 VortixTvButton(
-                                    label = tr("help_play"),
-                                    leadingIcon = Icons.Default.PlayArrow,
+                                    label = when {
+                                        live -> tr("help_watch")
+                                        featured.contentType == ContentType.SERIES -> tr("and_details")
+                                        featured.resumePositionMs > 5000L && !featured.finished() -> tr("resume_btn_continue")
+                                        else -> tr("help_play")
+                                    },
+                                    leadingIcon = if (featured.contentType == ContentType.SERIES) Icons.Default.Info else Icons.Default.PlayArrow,
                                     primary = true,
                                     onClick = {
                                         if (featured.contentType == ContentType.SERIES) onOpenCinema(featured)
                                         else onPlayStream(featured)
                                     },
-                                    modifier = Modifier.testTag("hero_play_button")
+                                    modifier = Modifier.focusRequester(primaryFocus).testTag("hero_play_button")
                                 )
 
                                 VortixTvButton(
-                                    label = if (featured.contentType == ContentType.LIVE) tr("and_tv_guide") else tr("and_details"),
-                                    leadingIcon = if (featured.contentType == ContentType.LIVE) Icons.Default.LiveTv else Icons.Default.Info,
+                                    label = when (featured.contentType) {
+                                        ContentType.SERIES -> tr("mode_series")
+                                        ContentType.VOD -> tr("and_details")
+                                        else -> tr("and_tv_guide")
+                                    },
+                                    leadingIcon = if (featured.contentType == ContentType.VOD) Icons.Default.Info else Icons.Default.LiveTv,
                                     onClick = {
-                                        if (featured.contentType == ContentType.VOD || featured.contentType == ContentType.SERIES) {
-                                            onOpenCinema(featured)
-                                        } else {
-                                            onNavigate(VortixDestination.LIVE_EPG)
+                                        when (featured.contentType) {
+                                            ContentType.SERIES -> onNavigate(VortixDestination.SERIES)
+                                            ContentType.VOD -> onOpenCinema(featured)
+                                            else -> onNavigate(VortixDestination.LIVE_EPG)
                                         }
                                     },
                                     modifier = Modifier.testTag("hero_secondary_button")
                                 )
                             }
-                        } else if (hasLoadedLibrary) {
-                            // Clean First-Launch Hero (only shown once Room finishes loading with 0 sources)
-                            VortixWordmark(markSize = 44.dp)
+                        } else if (loading) {
+                            for (fraction in listOf(0.27f, 0.78f, 0.52f, 0.36f)) {
+                                Spacer(Modifier.fillMaxWidth(fraction).height(if (fraction == 0.78f) 36.dp else 16.dp)
+                                    .background(colors.glassSurfaceElevated, RoundedCornerShape(6.dp)))
+                            }
+                        } else {
+                            if (isTelevision) VortixWordmark(markSize = 44.dp)
+                            Text(tr("and_no_playlists_connected"), style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                            Text("M3U   ·   Xtream Codes   ·   Stalker", color = colors.textMuted, style = MaterialTheme.typography.bodyLarge)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.padding(top = 4.dp)
@@ -491,7 +602,7 @@ fun HomeScreen(
                                     leadingIcon = Icons.Default.Add,
                                     primary = true,
                                     onClick = onAddSource,
-                                    modifier = Modifier.testTag("empty_add_source_button")
+                                    modifier = Modifier.focusRequester(primaryFocus).testTag("empty_add_source_button")
                                 )
                             }
                         }
@@ -576,123 +687,51 @@ fun HomeScreen(
             }
         }
 
-        // Continue Watching Row
-        if (continueWatching.isNotEmpty()) {
-            item(key = "home_continue_watching") {
-                LandscapeShelfSection(
-                    title = tr("vcat_continue_watching"),
-                    items = continueWatching,
-                    horizontalPad = shelfPad,
-                    onClickItem = { item ->
-                        if (item.contentType == ContentType.VOD || item.contentType == ContentType.SERIES) {
-                            onOpenCinema(item)
-                        } else {
-                            onPlayStream(item)
-                        }
+        if (!loading) for (row in layout.order) {
+            if (row in layout.hidden) continue
+            if (row == HomeRow.GENRES) {
+                discover.genres.forEach { (genre, catalog) ->
+                    item(key = "genre_$genre") {
+                        PosterShelfSection(genre, catalog, shelfPad, null, onOpenCinema, onRepairPoster)
                     }
-                )
+                }
+                continue
             }
-        }
-
-        // Live Sports & Events Spotlight Shelf
-        if (sportsSpotlight.isNotEmpty()) {
-            item(key = "home_sports_spotlight") {
-                SportsSpotlightShelfSection(
-                    entries = sportsSpotlight,
-                    nowMs = nowMs,
-                    horizontalPad = shelfPad,
-                    isWideLayout = isWideLayout,
-                    onSeeAll = { onNavigate(VortixDestination.LIVE_EPG) },
-                    onClickChannel = onPlayStream
-                )
+            val shelf = when (row) {
+                HomeRow.CONTINUE -> inProgress
+                HomeRow.RECENT -> recent
+                HomeRow.HISTORY -> history
+                HomeRow.FAVORITES -> favorites
+                HomeRow.PICKS -> discover.picks
+                HomeRow.SPORTS -> sportsSpotlight.map { it.channel }
+                HomeRow.LIST -> watchlist
+                HomeRow.LIVE -> liveChannels
+                HomeRow.MOVIES -> vodItems
+                HomeRow.SERIES -> seriesItems
+                HomeRow.DRM -> drmChannels
+                HomeRow.GENRES -> emptyList()
             }
-        }
-
-        // My List / Watchlist Poster Shelf
-        if (watchlist.isNotEmpty()) {
-            item(key = "home_watchlist") {
-                PosterShelfSection(
-                    title = tr("and_my_list"),
-                    items = watchlist.take(24),
-                    horizontalPad = shelfPad,
-                    onSeeAll = null,
-                    onClickItem = { item ->
-                        if (item.contentType == ContentType.VOD || item.contentType == ContentType.SERIES) {
-                            onOpenCinema(item)
-                        } else {
-                            onPlayStream(item)
-                        }
-                    }
-                )
-            }
-        }
-
-        // Live Channels Row
-        if (liveChannels.isNotEmpty()) {
-            item(key = "home_live") {
-                LandscapeShelfSection(
-                    title = tr("mode_live"),
-                    items = liveChannels.take(24),
-                    horizontalPad = shelfPad,
-                    onSeeAll = { onNavigate(VortixDestination.LIVE_EPG) },
-                    onClickItem = onPlayStream
-                )
-            }
-        }
-
-        // Movies Poster Shelf
-        if (vodItems.isNotEmpty()) {
-            item(key = "home_movies") {
-                PosterShelfSection(
-                    title = tr("mode_vod"),
-                    items = vodItems.take(24),
-                    horizontalPad = shelfPad,
-                    onSeeAll = { onNavigate(VortixDestination.MOVIES) },
-                    onClickItem = onOpenCinema
-                )
-            }
-        }
-
-        // Series Poster Shelf
-        if (seriesItems.isNotEmpty()) {
-            item(key = "home_series") {
-                PosterShelfSection(
-                    title = tr("mode_series"),
-                    items = seriesItems.take(24),
-                    horizontalPad = shelfPad,
-                    onSeeAll = { onNavigate(VortixDestination.SERIES) },
-                    onClickItem = onOpenCinema
-                )
-            }
-        }
-
-        // DRM Channels Shelf (if present)
-        if (drmChannels.isNotEmpty()) {
-            item(key = "home_drm") {
-                LandscapeShelfSection(
-                    title = tr("and_protected_channels"),
-                    items = drmChannels.take(20),
-                    horizontalPad = shelfPad,
-                    onClickItem = onPlayStream
-                )
-            }
-        }
-
-        // Favorites Shelf
-        if (favorites.isNotEmpty()) {
-            item(key = "home_favorites") {
-                LandscapeShelfSection(
-                    title = tr("vcat_favorites"),
-                    items = favorites,
-                    horizontalPad = shelfPad,
-                    onClickItem = { item ->
-                        if (item.contentType == ContentType.VOD || item.contentType == ContentType.SERIES) {
-                            onOpenCinema(item)
-                        } else {
-                            onPlayStream(item)
-                        }
-                    }
-                )
+            if (shelf.isEmpty()) continue
+            item(key = "home_${row.name}") {
+                val destination = when (row) {
+                    HomeRow.LIVE, HomeRow.SPORTS -> VortixDestination.LIVE_EPG
+                    HomeRow.MOVIES -> VortixDestination.MOVIES
+                    HomeRow.SERIES -> VortixDestination.SERIES
+                    else -> null
+                }
+                val seeAll: (() -> Unit)? = destination?.let { { onNavigate(it) } }
+                val open: (StreamItemEntity) -> Unit = {
+                    if (it.contentType == ContentType.VOD || it.contentType == ContentType.SERIES) onOpenCinema(it)
+                    else onPlayStream(it)
+                }
+                when (row) {
+                    HomeRow.SPORTS -> SportsSpotlightShelfSection(sportsSpotlight, nowMs, shelfPad,
+                        isWideLayout, { onNavigate(VortixDestination.LIVE_EPG) }, onPlayStream, showChannelNumbers)
+                    HomeRow.MOVIES, HomeRow.SERIES, HomeRow.PICKS, HomeRow.LIST ->
+                        PosterShelfSection(tr(row.label), shelf.take(24), shelfPad, seeAll, open, onRepairPoster)
+                    else -> LandscapeShelfSection(tr(row.label), if (destination == null) shelf else shelf.take(24),
+                        shelfPad, seeAll, open, showChannelNumbers)
+                }
             }
         }
         }
@@ -706,7 +745,7 @@ fun HomeScreen(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
@@ -752,9 +791,9 @@ private fun ShelfHeaderRow(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = Color.White,
-            modifier = Modifier.semantics { heading() }
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold),
+            color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { heading() }
         )
         if (onSeeAll != null) {
             VortixTvButton(
@@ -819,24 +858,23 @@ private fun deriveSportSpotlightTag(
     ).joinToString(" ").lowercase(Locale.US)
 
     return when {
-        combined.contains("formula") || SPORT_TAG_F1_RE.containsMatchIn(combined) -> "FORMULA 1"
+        combined.contains("formula") || SPORT_TAG_F1_RE.containsMatchIn(combined) -> "Formula 1"
         SPORT_TAG_UFC_RE.containsMatchIn(combined) -> "UFC"
         SPORT_TAG_NBA_RE.containsMatchIn(combined) -> "NBA"
         SPORT_TAG_NFL_RE.containsMatchIn(combined) -> "NFL"
-        combined.contains("champions") -> "CHAMPIONS"
-        combined.contains("premier") -> "PREMIER"
-        combined.contains("cricket") -> "CRICKET"
-        combined.contains("tennis") -> "TENNIS"
-        combined.contains("football") || combined.contains("soccer") -> "FOOTBALL"
+        combined.contains("champions") -> "Champions"
+        combined.contains("premier") -> "Premier"
+        combined.contains("cricket") -> "Cricket"
+        combined.contains("tennis") -> "Tennis"
+        combined.contains("football") || combined.contains("soccer") -> "Football"
         !currentProgram?.category.isNullOrBlank() ->
-            currentProgram!!.category.trim().take(16).uppercase(Locale.US)
+            currentProgram.category.trim().take(16)
         channel.categoryName.isNotBlank() ->
             XmltvEpgParser.stripChannelNameForEpgLookup(channel.categoryName)
                 .ifBlank { channel.categoryName }
                 .trim()
                 .take(16)
-                .uppercase(Locale.US)
-        else -> "SPORTS"
+        else -> "Sports"
     }
 }
 
@@ -916,12 +954,13 @@ private fun SportsSpotlightShelfSection(
     horizontalPad: androidx.compose.ui.unit.Dp,
     isWideLayout: Boolean = true,
     onSeeAll: () -> Unit,
-    onClickChannel: (StreamItemEntity) -> Unit
+    onClickChannel: (StreamItemEntity) -> Unit,
+    showChannelNumbers: Boolean
 ) {
     val colors = LocalVortixColors.current
-    val cardWidth = if (isWideLayout) 248.dp else 220.dp
+    val cardWidth = if (isWideLayout) 208.dp else 192.dp
     Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.testTag("home_sports_spotlight_shelf")
     ) {
         Row(
@@ -933,7 +972,7 @@ private fun SportsSpotlightShelfSection(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -960,16 +999,12 @@ private fun SportsSpotlightShelfSection(
         }
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(entries, key = { "sports_${it.channel.id}" }) { entry ->
                 val channel = entry.channel
                 val program = entry.currentProgram
-                val resolvedLogo = remember(channel.id, channel.customLogoUrl, channel.logoUrl, channel.backdropUrl) {
-                    ChannelLogoResolver.resolveLogoUrl(channel).ifBlank { channel.backdropUrl }
-                }
-
                 VortixGlassCard(
                     onClick = { onClickChannel(channel) },
                     contentPadding = PaddingValues(0.dp),
@@ -984,12 +1019,7 @@ private fun SportsSpotlightShelfSection(
                                 .aspectRatio(16f / 9f)
                                 .background(colors.canvasBackground)
                         ) {
-                            VortixChannelLogoBox(
-                                logoUrl = resolvedLogo,
-                                title = entry.cleanedTitle,
-                                fallbackIcon = Icons.Default.LiveTv,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            SignalArtwork(channel, Modifier.fillMaxSize(), showNumbers = showChannelNumbers)
 
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1106,21 +1136,22 @@ private fun LandscapeShelfSection(
     items: List<StreamItemEntity>,
     horizontalPad: androidx.compose.ui.unit.Dp,
     onSeeAll: (() -> Unit)? = null,
-    onClickItem: (StreamItemEntity) -> Unit
+    onClickItem: (StreamItemEntity) -> Unit,
+    showChannelNumbers: Boolean
 ) {
     val colors = LocalVortixColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ShelfHeaderRow(title = title, horizontalPad = horizontalPad, onSeeAll = onSeeAll)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(items, key = { "${title}_${it.id}" }) { item ->
                 VortixGlassCard(
                     onClick = { onClickItem(item) },
                     contentPadding = PaddingValues(0.dp),
                     modifier = Modifier
-                        .width(236.dp)
+                        .width(206.dp)
                         .testTag("shelf_item_${item.id}")
                 ) {
                     Column {
@@ -1130,54 +1161,9 @@ private fun LandscapeShelfSection(
                                 .aspectRatio(16f / 9f)
                                 .background(colors.canvasBackground)
                         ) {
-                            if (item.contentType == ContentType.LIVE || item.contentType == ContentType.RADIO) {
-                                val resolvedLogo = remember(item.id, item.customLogoUrl, item.logoUrl, item.backdropUrl) {
-                                    ChannelLogoResolver.resolveLogoUrl(item).ifBlank { item.backdropUrl }
-                                }
-                                VortixChannelLogoBox(
-                                    logoUrl = resolvedLogo,
-                                    title = item.title,
-                                    fallbackIcon = Icons.Default.LiveTv,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else if (item.backdropUrl.isNotBlank() || item.logoUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = item.backdropUrl.ifBlank { item.logoUrl },
-                                    contentDescription = item.title,
-                                    error = painterResource(R.drawable.vortix_studio_backdrop),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(colors.glassSurfaceElevated, colors.canvasBackground)
-                                            )
-                                        )
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Movie,
-                                        contentDescription = null,
-                                        tint = colors.textMuted.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                }
-                            }
+                            CinemaArtwork(item, Modifier.fillMaxSize(), showNumbers = showChannelNumbers)
 
-                            // Essential badges only (LIVE / DRM)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(8.dp)
-                            ) {
-                                if (item.contentType == ContentType.LIVE) VortixLiveDotBadge()
-                                VortixDrmBadge(item.drmScheme)
-                            }
+                            VortixDrmBadge(item.drmScheme, Modifier.align(Alignment.TopStart).padding(8.dp))
 
                             if (item.isFavorite) {
                                 Icon(
@@ -1191,14 +1177,9 @@ private fun LandscapeShelfSection(
                                 )
                             }
 
-                            if (item.durationMs > 0 && item.resumePositionMs > 0) {
-                                LinearProgressIndicator(
-                                    progress = { (item.resumePositionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0.05f, 1f) },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .height(3.dp)
-                                )
+                            if (item.contentType != ContentType.LIVE && item.durationMs > 0 && item.resumePositionMs > 0) {
+                                ViewingProgress(watchedFraction(item.resumePositionMs, item.durationMs),
+                                    Modifier.align(Alignment.BottomCenter).fillMaxWidth())
                             }
                         }
                         Column(
@@ -1206,7 +1187,7 @@ private fun LandscapeShelfSection(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = item.effectiveTitle(),
+                                text = item.libraryTitle(),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White,
                                 maxLines = 1,
@@ -1235,86 +1216,18 @@ private fun PosterShelfSection(
     items: List<StreamItemEntity>,
     horizontalPad: androidx.compose.ui.unit.Dp,
     onSeeAll: (() -> Unit)?,
-    onClickItem: (StreamItemEntity) -> Unit
+    onClickItem: (StreamItemEntity) -> Unit,
+    onRepairPoster: (StreamItemEntity) -> Unit
 ) {
-    val colors = LocalVortixColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ShelfHeaderRow(title = title, horizontalPad = horizontalPad, onSeeAll = onSeeAll)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            contentPadding = PaddingValues(horizontal = horizontalPad, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(items, key = { "${title}_${it.id}" }) { item ->
-                VortixGlassCard(
-                    onClick = { onClickItem(item) },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier
-                        .width(152.dp)
-                        .testTag("poster_item_${item.id}")
-                ) {
-                    Column {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(2f / 3f)
-                                .background(colors.canvasBackground)
-                        ) {
-                            if (item.logoUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = item.logoUrl,
-                                    contentDescription = item.title,
-                                    error = painterResource(R.drawable.vortix_studio_backdrop),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(colors.glassSurfaceElevated, colors.canvasBackground)
-                                            )
-                                        )
-                                ) {
-                                    Icon(Icons.Default.Movie, contentDescription = null, tint = colors.textMuted.copy(alpha = 0.5f), modifier = Modifier.size(36.dp))
-                                }
-                            }
-                            if (item.drmScheme != DrmScheme.NONE) {
-                                VortixDrmBadge(
-                                    scheme = item.drmScheme,
-                                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
-                                )
-                            }
-                            if (item.isWatched) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color.Black.copy(alpha = 0.74f))
-                                        .padding(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = tr("pill_watched"),
-                                        tint = DrmEmerald,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                    }
-                }
+                LibraryPoster(item, Modifier.width(148.dp).testTag("poster_item_" + item.id),
+                    onMissing = onRepairPoster, onClick = { onClickItem(item) })
             }
         }
     }
@@ -1407,14 +1320,14 @@ fun AddSourceDialog(
         },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
                 // Quick TV shortcuts row: Phone QR Setup + Open-Stream Lab
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     VortixTvButton(
@@ -1435,7 +1348,7 @@ fun AddSourceDialog(
 
                 // Side-by-side Name & URL so the entire form fits on 540dp 1080p TV without vertical clipping
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     OutlinedTextField(
@@ -1473,7 +1386,7 @@ fun AddSourceDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1510,7 +1423,7 @@ fun AddSourceDialog(
 
                     ProviderType.XTREAM -> {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             OutlinedTextField(

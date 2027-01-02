@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "চালু রাখুন (+১৫ মি.)",
   "and_sleep_cancel": "টাইমার বাতিল",
   "and_sleep_stop_now": "এখনই বন্ধ করুন",
-  "and_mv_conn_limit": "প্রোভাইডারের সংযোগ সীমা পূর্ণ হয়েছে"
+  "and_mv_conn_limit": "প্রোভাইডারের সংযোগ সীমা পূর্ণ হয়েছে",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "মেয়াদ শেষ ⁨{date}⁩",
+  "settings_connections": "সংযোগ ⁨{n}⁩",
+  "settings_remove_playlist": "এই প্লেলিস্ট মুছবেন?"
 }

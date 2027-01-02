@@ -17,6 +17,7 @@ data class EnrichedMediaMetadata(
     val genres: String = "",
     val director: String = "",
     val cast: String = "",
+    val titleLogoUrl: String = "",
     val trailerUrl: String = ""
 )
 
@@ -80,7 +81,7 @@ class TmdbMetadataClient(private val okHttpClient: OkHttpClient) {
 
         // Fetch full credits, genres & YouTube trailer
         val detailUrl = buildString {
-            append("https://api.themoviedb.org/3/$mediaType/$tmdbId?append_to_response=credits,videos&language=en-US")
+            append("https://api.themoviedb.org/3/$mediaType/$tmdbId?append_to_response=credits,videos,images&include_image_language=en,null&language=en-US")
             if (!isBearer) append("&api_key=").append(URLEncoder.encode(apiKey, "UTF-8"))
         }
         val detailReq = Request.Builder()
@@ -199,7 +200,10 @@ class TmdbMetadataClient(private val okHttpClient: OkHttpClient) {
                 }
             }
 
+            val logo = obj.optJSONObject("images")?.optJSONArray("logos")?.optJSONObject(0)
+                ?.optString("file_path")?.takeIf { it.startsWith("/") }?.let { "$TMDB_POSTER_BASE$it" }.orEmpty()
             return fallback.copy(
+                titleLogoUrl = logo,
                 plot = obj.optString("overview").trim().ifBlank { fallback.plot },
                 genres = genres.ifBlank { fallback.genres },
                 director = director.ifBlank { fallback.director },
@@ -270,6 +274,7 @@ class TmdbMetadataClient(private val okHttpClient: OkHttpClient) {
                 year = year,
                 genres = genres,
                 director = director,
+                titleLogoUrl = picked.optString("logo").takeIf { it.startsWith("https://") }.orEmpty(),
                 cast = cast
             )
         }

@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "جاگتے رہیں (+15 منٹ)",
   "and_sleep_cancel": "ٹائمر منسوخ کریں",
   "and_sleep_stop_now": "ابھی بند کریں",
-  "and_mv_conn_limit": "فراہم کنندہ کے کنکشن کی حد پوری ہو گئی"
+  "and_mv_conn_limit": "فراہم کنندہ کے کنکشن کی حد پوری ہو گئی",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "میعاد ختم ⁨{date}⁩",
+  "settings_connections": "کنکشنز ⁨{n}⁩",
+  "settings_remove_playlist": "یہ پلے لسٹ حذف کریں؟"
 }

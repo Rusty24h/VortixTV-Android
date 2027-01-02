@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Seguir despierto (+15m)",
   "and_sleep_cancel": "Cancelar temporizador",
   "and_sleep_stop_now": "Detener ahora",
-  "and_mv_conn_limit": "Límite de conexiones del proveedor alcanzado"
+  "and_mv_conn_limit": "Límite de conexiones del proveedor alcanzado",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Caducidad ⁨{date}⁩",
+  "settings_connections": "Conexiones ⁨{n}⁩",
+  "settings_remove_playlist": "¿Eliminar esta lista?"
 }

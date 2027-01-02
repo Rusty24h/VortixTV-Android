@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Pysy hereillä (+15 min)",
   "and_sleep_cancel": "Peruuta ajastin",
   "and_sleep_stop_now": "Pysäytä nyt",
-  "and_mv_conn_limit": "Palveluntarjoajan yhteysraja saavutettu"
+  "and_mv_conn_limit": "Palveluntarjoajan yhteysraja saavutettu",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Voimassa asti ⁨{date}⁩",
+  "settings_connections": "Yhteydet ⁨{n}⁩",
+  "settings_remove_playlist": "Poistetaanko tämä soittolista?"
 }

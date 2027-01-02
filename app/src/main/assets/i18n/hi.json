@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "चालू रखें (+15 मि.)",
   "and_sleep_cancel": "टाइमर रद्द करें",
   "and_sleep_stop_now": "अभी बंद करें",
-  "and_mv_conn_limit": "प्रदाता कनेक्शन सीमा समाप्त हो गई"
+  "and_mv_conn_limit": "प्रदाता कनेक्शन सीमा समाप्त हो गई",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "समाप्ति ⁨{date}⁩",
+  "settings_connections": "कनेक्शन ⁨{n}⁩",
+  "settings_remove_playlist": "यह प्लेलिस्ट हटाएँ?"
 }

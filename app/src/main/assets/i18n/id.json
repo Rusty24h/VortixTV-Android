@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Tetap Menyala (+15 mnt)",
   "and_sleep_cancel": "Batalkan Timer",
   "and_sleep_stop_now": "Hentikan Sekarang",
-  "and_mv_conn_limit": "Batas Koneksi Penyedia Tercapai"
+  "and_mv_conn_limit": "Batas Koneksi Penyedia Tercapai",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Kedaluwarsa ⁨{date}⁩",
+  "settings_connections": "Koneksi ⁨{n}⁩",
+  "settings_remove_playlist": "Hapus daftar putar ini?"
 }

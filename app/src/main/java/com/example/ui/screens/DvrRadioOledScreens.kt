@@ -3,20 +3,9 @@ package com.example.ui.screens
 import android.net.Uri
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,14 +18,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -47,6 +35,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -62,15 +51,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -84,6 +73,7 @@ import com.example.data.model.ProgramWatchHistoryEntity
 import com.example.data.model.ScheduledDvrEntity
 import com.example.data.model.SeriesLinkRuleEntity
 import com.example.data.model.StreamItemEntity
+import com.example.data.model.effectiveTitle
 import com.example.i18n.localizedLabel
 import com.example.i18n.tr
 import com.example.player.ActiveRecordingState
@@ -91,7 +81,6 @@ import com.example.ui.components.VortixChannelLogoBox
 import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixGlassPanel
 import com.example.ui.components.VortixLiveDotBadge
-import com.example.ui.components.VortixPillChip
 import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
 import com.example.ui.components.VortixTvIconButton
@@ -101,12 +90,10 @@ import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.RecordingRose
 import com.example.ui.theme.VortixMonoStyle
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 private enum class DvrSectionTab {
     ALL,
@@ -165,24 +152,54 @@ fun DvrAndCatchUpScreen(
     onClearProgramHistory: () -> Unit = {},
     seriesLinkRules: List<SeriesLinkRuleEntity> = emptyList(),
     onToggleSeriesLinkRule: (Long, Boolean) -> Unit = { _, _ -> },
-    onDeleteSeriesLinkRule: (Long) -> Unit = {}
+    onDeleteSeriesLinkRule: (Long) -> Unit = {},
+    use24HourClock: Boolean = true,
+    isTelevision: Boolean = false
 ) {
     val colors = LocalVortixColors.current
-    val dateFmt = remember { SimpleDateFormat("MMM d • HH:mm", Locale.getDefault()) }
-    val endTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val timePattern = if (use24HourClock) "HH:mm" else "h:mm a"
+    val dateFmt = remember(timePattern) { SimpleDateFormat("MMM d  ·  $timePattern", Locale.getDefault()) }
+    val endTimeFmt = remember(timePattern) { SimpleDateFormat(timePattern, Locale.getDefault()) }
     val channelsByEpg = remember(liveChannels) { liveChannels.associateBy { it.epgChannelId } }
     val totalOfflineMb = remember(offlineDownloads) {
         offlineDownloads.sumOf { it.bytesDownloaded } / 1_048_576f
     }
     var selectedTab by remember { mutableStateOf(DvrSectionTab.ALL) }
+    val sections = remember { FocusRequester() }
+    var focusOnEntry by remember { mutableStateOf(isTelevision) }
+    var confirmClear by remember { mutableStateOf(false) }
+    if (confirmClear && programWatchHistory.isNotEmpty()) {
+        val cancel = remember { FocusRequester() }
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            containerColor = colors.glassSurfaceElevated,
+            title = { Text(tr("qa_clear_history"), color = Color.White) },
+            text = { Text(tr("vcat_history") + "  ·  " + programWatchHistory.size, color = colors.textMuted) },
+            dismissButton = {
+                VortixTvButton(tr("btn_cancel"), onClick = { confirmClear = false },
+                    modifier = Modifier.focusRequester(cancel).testTag("dvr_clear_cancel"))
+                LaunchedEffect(cancel) { if (isTelevision) cancel.requestFocus() }
+            },
+            confirmButton = {
+                VortixTvButton(tr("help_confirm"), onClick = {
+                    confirmClear = false
+                    onClearProgramHistory()
+                }, modifier = Modifier.testTag("dvr_clear_confirm"))
+            }
+        )
+    }
 
-    val showDownloads = selectedTab == DvrSectionTab.ALL || selectedTab == DvrSectionTab.DOWNLOADS
-    val showRecorded = selectedTab == DvrSectionTab.ALL || selectedTab == DvrSectionTab.RECORDED
-    val showScheduled = selectedTab == DvrSectionTab.ALL || selectedTab == DvrSectionTab.SCHEDULED
-    val showSeriesLink = selectedTab == DvrSectionTab.ALL || selectedTab == DvrSectionTab.SERIES_LINK
-    val showReminders = selectedTab == DvrSectionTab.ALL || selectedTab == DvrSectionTab.REMINDERS
-    val showCatchUp = selectedTab == DvrSectionTab.ALL || selectedTab == DvrSectionTab.CATCH_UP
-    val showHistory = selectedTab == DvrSectionTab.ALL || selectedTab == DvrSectionTab.WATCH_HISTORY
+    val counts = mapOf(
+        DvrSectionTab.RECORDED to recordings.size + activeRecordings.size,
+        DvrSectionTab.SCHEDULED to scheduledRecordings.size,
+        DvrSectionTab.SERIES_LINK to seriesLinkRules.size,
+        DvrSectionTab.REMINDERS to reminders.size,
+        DvrSectionTab.CATCH_UP to catchUpPrograms.size,
+        DvrSectionTab.WATCH_HISTORY to programWatchHistory.size,
+        DvrSectionTab.DOWNLOADS to offlineDownloads.size
+    )
+    fun visible(tab: DvrSectionTab) = selectedTab == tab ||
+        (selectedTab == DvrSectionTab.ALL && counts.getValue(tab) > 0)
 
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -190,111 +207,50 @@ fun DvrAndCatchUpScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "dvr_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    tr("and_dvr_downloads"),
-                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    modifier = Modifier.semantics { heading() }
+                    tr("and_dvr_downloads"), style = MaterialTheme.typography.headlineLarge,
+                    color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { heading() }
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("dvr_section_tabs")
-                ) {
-                    item(key = "tab_all") {
-                        VortixPillChip(
-                            label = tr("scope_all"),
-                            selected = selectedTab == DvrSectionTab.ALL,
-                            compact = true,
-                            onClick = { selectedTab = DvrSectionTab.ALL },
-                            modifier = Modifier.testTag("dvr_tab_all")
-                        )
-                    }
-                    item(key = "tab_recorded") {
-                        val recTotal = recordings.size + activeRecordings.size
-                        VortixPillChip(
-                            label = tr("dvr_tab_clips"),
-                            selected = selectedTab == DvrSectionTab.RECORDED,
-                            leadingIcon = Icons.Default.FiberManualRecord,
-                            badgeText = if (recTotal > 0) recTotal.toString() else null,
-                            compact = true,
-                            onClick = { selectedTab = DvrSectionTab.RECORDED },
-                            modifier = Modifier.testTag("dvr_tab_recorded")
-                        )
-                    }
-                    item(key = "tab_scheduled") {
-                        VortixPillChip(
-                            label = "Scheduled",
-                            selected = selectedTab == DvrSectionTab.SCHEDULED,
-                            leadingIcon = Icons.Default.Schedule,
-                            badgeText = if (scheduledRecordings.isNotEmpty()) scheduledRecordings.size.toString() else null,
-                            compact = true,
-                            onClick = { selectedTab = DvrSectionTab.SCHEDULED },
-                            modifier = Modifier.testTag("dvr_tab_scheduled")
-                        )
-                    }
-                    item(key = "tab_series_link") {
-                        VortixPillChip(
-                            label = "Series-Link",
-                            selected = selectedTab == DvrSectionTab.SERIES_LINK,
-                            leadingIcon = Icons.Default.Repeat,
-                            badgeText = if (seriesLinkRules.isNotEmpty()) seriesLinkRules.size.toString() else null,
-                            compact = true,
-                            onClick = { selectedTab = DvrSectionTab.SERIES_LINK },
-                            modifier = Modifier.testTag("dvr_tab_series_link")
-                        )
-                    }
-                    item(key = "tab_reminders") {
-                        VortixPillChip(
-                            label = "Reminders",
-                            selected = selectedTab == DvrSectionTab.REMINDERS,
-                            leadingIcon = Icons.Default.NotificationsActive,
-                            badgeText = if (reminders.isNotEmpty()) reminders.size.toString() else null,
-                            compact = true,
-                            onClick = { selectedTab = DvrSectionTab.REMINDERS },
-                            modifier = Modifier.testTag("dvr_tab_reminders")
-                        )
-                    }
-                    item(key = "tab_catchup") {
-                        VortixPillChip(
-                            label = tr("and_catchup_archive"),
-                            selected = selectedTab == DvrSectionTab.CATCH_UP,
-                            leadingIcon = Icons.Default.History,
-                            badgeText = if (catchUpPrograms.isNotEmpty()) catchUpPrograms.size.toString() else null,
-                            compact = true,
-                            onClick = { selectedTab = DvrSectionTab.CATCH_UP },
-                            modifier = Modifier.testTag("dvr_tab_catchup")
-                        )
-                    }
-                    item(key = "tab_history") {
-                        VortixPillChip(
-                            label = "Watch History",
-                            selected = selectedTab == DvrSectionTab.WATCH_HISTORY,
-                            leadingIcon = Icons.Rounded.History,
-                            badgeText = if (programWatchHistory.isNotEmpty()) programWatchHistory.size.toString() else null,
-                            compact = true,
-                            onClick = { selectedTab = DvrSectionTab.WATCH_HISTORY },
-                            modifier = Modifier.testTag("dvr_tab_watch_history")
-                        )
-                    }
-                    item(key = "tab_downloads") {
-                        VortixPillChip(
-                            label = tr("and_offline_downloads"),
-                            selected = selectedTab == DvrSectionTab.DOWNLOADS,
-                            leadingIcon = Icons.Default.Download,
-                            badgeText = if (offlineDownloads.isNotEmpty()) offlineDownloads.size.toString() else null,
-                            compact = true,
-                            onClick = { selectedTab = DvrSectionTab.DOWNLOADS },
-                            modifier = Modifier.testTag("dvr_tab_downloads")
-                        )
-                    }
+                LibraryMenu(
+                    title = tr("and_dvr_downloads"), icon = Icons.AutoMirrored.Filled.List,
+                    options = DvrSectionTab.entries, selectedIndex = selectedTab.ordinal,
+                    labelOf = { tab ->
+                        val name = when (tab) {
+                            DvrSectionTab.ALL -> tr("scope_all")
+                            DvrSectionTab.RECORDED -> tr("dvr_tab_clips")
+                            DvrSectionTab.SCHEDULED -> tr("and_rec_scheduled")
+                            DvrSectionTab.SERIES_LINK -> tr("and_series_link_tab")
+                            DvrSectionTab.REMINDERS -> tr("and_reminder_badge")
+                            DvrSectionTab.CATCH_UP -> tr("and_catchup_archive")
+                            DvrSectionTab.WATCH_HISTORY -> tr("vcat_history")
+                            DvrSectionTab.DOWNLOADS -> tr("and_offline_downloads")
+                        }
+                        counts[tab]?.takeIf { it > 0 }?.let { "$name  $it" } ?: name
+                    },
+                    tag = "dvr_section_tabs",
+                    modifier = Modifier.focusRequester(sections),
+                    optionTag = { "dvr_tab_" + if (it == DvrSectionTab.CATCH_UP) "catchup" else it.name.lowercase() },
+                    onSelect = { selectedTab = it }
+                )
+                if (focusOnEntry) LaunchedEffect(sections) {
+                    sections.requestFocus()
+                    focusOnEntry = false
                 }
             }
         }
 
-        // Offline VOD & Episode Downloads
-        if (showDownloads) {
+        if (selectedTab == DvrSectionTab.ALL && counts.values.all { it == 0 }) {
+            item {
+                Text(tr("and_no_recordings"), style = MaterialTheme.typography.titleMedium, color = colors.textMuted)
+            }
+        }
+        if (visible(DvrSectionTab.DOWNLOADS)) {
             item {
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -403,7 +359,7 @@ fun DvrAndCatchUpScreen(
             }
         }
 
-        if (showRecorded && activeRecordings.isNotEmpty()) {
+        if (visible(DvrSectionTab.RECORDED) && activeRecordings.isNotEmpty()) {
             item {
                 Text(
                     tr("and_recording"),
@@ -443,7 +399,7 @@ fun DvrAndCatchUpScreen(
             }
         }
 
-        if (showScheduled && (scheduledRecordings.isNotEmpty() || selectedTab == DvrSectionTab.SCHEDULED)) {
+        if (visible(DvrSectionTab.SCHEDULED)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Schedule, contentDescription = null, tint = CatchUpSky, modifier = Modifier.size(20.dp))
@@ -474,7 +430,7 @@ fun DvrAndCatchUpScreen(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     VortixStatusBadge(
-                                        text = sched.status.localizedLabel().uppercase(),
+                                        text = sched.status.localizedLabel(),
                                         tint = when (sched.status) {
                                             DvrStatus.RECORDING -> RecordingRose
                                             DvrStatus.COMPLETED -> DrmEmerald
@@ -502,7 +458,7 @@ fun DvrAndCatchUpScreen(
             }
         }
 
-        if (showSeriesLink && (seriesLinkRules.isNotEmpty() || selectedTab == DvrSectionTab.SERIES_LINK)) {
+        if (visible(DvrSectionTab.SERIES_LINK)) {
             item(key = "dvr_series_link_header") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -597,7 +553,7 @@ fun DvrAndCatchUpScreen(
             }
         }
 
-        if (showReminders && (reminders.isNotEmpty() || selectedTab == DvrSectionTab.REMINDERS)) {
+        if (visible(DvrSectionTab.REMINDERS)) {
             item(key = "dvr_reminders_section") {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -665,7 +621,7 @@ fun DvrAndCatchUpScreen(
             }
         }
 
-        if (showRecorded) {
+        if (visible(DvrSectionTab.RECORDED)) {
             item {
                 Text(
                     tr("dvr_tab_clips"),
@@ -711,7 +667,7 @@ fun DvrAndCatchUpScreen(
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (rec.status == DvrStatus.RECORDING) VortixLiveDotBadge(isRecording = true)
-                                    if (isSafUri) VortixStatusBadge("STORAGE", colors.accentGlow)
+                                    if (isSafUri) VortixStatusBadge(tr("and_offline_badge"), colors.textMuted)
                                     Text(
                                         text = displayTitle,
                                         style = MaterialTheme.typography.titleMedium,
@@ -751,7 +707,7 @@ fun DvrAndCatchUpScreen(
             }
         }
 
-        if (showHistory) {
+        if (visible(DvrSectionTab.WATCH_HISTORY)) {
             item(key = "dvr_watch_history_header") {
                 Spacer(Modifier.height(4.dp))
                 Row(
@@ -762,7 +718,7 @@ fun DvrAndCatchUpScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.History, contentDescription = null, tint = CatchUpSky, modifier = Modifier.size(20.dp))
                         Text(
-                            text = if (programWatchHistory.isNotEmpty()) "Watch History (${programWatchHistory.size})" else "Watch History",
+                            text = tr("vcat_history") + if (programWatchHistory.isEmpty()) "" else "  ${programWatchHistory.size}",
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White,
                             modifier = Modifier.semantics { heading() }
@@ -773,7 +729,7 @@ fun DvrAndCatchUpScreen(
                             label = tr("qa_clear_history"),
                             leadingIcon = Icons.Default.DeleteSweep,
                             compact = true,
-                            onClick = onClearProgramHistory,
+                            onClick = { confirmClear = true },
                             modifier = Modifier.testTag("dvr_clear_history_button")
                         )
                     }
@@ -829,7 +785,7 @@ fun DvrAndCatchUpScreen(
                                 }
                                 Text(
                                     text = if (timeDisplay.isNotBlank()) "$displayChannel • $timeDisplay" else displayChannel,
-                                    style = VortixMonoStyle,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                     color = colors.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -868,7 +824,7 @@ fun DvrAndCatchUpScreen(
             }
         }
 
-        if (showCatchUp) {
+        if (visible(DvrSectionTab.CATCH_UP)) {
             item {
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -905,13 +861,11 @@ fun DvrAndCatchUpScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    VortixStatusBadge(tr("and_catchup_badge"), CatchUpSky)
-                                    Text(prog.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                                Text(prog.title, style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     text = "${ch?.title ?: prog.epgChannelId} • ${dateFmt.format(Date(prog.startTimeMs))}",
-                                    style = VortixMonoStyle,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                     color = colors.textMuted
                                 )
                             }
@@ -930,54 +884,22 @@ fun RadioVisualizerScreen(
     onPlayStation: (StreamItemEntity) -> Unit
 ) {
     val colors = LocalVortixColors.current
-    val infiniteTransition = rememberInfiniteTransition(label = "radio_viz")
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.283185f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "radio_phase"
-    )
-
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        Text(
-            tr("and_nav_radio"),
-            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-            modifier = Modifier.semantics { heading() }
-        )
-
-        VortixGlassPanel(
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().height(132.dp)
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val barCount = 32
-                val spacing = 6.dp.toPx()
-                val barWidth = ((size.width - spacing * (barCount - 1)) / barCount).coerceAtLeast(4f)
-                for (i in 0 until barCount) {
-                    val norm = abs(sin(phase + i * 0.42f)) * 0.72f + 0.14f
-                    val barH = size.height * norm
-                    drawRoundRect(
-                        color = if (i % 2 == 0) colors.accent else colors.accentGlow,
-                        topLeft = Offset(i * (barWidth + spacing), size.height - barH),
-                        size = Size(barWidth, barH),
-                        cornerRadius = CornerRadius(6f, 6f),
-                        alpha = 0.78f
-                    )
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("and_nav_radio"), style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.semantics { heading() })
+            if (stations.isNotEmpty()) {
+                Text(stations.size.toString(), color = colors.textMuted, style = MaterialTheme.typography.bodyLarge)
             }
         }
-
         if (stations.isEmpty()) {
             Text(tr("and_no_radio_stations"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 28.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
@@ -996,10 +918,13 @@ fun RadioVisualizerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.Radio, contentDescription = null, tint = colors.accentGlow)
+                            VortixChannelLogoBox(
+                                logoUrl = station.customLogoUrl.ifBlank { station.logoUrl }, title = station.effectiveTitle(),
+                                fallbackIcon = Icons.Default.Radio, modifier = Modifier.size(48.dp)
+                            )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = station.title,
+                                        text = station.effectiveTitle(),
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

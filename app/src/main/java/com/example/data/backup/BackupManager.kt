@@ -45,7 +45,7 @@ class BackupManager(
     private val database: VortixDatabase,
     private val preferencesRepository: PreferencesRepository
 ) {
-    suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
+    suspend fun exportToJson(includeViewing: Boolean = true): String = withContext(Dispatchers.IO) {
         val root = JSONObject()
         root.put("schemaVersion", 8)
         root.put("app", "VortixTV-Android")
@@ -126,6 +126,7 @@ class BackupManager(
             put("focusHighlightColorHex", settings.focusHighlightColorHex)
             put("uiFontScale", settings.uiFontScale.toDouble())
             put("overlayTransparency", settings.overlayTransparency.toDouble())
+            put("homeLayoutCsv", settings.homeLayoutCsv)
             put("sidebarOrderCsv", settings.sidebarOrderCsv)
             put("updateEpgOnPlaylistChange", settings.updateEpgOnPlaylistChange)
             put("audioPassthroughEnabled", settings.audioPassthroughEnabled)
@@ -145,7 +146,9 @@ class BackupManager(
         root.put("settings", settingsObj)
 
         val profilesArray = JSONArray()
-        database.userProfileDao().getAll().forEach { profile ->
+        val profiles = database.userProfileDao().getAll()
+        settingsObj.put("activeProfileIndex", profiles.indexOfFirst { it.id == settings.activeProfileId })
+        profiles.forEach { profile ->
             profilesArray.put(JSONObject().apply {
                 put("name", profile.name)
                 put("avatarColorHex", profile.avatarColorHex)
@@ -157,7 +160,8 @@ class BackupManager(
         root.put("profiles", profilesArray)
 
         val providersArray = JSONArray()
-        database.providerDao().getAll().forEach { p ->
+        val providers = database.providerDao().getAll()
+        providers.forEach { p ->
             providersArray.put(JSONObject().apply {
                 put("name", p.name)
                 put("type", p.type.name)
@@ -172,6 +176,7 @@ class BackupManager(
             })
         }
         root.put("providers", providersArray)
+        if (includeViewing) root.put("viewing", ViewingTransfer.export(database, providers, profiles))
 
         val favoritesArray = JSONArray()
         database.streamDao().getFavorites().forEach { item ->
@@ -304,7 +309,7 @@ class BackupManager(
                 skipIntroSeconds = s.optInt("skipIntroSeconds", current.skipIntroSeconds),
                 preferHardwareDecoding = s.optBoolean("preferHardwareDecoding", current.preferHardwareDecoding),
                 autoFrameRateEnabled = s.optBoolean("autoFrameRateEnabled", current.autoFrameRateEnabled),
-                activeProfileId = s.optLong("activeProfileId", current.activeProfileId),
+                activeProfileId = if (s.has("activeProfileIndex")) current.activeProfileId else s.optLong("activeProfileId", current.activeProfileId),
                 preferredStreamFormat = runCatching { StreamOutputFormat.valueOf(s.optString("preferredStreamFormat")) }.getOrDefault(current.preferredStreamFormat),
                 userAgentPreset = runCatching { UserAgentPreset.valueOf(s.optString("userAgentPreset")) }.getOrDefault(current.userAgentPreset),
                 defaultAspectModeName = s.optString("defaultAspectModeName", current.defaultAspectModeName),
@@ -361,6 +366,7 @@ class BackupManager(
                 focusHighlightColorHex = s.optLong("focusHighlightColorHex", current.focusHighlightColorHex),
                 uiFontScale = s.optDouble("uiFontScale", current.uiFontScale.toDouble()).toFloat(),
                 overlayTransparency = s.optDouble("overlayTransparency", current.overlayTransparency.toDouble()).toFloat(),
+                homeLayoutCsv = s.optString("homeLayoutCsv", current.homeLayoutCsv),
                 sidebarOrderCsv = s.optString("sidebarOrderCsv", current.sidebarOrderCsv),
                 updateEpgOnPlaylistChange = s.optBoolean("updateEpgOnPlaylistChange", current.updateEpgOnPlaylistChange),
                 audioPassthroughEnabled = s.optBoolean("audioPassthroughEnabled", current.audioPassthroughEnabled),
@@ -402,9 +408,24 @@ class BackupManager(
             }
         }
 
+        val localProfiles = database.userProfileDao().getAll()
+        val profileIds = mutableMapOf<Int, Long>()
+        if (profilesArray != null) {
+            for (i in 0 until profilesArray.length()) {
+                val profile = profilesArray.getJSONObject(i)
+                localProfiles.singleOrNull {
+                    it.name.equals(profile.optString("name").trim(), ignoreCase = true) &&
+                        it.isKidsMode == profile.optBoolean("isKidsMode")
+                }?.let { profileIds[i] = it.id }
+            }
+            profileIds[root.optJSONObject("settings")?.optInt("activeProfileIndex", -1) ?: -1]?.let { id ->
+                preferencesRepository.update { it.copy(activeProfileId = id) }
+            }
+        }
+        val providerIds = mutableMapOf<Int, Long>()
         val providersArray = root.optJSONArray("providers") ?: JSONArray()
         val existingProviderKeys = database.providerDao().getAll()
-            .mapTo(HashSet()) { it.dedupKey() }
+            .associate { it.dedupKey() to it.id }.toMutableMap()
         var importedProviders = 0
         for (i in 0 until providersArray.length()) {
             val p = providersArray.getJSONObject(i)
@@ -420,11 +441,14 @@ class BackupManager(
                 customUserAgent = p.optString("customUserAgent", "").trim(),
                 isActive = p.optBoolean("isActive", true)
             )
-            if (entity.url.isNotBlank() && existingProviderKeys.add(entity.dedupKey())) {
-                database.providerDao().insert(entity)
-                importedProviders++
+            if (entity.url.isNotBlank()) {
+                providerIds[i] = existingProviderKeys.getOrPut(entity.dedupKey()) {
+                    importedProviders++
+                    database.providerDao().insert(entity)
+                }
             }
         }
+        root.optJSONArray("viewing")?.let { ViewingTransfer.merge(database, it, providerIds, profileIds) }
 
         val activeProfileId = preferencesRepository.getCurrent().activeProfileId.coerceAtLeast(1L)
         val restoredFavoriteIds = HashSet<Long>()

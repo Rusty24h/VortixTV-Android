@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "ดูต่อ (+15 นาที)",
   "and_sleep_cancel": "ยกเลิกตัวตั้งเวลา",
   "and_sleep_stop_now": "หยุดทันที",
-  "and_mv_conn_limit": "ถึงขีดจำกัดการเชื่อมต่อของผู้ให้บริการแล้ว"
+  "and_mv_conn_limit": "ถึงขีดจำกัดการเชื่อมต่อของผู้ให้บริการแล้ว",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "วันหมดอายุ ⁨{date}⁩",
+  "settings_connections": "การเชื่อมต่อ ⁨{n}⁩",
+  "settings_remove_playlist": "ลบเพลย์ลิสต์นี้ไหม"
 }

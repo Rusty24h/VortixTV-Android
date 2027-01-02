@@ -75,6 +75,21 @@ interface UserProfileDao {
     suspend fun deleteById(id: Long)
 }
 
+data class ProfileViewing(
+    @androidx.room.Embedded val stream: StreamItemEntity,
+    val profilePosition: Long,
+    val profileDuration: Long,
+    val profileTime: Long,
+    val profileFavorite: Boolean
+) {
+    fun item(profileId: Long) = stream.copy(
+        resumePositionMs = profilePosition, durationMs = profileDuration, lastWatchedAt = profileTime,
+        isFavorite = profileFavorite,
+        isWatched = if (profileId == 1L) stream.isWatched else
+            stream.contentType == ContentType.VOD && profileDuration > 0 && profilePosition >= profileDuration * 0.9
+    )
+}
+
 @Dao
 interface ProfileStreamStateDao {
     @Query(
@@ -86,12 +101,13 @@ interface ProfileStreamStateDao {
     fun observeFavoritesForProfile(profileId: Long): Flow<List<StreamItemEntity>>
 
     @Query(
-        "SELECT s.* FROM stream_items s " +
+        "SELECT s.*, p.resumePositionMs AS profilePosition, p.durationMs AS profileDuration, " +
+            "p.lastWatchedAt AS profileTime, p.isFavorite AS profileFavorite FROM stream_items s " +
             "INNER JOIN profile_stream_state p ON s.id = p.streamId " +
-            "WHERE p.profileId = :profileId AND p.lastWatchedAt > 0 " +
-            "ORDER BY p.lastWatchedAt DESC LIMIT 30"
+            "WHERE p.profileId = :profileId AND p.lastWatchedAt > 0 AND s.isHidden = 0 " +
+            "ORDER BY p.lastWatchedAt DESC LIMIT 60"
     )
-    fun observeContinueWatchingForProfile(profileId: Long): Flow<List<StreamItemEntity>>
+    fun observeViewing(profileId: Long): Flow<List<ProfileViewing>>
 
     @Query("SELECT streamId FROM profile_stream_state WHERE profileId = :profileId AND isFavorite = 1")
     fun observeFavoriteIds(profileId: Long): Flow<List<Long>>
@@ -219,6 +235,15 @@ data class CategoryStreamCount(
 
 @Dao
 interface StreamDao {
+    // Live rows all have the same metadata rank. Ordering directly by the
+    // existing index lets SQLite stop after the first visible page.
+    @Query(
+        "SELECT * FROM stream_items WHERE contentType = 'LIVE' AND isHidden = 0 " +
+            "AND (:providerId = 0 OR providerId = :providerId) " +
+            "ORDER BY providerId ASC, sortOrder ASC, id ASC LIMIT :limit"
+    )
+    fun observeLive(providerId: Long = 0L, limit: Int = 800): Flow<List<StreamItemEntity>>
+
     @Query(
         "SELECT * FROM stream_items WHERE contentType = :type AND isHidden = 0 " +
             "AND (:providerId = 0 OR providerId = :providerId) " +
@@ -313,6 +338,9 @@ interface StreamDao {
 
     @Query("SELECT * FROM stream_items WHERE title = :title AND streamUrl = :streamUrl")
     suspend fun findByTitleAndUrl(title: String, streamUrl: String): List<StreamItemEntity>
+
+    @Query("SELECT * FROM stream_items WHERE providerId = :providerId AND contentType = :type AND title = :title LIMIT 2")
+    suspend fun matchPlaylistTitle(providerId: Long, type: ContentType, title: String): List<StreamItemEntity>
 
     @Query("SELECT * FROM stream_items WHERE externalId = :externalId AND contentType = :contentType")
     suspend fun findByExternalIdAndType(externalId: String, contentType: ContentType): List<StreamItemEntity>
@@ -434,6 +462,20 @@ interface StreamDao {
 
 @Dao
 interface EpisodeDao {
+    @Query("SELECT * FROM episodes WHERE providerId = :providerId AND seriesExternalId = :seriesId")
+    suspend fun forSeries(providerId: Long, seriesId: String): List<EpisodeEntity>
+
+    @Transaction
+    suspend fun refresh(providerId: Long, seriesId: String, incoming: List<EpisodeEntity>) {
+        if (incoming.isEmpty()) return
+        val saved = forSeries(providerId, seriesId).associateBy { Triple(it.externalId, it.seasonNumber, it.episodeNumber) }
+        deleteForSeries(providerId, seriesId)
+        insertAll(incoming.map { fresh ->
+            val old = saved[Triple(fresh.externalId, fresh.seasonNumber, fresh.episodeNumber)]
+            if (old == null) fresh else fresh.copy(resumePositionMs = old.resumePositionMs, isCompleted = old.isCompleted)
+        })
+    }
+
     @Query("SELECT * FROM episodes WHERE providerId = :providerId AND seriesExternalId = :seriesExternalId ORDER BY seasonNumber ASC, episodeNumber ASC")
     fun observeForSeries(providerId: Long, seriesExternalId: String): Flow<List<EpisodeEntity>>
 

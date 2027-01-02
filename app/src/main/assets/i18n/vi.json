@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Tiếp tục phát (+15p)",
   "and_sleep_cancel": "Hủy hẹn giờ",
   "and_sleep_stop_now": "Dừng ngay",
-  "and_mv_conn_limit": "Đã đạt giới hạn kết nối của nhà cung cấp"
+  "and_mv_conn_limit": "Đã đạt giới hạn kết nối của nhà cung cấp",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Hết hạn ⁨{date}⁩",
+  "settings_connections": "Kết nối ⁨{n}⁩",
+  "settings_remove_playlist": "Xóa danh sách phát này?"
 }

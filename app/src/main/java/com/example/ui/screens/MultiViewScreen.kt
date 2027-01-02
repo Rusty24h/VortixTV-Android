@@ -30,7 +30,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -79,10 +78,8 @@ import com.example.player.VortixPlayerFactory
 import com.example.ui.components.VortixDrmBadge
 import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixPillChip
-import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
 import com.example.ui.components.VortixTvIconButton
-import com.example.ui.theme.DrmEmerald
 import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.RecordingRose
@@ -191,24 +188,23 @@ fun MultiViewScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
                     tr("qa_multiview"),
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.headlineLarge,
                     color = Color.White
                 )
                 if (activeConnectionPill != null) {
                     val (activeConn, maxConn) = activeConnectionPill
-                    val pillTint = when {
-                        activeConn > maxConn -> RecordingRose
-                        activeConn == maxConn -> RatingGold
-                        else -> DrmEmerald
-                    }
-                    VortixStatusBadge(
-                        text = "$activeConn/$maxConn conn",
-                        tint = pillTint,
-                        modifier = Modifier.testTag("multiview_conn_pill")
+                    Text(
+                        text = tr("settings_connections", "n" to "$activeConn / $maxConn"),
+                        color = when {
+                            activeConn > maxConn -> RecordingRose
+                            activeConn == maxConn -> RatingGold
+                            else -> colors.textMuted
+                        },
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("multiview_conn_pill")
                     )
                 }
             }
@@ -219,7 +215,6 @@ fun MultiViewScreen(
                         selected = layoutCount == count,
                         compact = true,
                         onClick = { onSetLayoutCount(count) },
-                        leadingIcon = Icons.Default.GridView,
                         modifier = Modifier.testTag("mv_layout_$count")
                     )
                 }
@@ -230,31 +225,31 @@ fun MultiViewScreen(
             val isPortraitNarrow = maxWidth < 600.dp
             when (layoutCount) {
                 2 -> if (isPortraitNarrow) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
                         slotTiles[0](Modifier.weight(1f).fillMaxWidth())
                         slotTiles[1](Modifier.weight(1f).fillMaxWidth())
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
                         slotTiles[0](Modifier.weight(1f).fillMaxHeight())
                         slotTiles[1](Modifier.weight(1f).fillMaxHeight())
                     }
                 }
 
-                3 -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                3 -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
                     slotTiles[0](Modifier.weight(1.45f).fillMaxHeight())
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
                         slotTiles[1](Modifier.weight(1f).fillMaxWidth())
                         slotTiles[2](Modifier.weight(1f).fillMaxWidth())
                     }
                 }
 
-                else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+                else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
                         slotTiles[0](Modifier.weight(1f).fillMaxHeight())
                         slotTiles[1](Modifier.weight(1f).fillMaxHeight())
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
                         slotTiles[2](Modifier.weight(1f).fillMaxHeight())
                         slotTiles[3](Modifier.weight(1f).fillMaxHeight())
                     }
@@ -286,7 +281,7 @@ fun MultiViewScreen(
                     Text(tr("and_no_live_channels"), color = colors.textMuted)
                 } else {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         OutlinedTextField(
@@ -393,7 +388,7 @@ fun MultiViewScreen(
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = RatingGold)
                     Text(
@@ -404,7 +399,7 @@ fun MultiViewScreen(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = "Playing \"${guard.channel.effectiveTitle()}\" alongside existing tiles exceeds your provider's simultaneous connection limit (${guard.maxConnections}). Opening another stream may cause buffering, disconnects, or temporary provider blocks.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -699,7 +694,7 @@ private fun MultiViewTile(
             }
 
             Text(
-                text = "T${slotIndex + 1}",
+                text = (slotIndex + 1).toString(),
                 style = VortixMonoStyle,
                 color = Color.White,
                 modifier = Modifier

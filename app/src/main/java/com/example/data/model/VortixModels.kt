@@ -637,7 +637,7 @@ data class VortixSettings(
     val surfaceStyle: SurfaceStyle = SurfaceStyle.LIQUID_GLASS,
     val parentalPin: String = "",
     val parentalLockEnabled: Boolean = false,
-    val zapDebounceMs: Int = 350,
+    val zapDebounceMs: Int = 150,
     val bufferProfile: BufferProfile = BufferProfile.BALANCED,
     val subtitleEncoding: SubtitleEncoding = SubtitleEncoding.UTF_8,
     val subtitleFontSizeSp: Int = 18,
@@ -721,6 +721,7 @@ data class VortixSettings(
     val focusHighlightColorHex: Long = 0xFFFFFFFFL,
     val uiFontScale: Float = 1.0f,
     val overlayTransparency: Float = 0.85f,
+    val homeLayoutCsv: String = "",
     val sidebarOrderCsv: String = "",
     // EPG sync, audio passthrough, external player, DVR storage/padding & TV Guide remote remapping
     val updateEpgOnPlaylistChange: Boolean = true,

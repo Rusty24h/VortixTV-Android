@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Resta sveglio (+15m)",
   "and_sleep_cancel": "Annulla timer",
   "and_sleep_stop_now": "Ferma ora",
-  "and_mv_conn_limit": "Limite di connessioni del provider raggiunto"
+  "and_mv_conn_limit": "Limite di connessioni del provider raggiunto",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Scadenza ⁨{date}⁩",
+  "settings_connections": "Connessioni ⁨{n}⁩",
+  "settings_remove_playlist": "Eliminare questa playlist?"
 }

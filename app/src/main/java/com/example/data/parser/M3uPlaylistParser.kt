@@ -85,24 +85,12 @@ object M3uPlaylistParser {
         onProgress: (Int) -> Unit = {}
     ): M3uParseResult {
         val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8), 64 * 1024)
-        val rawLines = ArrayList<String>(512)
-        var line: String?
-        while (reader.readLine().also { line = it } != null) {
-            rawLines.add(line!!)
-        }
-        return parseLines(rawLines, providerId, sourceUrl, onProgress)
-    }
-
-    private fun parseLines(
-        rawLines: List<String>,
-        providerId: Long,
-        sourceUrl: String,
-        onProgress: (Int) -> Unit
-    ): M3uParseResult {
+        // Detect direct HLS from a fixed prefix. Replay it once and stream the rest
+        // so a large playlist never keeps both the full input and parsed rows alive.
+        val prefix = reader.lineSequence().take(120).toList()
+        val rawLines = prefix.asSequence() + reader.lineSequence()
         val cleanSourceUrl = sourceUrl.trim()
-
-        // Direct HLS Master / Media Manifest Detection (so pasting a raw .m3u8 URL creates playable Live streams)
-        val hlsDetect = detectHlsStreamManifest(rawLines)
+        val hlsDetect = detectHlsStreamManifest(prefix)
         if (hlsDetect.first) {
             return buildHlsManifestResult(rawLines, providerId, cleanSourceUrl, isMaster = hlsDetect.second)
         }
@@ -849,7 +837,7 @@ object M3uPlaylistParser {
     }
 
     private fun buildHlsManifestResult(
-        lines: List<String>,
+        lines: Sequence<String>,
         providerId: Long,
         cleanSourceUrl: String,
         isMaster: Boolean

@@ -10,7 +10,11 @@ import com.example.data.model.EpisodeEntity
 import com.example.data.model.ProviderEntity
 import com.example.data.model.StreamItemEntity
 import com.example.data.model.StreamOutputFormat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -226,15 +230,40 @@ class XtreamCodesClient(private val okHttpClient: OkHttpClient) {
         }
         flushCats()
 
+        // Overlap two independent metadata requests at a time. Keep the stream
+        // writer sequential and in provider order, even if responses arrive out of order.
+        suspend fun preloadCategories(
+            categories: List<Pair<String, String>>,
+            fetch: suspend (String, String) -> List<StreamItemEntity>
+        ): Int {
+            var count = 0
+            for (pair in categories.take(6).chunked(2)) {
+                val results = coroutineScope {
+                    pair.map { (id, name) ->
+                        async {
+                            try {
+                                fetch(id, name)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        }
+                    }.awaitAll()
+                }
+                for (items in results) {
+                    if (items.isNotEmpty()) onStreamsBatch(items)
+                    count += items.size
+                }
+            }
+            return count
+        }
+
         var vodCount = 0
         if (vodCatIds.size > 60) {
             onStage("Preloading featured Movies…", 0.64f)
-            for ((catId, catName) in vodCatIds.take(6)) {
-                val items = runCatching { fetchVodCategory(provider, catId, catName) }.getOrDefault(emptyList())
-                if (items.isNotEmpty()) {
-                    onStreamsBatch(items)
-                    vodCount += items.size
-                }
+            vodCount = preloadCategories(vodCatIds) { id, name ->
+                fetchVodCategory(provider, id, name)
             }
         } else {
             onStage("Syncing Movies…", 0.64f)
@@ -271,12 +300,8 @@ class XtreamCodesClient(private val okHttpClient: OkHttpClient) {
         var seriesCount = 0
         if (serCatIds.size > 60) {
             onStage("Preloading featured Series…", 0.86f)
-            for ((catId, catName) in serCatIds.take(6)) {
-                val items = runCatching { fetchSeriesCategory(provider, catId, catName) }.getOrDefault(emptyList())
-                if (items.isNotEmpty()) {
-                    onStreamsBatch(items)
-                    seriesCount += items.size
-                }
+            seriesCount = preloadCategories(serCatIds) { id, name ->
+                fetchSeriesCategory(provider, id, name)
             }
         } else {
             onStage("Syncing Series…", 0.86f)

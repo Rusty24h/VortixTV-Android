@@ -124,6 +124,8 @@ object DiagnosticLogExporter {
         sb.appendLine("Package: ${appContext.packageName}")
         sb.appendLine()
 
+        sb.appendLine("--- Recent local timings ---")
+        sb.appendLine(ExperienceMetrics.report())
         sb.appendLine("--- Device & Memory ---")
         sb.appendLine("Android Version: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")

@@ -16,6 +16,7 @@ class VortixApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        com.example.data.util.ExperienceMetrics.start()
         DiagnosticLogExporter.installCrashHandler(applicationContext)
         VortixI18n.init(applicationContext)
     }

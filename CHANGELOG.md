@@ -3,6 +3,16 @@
 All notable changes to **VortixTV for Android TV, Tablet & Phone** are documented here.
 The release workflow automatically extracts the matching `## [vX.Y.Z]` section into GitHub Release notes and the in-app **Settings → Updates** card.
 
+## [v1.4.0] - 2027-01-02
+
+- **Home** puts your next channel, movie or episode up front with artwork and resume progress. Use Edit on Home to reorder or hide rows.
+- **Live TV** has a larger program timeline, aligned channel numbers and a preview with current and upcoming shows. Press Right to browse programs, Left to reach groups and Back from playback to return to your channel.
+- **Player controls** keep the picture clear and distinguish live program times from the playback position. Short rolling live windows no longer look like movies about to end.
+- **Movies and Series** show more posters at once. Use the playlist and sort menus to narrow the catalog. Season selection and episode progress now appear above related titles.
+- **Settings and DVR** have clearer sections and remote-friendly menus that return focus when closed. Clearing viewing history requires confirmation. Search, Radio and Multi-View also have updated layouts.
+- **Playback and large playlists** benefit from startup and catalog optimizations, shorter initial buffering on supported live profiles, and improved recovery from interrupted streams.
+- **Backups and sync** preserve more viewing data, including My List and resume positions for matching titles. This release also improves compatibility with VortixTV for Windows.
+
 ## [v1.3.1] - 2027-01-01
 - **📱 New Phone & Tablet Launcher Icon**: Introduced a new luminous cyan-to-magenta vortex play icon with the Play triangle placed dead-center in every launcher mask (circle, squircle, rounded square).
 - **✨ Clean Adaptive Layers**: The artwork background was removed into a true transparent foreground over a seamless deep-midnight gradient, so adaptive icon parallax has no seams or dark halos.

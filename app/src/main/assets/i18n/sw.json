@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Endelea Kuwa Macho (+15m)",
   "and_sleep_cancel": "Ghairi Kipima Muda",
   "and_sleep_stop_now": "Simamisha Sasa",
-  "and_mv_conn_limit": "Kikomo cha Miunganisho ya Mtoa Huduma Kimefikiwa"
+  "and_mv_conn_limit": "Kikomo cha Miunganisho ya Mtoa Huduma Kimefikiwa",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Inaisha ⁨{date}⁩",
+  "settings_connections": "Miunganisho ⁨{n}⁩",
+  "settings_remove_playlist": "Ungependa kufuta orodha hii ya kucheza?"
 }

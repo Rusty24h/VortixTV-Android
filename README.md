@@ -1,6 +1,6 @@
 # 📺 VortixTV — Native Android TV, Tablet & Phone IPTV Player
 
-![Version](https://img.shields.io/badge/Version-1.3.1-00e676?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-1.4.0-00e676?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Android_TV_%7C_Phone_%7C_Tablet-7.0%2B-3ddc84?style=for-the-badge&logo=android&logoColor=white)
 [![Samsung Tizen TV](https://img.shields.io/badge/Tizen_TV-VortixTV_for_Samsung_TV-0072ff?style=for-the-badge&logo=samsung&logoColor=white)](https://github.com/Rusty24h/VortixTV)
 [![Windows App](https://img.shields.io/badge/Windows_App-VortixTV_for_Windows-0078D6?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0wIDBoMTEuNHYxMS40SDB6bTEyLjYgMEgyNHYxMS40SDEyLjZ6TTAgMTIuNmgxMS40VjI0SDB6bTEyLjYgMEgyNFYyNEgxMi42eiIvPjwvc3ZnPg%3D%3D)](https://github.com/Rusty24h/VortixTV-Windows)

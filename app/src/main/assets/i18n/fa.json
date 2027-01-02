@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "بیدار ماندن (+۱۵ دقیقه)",
   "and_sleep_cancel": "لغو زمان‌سنج",
   "and_sleep_stop_now": "توقف فوری",
-  "and_mv_conn_limit": "به سقف اتصالات ارائه‌دهنده رسیده‌اید"
+  "and_mv_conn_limit": "به سقف اتصالات ارائه‌دهنده رسیده‌اید",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "تاریخ انقضا ⁨{date}⁩",
+  "settings_connections": "اتصال‌ها ⁨{n}⁩",
+  "settings_remove_playlist": "این فهرست پخش حذف شود؟"
 }

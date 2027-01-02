@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Не выключать (+15 мин)",
   "and_sleep_cancel": "Отменить таймер",
   "and_sleep_stop_now": "Остановить сейчас",
-  "and_mv_conn_limit": "Достигнут лимит подключений провайдера"
+  "and_mv_conn_limit": "Достигнут лимит подключений провайдера",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Срок действия ⁨{date}⁩",
+  "settings_connections": "Подключения ⁨{n}⁩",
+  "settings_remove_playlist": "Удалить этот плейлист?"
 }

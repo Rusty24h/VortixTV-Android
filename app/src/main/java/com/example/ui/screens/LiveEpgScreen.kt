@@ -1,30 +1,21 @@
 package com.example.ui.screens
 
 import android.view.KeyEvent
-import androidx.annotation.OptIn
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.ScrollState
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,57 +26,36 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -93,32 +63,26 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.PlayerView
-import com.example.data.model.BufferProfile
+import androidx.compose.ui.window.Dialog
 import com.example.data.model.CategoryEntity
 import com.example.data.model.ContentType
 import com.example.data.model.CustomGroupEntity
@@ -133,18 +97,10 @@ import com.example.data.model.VortixSettings
 import com.example.data.model.effectiveName
 import com.example.data.model.effectiveTitle
 import com.example.data.parser.XmltvEpgParser
-import com.example.data.remote.ChannelLogoResolver
-import com.example.data.util.ChannelNameCleaner
 import com.example.i18n.tr
 import com.example.player.ActiveRecordingState
 import com.example.player.RefreshedStreamCredentials
-import com.example.player.VortixDrmEngine
-import com.example.player.VortixPlayerFactory
-import com.example.ui.components.VortixChannelLogoBox
-import com.example.ui.components.VortixDrmBadge
-import com.example.ui.components.VortixGlassCard
 import com.example.ui.components.VortixGlassPanel
-import com.example.ui.components.VortixLiveDotBadge
 import com.example.ui.components.VortixPillChip
 import com.example.ui.components.VortixStatusBadge
 import com.example.ui.components.VortixTvButton
@@ -155,48 +111,15 @@ import com.example.ui.theme.LocalVortixColors
 import com.example.ui.theme.RatingGold
 import com.example.ui.theme.RecordingRose
 import com.example.ui.theme.VortixMonoStyle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 private enum class LiveSmartGroup { ALL, FAVORITES, RECENT }
-
-private sealed interface GroupOptionsTarget {
-    data class Category(val entity: CategoryEntity) : GroupOptionsTarget
-    data class Custom(val entity: CustomGroupEntity) : GroupOptionsTarget
-    data object General : GroupOptionsTarget
-}
-
-private fun StreamItemEntity.hasCatchUpSupport(): Boolean =
-    catchupDays > 0 || catchupType.isNotBlank() || catchupSource.isNotBlank()
-
-private fun effectiveEpgOffsetMs(settings: VortixSettings, channel: StreamItemEntity): Long =
-    (settings.epgOffsetMinutes + channel.epgOffsetMinutes) * 60_000L
-
-private fun displayChannelTitle(channel: StreamItemEntity, settings: VortixSettings): String =
-    if (channel.customTitle.isNotBlank()) {
-        channel.effectiveTitle()
-    } else {
-        ChannelNameCleaner.clean(channel.effectiveTitle(), settings)
-    }
-
-private fun formatEpgOffsetMinutes(minutes: Int): String {
-    if (minutes == 0) return "0m"
-    val sign = if (minutes > 0) "+" else "−"
-    val absMin = abs(minutes)
-    val hrs = absMin / 60
-    val rem = absMin % 60
-    return when {
-        hrs > 0 && rem > 0 -> "$sign${hrs}h ${rem}m"
-        hrs > 0 -> "$sign${hrs}h"
-        else -> "$sign${rem}m"
-    }
-}
 
 private fun epgKeyCodeToDigitChar(keyCode: Int): Char? = when (keyCode) {
     KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0 -> '0'
@@ -231,6 +154,7 @@ fun LiveEpgScreen(
     activeRecordings: Map<Long, ActiveRecordingState>,
     settings: VortixSettings,
     isMiniPlayerActive: Boolean = false,
+    isTelevision: Boolean = false,
     searchQuery: String,
     okHttpClient: OkHttpClient,
     resolvePlayableUrl: suspend (StreamItemEntity) -> String,
@@ -314,11 +238,34 @@ fun LiveEpgScreen(
         (-1..4).map { offset -> base + offset * hourMs }
     }
 
-    var smartGroup by remember { mutableStateOf(LiveSmartGroup.ALL) }
-    var showGroupsPane by remember { mutableStateOf(true) }
+    var smartGroup by rememberSaveable { mutableStateOf(LiveSmartGroup.ALL) }
+    var showGroupsPane by remember { mutableStateOf(!isTelevision) }
+    var gridOnly by rememberSaveable { mutableStateOf(false) }
+    var showGuideMenu by remember { mutableStateOf(false) }
+    val groupsButton = remember { FocusRequester() }
+    val selectedGroupFocus = remember { FocusRequester() }
+    val channelFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
+    var focusGrid by remember { mutableStateOf(isTelevision) }
+    var focusGroups by remember { mutableStateOf(false) }
+    var gridHasFocus by remember { mutableStateOf(false) }
+    var programHasFocus by remember { mutableStateOf(false) }
+    val tvWindow = remember(nowMs / GuideWindow.HALF_HOUR) { GuideWindow(nowMs) }
+    val initialScroll = with(LocalDensity.current) { tvWindow.initialScrollDp.dp.roundToPx() }
+    val timelineScroll = rememberScrollState(if (isTelevision) initialScroll else 0)
+
     var groupSearchQuery by remember { mutableStateOf("") }
     var groupFilterExpanded by remember { mutableStateOf(false) }
-    var highlightedChannelId by remember { mutableStateOf<Long?>(null) }
+    val lastWatched = settings.lastPlayedChannelId.takeIf { it > 0 } ?: recentChannels.firstOrNull()?.id
+    var previousLastWatched by rememberSaveable { mutableStateOf(lastWatched) }
+    var highlightedChannelId by rememberSaveable { mutableStateOf(if (isTelevision) lastWatched else null) }
+    LaunchedEffect(lastWatched) {
+        if (isTelevision && previousLastWatched != lastWatched && lastWatched != null) {
+            previousLastWatched = lastWatched
+            highlightedChannelId = lastWatched
+            focusGrid = true
+        }
+    }
     var searchExpanded by remember { mutableStateOf(searchQuery.isNotBlank()) }
     var channelNumberBuffer by remember { mutableStateOf("") }
 
@@ -452,9 +399,112 @@ fun LiveEpgScreen(
         }
     }
 
-    val previewChannel = remember(displayedChannels, highlightedChannelId) {
-        displayedChannels.firstOrNull { it.id == highlightedChannelId } ?: displayedChannels.firstOrNull()
+    val previewIndex = remember(displayedChannels, highlightedChannelId) {
+        val id = highlightedChannelId
+        if (id == null) 0 else displayedChannels.indexOfFirst { it.id == id }.coerceAtLeast(0)
     }
+    val previewChannel = displayedChannels.getOrNull(previewIndex)
+    val editing = isBulkFavoritesMode || isBulkCopyMoveMode || isReorderChannelsMode
+    val compactGrid = isTelevision && !editing
+    val hasSchedule = epgPrograms.isNotEmpty()
+    LaunchedEffect(compactGrid, initialScroll, programHasFocus) {
+        if (compactGrid && !programHasFocus) timelineScroll.scrollTo(initialScroll)
+    }
+
+    fun returnToGrid() {
+        if (!isTelevision) return
+        showGroupsPane = false
+        focusGroups = false
+        groupFilterExpanded = false
+        groupSearchQuery = ""
+        focusGrid = true
+    }
+
+    fun openGroups() {
+        showGroupsPane = true
+        focusGrid = false
+        focusGroups = isTelevision
+    }
+
+    // Include the section dividers in the lazy list index. Most playlists have more
+    // categories than fit on screen, so compose the selected group before requesting focus.
+    val groupIndex = remember(filteredCategories, filteredCustomGroups, filteredLegacyCustomGroups,
+        selectedCategoryExtId, selectedCustomGroupId, selectedCustomGroup, smartGroup,
+        settings.showAllChannelsCategory, settings.showFavoritesCategory, recentChannels.isNotEmpty()) {
+        var index = 0
+        val builtIn = !hasSelectedCustomGroup && selectedCategoryExtId.isEmpty()
+        if (settings.showAllChannelsCategory) {
+            if (builtIn && smartGroup == LiveSmartGroup.ALL) return@remember index
+            index++
+        }
+        if (settings.showFavoritesCategory) {
+            if (builtIn && smartGroup == LiveSmartGroup.FAVORITES) return@remember index
+            index++
+        }
+        if (recentChannels.isNotEmpty()) {
+            if (builtIn && smartGroup == LiveSmartGroup.RECENT) return@remember index
+            index++
+        }
+        if (filteredCustomGroups.isNotEmpty() || filteredLegacyCustomGroups.isNotEmpty()) {
+            index++
+            for (group in filteredCustomGroups) {
+                if (selectedCustomGroupId == group.id ||
+                    (selectedCustomGroupId == null && selectedCustomGroup.equals(group.name, true))) return@remember index
+                index++
+            }
+            for (name in filteredLegacyCustomGroups) {
+                if (selectedCustomGroupId == null && selectedCustomGroup == name) return@remember index
+                index++
+            }
+        }
+        val categoryIndex = filteredCategories.indexOfFirst { it.externalId == selectedCategoryExtId }
+        if (categoryIndex >= 0) index + 1 + categoryIndex else -1
+    }
+
+    LaunchedEffect(focusGroups, groupIndex) {
+        if (!focusGroups) return@LaunchedEffect
+        if (groupIndex >= 0) {
+            if (groupsListState.layoutInfo.visibleItemsInfo.none { it.index == groupIndex }) {
+                groupsListState.scrollToItem(groupIndex)
+            }
+            snapshotFlow { groupsListState.layoutInfo.visibleItemsInfo.any { it.index == groupIndex } }.first { it }
+            selectedGroupFocus.requestFocus()
+        } else {
+            groupsButton.requestFocus()
+        }
+        focusGroups = false
+    }
+
+    LaunchedEffect(focusGrid, previewChannel?.id, previewIndex, editing) {
+        if (!focusGrid) return@LaunchedEffect
+        if (previewChannel == null) {
+            groupsButton.requestFocus()
+            return@LaunchedEffect
+        }
+        if (epgGridListState.layoutInfo.visibleItemsInfo.none { it.key == previewChannel.id }) {
+            epgGridListState.scrollToItem((previewIndex - 2).coerceAtLeast(0))
+        }
+        snapshotFlow { epgGridListState.layoutInfo.visibleItemsInfo.any { it.key == previewChannel.id } }.first { it }
+        // The removed lazy item can reclaim focus during placement. Wait for the
+        // new list to place its focus target before moving away from the header.
+        withFrameNanos { }
+        channelFocus.requestFocus()
+        focusGrid = false
+    }
+
+    LaunchedEffect(isTelevision, searchExpanded) {
+        if (isTelevision && searchExpanded) searchFocus.requestFocus()
+    }
+
+    // Let asynchronous category/search results replace the previous list before restoring focus.
+    LaunchedEffect(displayedChannels, editing) {
+        if (isTelevision && !showGroupsPane && !searchExpanded && !editing &&
+            previewChannel?.id != highlightedChannelId) {
+            highlightedChannelId = previewChannel?.id
+            focusGrid = true
+        }
+    }
+
 
     val groupFallbackLabel = tr("and_group")
     val favoritesLabel = tr("vcat_favorites")
@@ -492,7 +542,7 @@ fun LiveEpgScreen(
         onHydrateShortEpg(ch)
     }
 
-    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 620
+    val isWideScreen = isTelevision || LocalConfiguration.current.screenWidthDp >= 620
     val recordingChannelIds = remember(activeRecordings) {
         activeRecordings.values.map { it.channelId }.toSet()
     }
@@ -523,6 +573,16 @@ fun LiveEpgScreen(
             onSetChannelsSortMode(LiveSortMode.MANUAL)
         }
         isReorderChannelsMode = next
+    }
+
+    fun openActiveGroupOptions() {
+        val group = customGroups.firstOrNull { it.id == selectedCustomGroupId }
+        val category = categories.firstOrNull { it.externalId == selectedCategoryExtId }
+        groupOptionsTarget = when {
+            group != null -> GroupOptionsTarget.Custom(group)
+            category != null -> GroupOptionsTarget.Category(category)
+            else -> GroupOptionsTarget.General
+        }
     }
 
     fun openChannelOptions(target: StreamItemEntity) {
@@ -581,17 +641,50 @@ fun LiveEpgScreen(
         }
         TvGuideActionTarget.JUMP_TOP_GROUPS -> {
             showGroupsPane = true
-            coroutineScope.launch { groupsListState.animateScrollToItem(0) }
+            coroutineScope.launch {
+                groupsListState.animateScrollToItem(0)
+                if (isTelevision) groupsButton.requestFocus()
+            }
             true
         }
     }
 
-    val anyModalOpen = managingChannel != null ||
+    val anyModalOpen = showGuideMenu || managingChannel != null ||
         schedulingDvrTarget != null ||
         showCatchUpDaysForChannel != null ||
         groupOptionsTarget != null ||
         showCreateGroupDialog ||
         bulkTransferMoveMode != null
+
+    BackHandler(enabled = isTelevision && !anyModalOpen &&
+        (showGroupsPane || editing || searchExpanded || programHasFocus || gridOnly || isReorderGroupsMode)) {
+        when {
+            isReorderGroupsMode -> isReorderGroupsMode = false
+            groupFilterExpanded -> {
+                groupFilterExpanded = false
+                groupSearchQuery = ""
+                focusGroups = true
+            }
+            showGroupsPane -> returnToGrid()
+            editing -> {
+                isBulkFavoritesMode = false
+                isBulkCopyMoveMode = false
+                isReorderChannelsMode = false
+                selectedBulkChannelIds = emptySet()
+                returnToGrid()
+            }
+            searchExpanded -> {
+                onSearchChange("")
+                searchExpanded = false
+                returnToGrid()
+            }
+            programHasFocus -> returnToGrid()
+            gridOnly -> {
+                gridOnly = false
+                returnToGrid()
+            }
+        }
+    }
 
     fun commitChannelNumberJump(rawDigits: String) {
         val num = rawDigits.toIntOrNull()
@@ -686,8 +779,13 @@ fun LiveEpgScreen(
                         }
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                        if (!searchExpanded && !groupFilterExpanded && repeat >= 1) {
+                        if (!searchExpanded && !groupFilterExpanded && repeat >= 1 && (!isTelevision || gridHasFocus)) {
                             if (consumedLongPressKey == code) return@onPreviewKeyEvent true
+                            if (isTelevision && TvGuideKeyBindings.resolve(TvGuideButtonKey.LONG_OK, tvGuideBindings) == TvGuideActionTarget.DEFAULT) {
+                                consumedLongPressKey = code
+                                showGuideMenu = true
+                                return@onPreviewKeyEvent true
+                            }
                             val target = resolveGuideTarget(TvGuideButtonKey.LONG_OK, TvGuideActionTarget.CHANNEL_OPTIONS)
                             if (executeTvGuideAction(target)) {
                                 consumedLongPressKey = code
@@ -716,6 +814,10 @@ fun LiveEpgScreen(
                         }
                     }
                     KeyEvent.KEYCODE_MENU -> if (repeat == 0) {
+                        if (isTelevision && previewChannel != null && TvGuideKeyBindings.resolve(TvGuideButtonKey.MENU_KEY, tvGuideBindings) == TvGuideActionTarget.DEFAULT) {
+                            showGuideMenu = true
+                            return@onPreviewKeyEvent true
+                        }
                         val target = resolveGuideTarget(TvGuideButtonKey.MENU_KEY, TvGuideActionTarget.CHANNEL_OPTIONS)
                         if (executeTvGuideAction(target)) return@onPreviewKeyEvent true
                     }
@@ -740,10 +842,9 @@ fun LiveEpgScreen(
             }
     ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isTelevision) 4.dp else 8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Top Bar: Groups Toggle (TV/Tablet) + Title + Active Group Badge + Search
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -752,11 +853,14 @@ fun LiveEpgScreen(
             if (isWideScreen) {
                 val groupsLabel = tr("and_groups")
                 VortixTvButton(
-                    label = if (showGroupsPane) groupsLabel else "$groupsLabel ▸",
+                    label = groupsLabel,
                     leadingIcon = Icons.AutoMirrored.Filled.List,
                     compact = true,
-                    onClick = { showGroupsPane = !showGroupsPane },
-                    modifier = Modifier.testTag("live_toggle_groups")
+                    onClick = {
+                        if (!isTelevision) showGroupsPane = !showGroupsPane
+                        else if (showGroupsPane) returnToGrid() else openGroups()
+                    },
+                    modifier = Modifier.focusRequester(groupsButton).testTag("live_toggle_groups")
                 )
             }
 
@@ -766,32 +870,34 @@ fun LiveEpgScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = activeGroupLabel,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = activeGroupLabel, style = MaterialTheme.typography.titleLarge,
+                    color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
-                val badgeCount = if (
-                    selectedCategoryExtId.isEmpty() &&
-                    !hasSelectedCustomGroup &&
-                    smartGroup == LiveSmartGroup.ALL &&
-                    searchQuery.isBlank() &&
-                    activeProviderLiveTotal > displayedChannels.size
-                ) {
-                    "$activeProviderLiveTotal CH"
-                } else {
-                    "${displayedChannels.size} CH"
-                }
-                VortixStatusBadge(badgeCount, colors.accentGlow)
-                if (isWideScreen && (categories.isNotEmpty() || customGroups.isNotEmpty())) {
-                    Text(
-                        text = tr("and_n_groups", "n" to (categories.size + customGroups.size)),
-                        style = VortixMonoStyle,
-                        color = colors.textMuted,
-                        maxLines = 1
-                    )
-                }
+                val count = if (selectedCategoryExtId.isEmpty() && !hasSelectedCustomGroup &&
+                    smartGroup == LiveSmartGroup.ALL && searchQuery.isBlank() && !isTelevision) {
+                    maxOf(activeProviderLiveTotal, displayedChannels.size)
+                } else displayedChannels.size
+                Text(count.toString(), color = colors.textMuted, style = MaterialTheme.typography.bodyLarge)
+            }
+
+            if (isWideScreen && providers.size > 1 && !searchExpanded && searchQuery.isBlank()) {
+                PlaylistMenu(providers, selectedProviderFilter, onSelectProviderFilter, "playlist_filter",
+                    allowAll = settings.showAllPlaylistsCategory)
+            }
+            if (isTelevision && previewChannel != null) {
+                VortixTvIconButton(
+                    icon = if (gridOnly) Icons.Default.Visibility else Icons.Default.Fullscreen,
+                    contentDescription = if (gridOnly) tr("and_preview") else tr("and_mv_fullscreen"),
+                    selected = gridOnly, size = 36.dp, iconSize = 20.dp,
+                    onClick = { gridOnly = !gridOnly; returnToGrid() },
+                    modifier = Modifier.testTag("epg_toggle_fullscreen")
+                )
+                VortixTvIconButton(
+                    icon = Icons.Default.MoreVert, contentDescription = tr("and_manage_channel"),
+                    size = 36.dp, iconSize = 20.dp, onClick = { showGuideMenu = true },
+                    modifier = Modifier.testTag("epg_guide_menu")
+                )
             }
 
             if (searchExpanded || searchQuery.isNotBlank()) {
@@ -807,6 +913,7 @@ fun LiveEpgScreen(
                             onClick = {
                                 onSearchChange("")
                                 searchExpanded = false
+                                returnToGrid()
                             },
                             size = 32.dp,
                             iconSize = 16.dp
@@ -815,49 +922,25 @@ fun LiveEpgScreen(
                     singleLine = true,
                     modifier = Modifier
                         .width(230.dp)
+                        .focusRequester(searchFocus)
                         .testTag("live_search_input")
                 )
             } else {
-                VortixTvButton(
-                    label = tr("mode_search"),
-                    leadingIcon = Icons.Default.Search,
-                    compact = true,
+                VortixTvIconButton(
+                    icon = Icons.Default.Search, contentDescription = tr("mode_search"),
+                    size = 36.dp, iconSize = 20.dp,
                     onClick = { searchExpanded = true },
                     modifier = Modifier.testTag("live_search_toggle")
                 )
             }
         }
 
-        // Optional Playlist Filter Strip when 2+ providers exist
-        if (providers.size > 1) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (settings.showAllPlaylistsCategory) {
-                    item {
-                        VortixPillChip(
-                            label = tr("and_all_playlists"),
-                            selected = selectedProviderFilter == 0L,
-                            compact = true,
-                            onClick = { onSelectProviderFilter(0L) },
-                            modifier = Modifier.testTag("playlist_filter_all")
-                        )
-                    }
-                }
-                items(providers, key = { "prov_f_${it.id}" }) { p ->
-                    VortixPillChip(
-                        label = p.name,
-                        selected = selectedProviderFilter == p.id,
-                        compact = true,
-                        onClick = { onSelectProviderFilter(p.id) },
-                        modifier = Modifier.testTag("playlist_filter_${p.id}")
-                    )
-                }
-            }
+        if (!isWideScreen && providers.size > 1) {
+            PlaylistMenu(providers, selectedProviderFilter, onSelectProviderFilter, "playlist_filter",
+                allowAll = settings.showAllPlaylistsCategory)
         }
 
-        if (displayedChannels.isEmpty() && categories.isEmpty() && customGroups.isEmpty()) {
+        if (displayedChannels.isEmpty() && categories.isEmpty() && customGroups.isEmpty() && (!isTelevision || totalLiveCount == 0)) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.weight(1f).fillMaxWidth()
@@ -877,13 +960,13 @@ fun LiveEpgScreen(
             }
         } else {
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val canShowVerticalSidebar = maxWidth >= 620.dp
+                val canShowVerticalSidebar = isTelevision || maxWidth >= 620.dp
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // TiviMate-Style Left Vertical Groups Panel (handles 900+ categories + Custom Groups)
+                    // Vertical groups panel
                     if (showGroupsPane && canShowVerticalSidebar) {
                         VortixGlassPanel(
                             shape = RoundedCornerShape(14.dp),
@@ -1006,10 +1089,18 @@ fun LiveEpgScreen(
                                         item(key = "smart_all") {
                                             GroupSidebarRow(
                                                 label = tr("vcat_all_channels"),
-                                                count = activeProviderLiveTotal,
+                                                // Provider.channelCount can include movies and radio.
+                                                count = when {
+                                                    !isTelevision -> activeProviderLiveTotal
+                                                    selectedCategoryExtId.isEmpty() && searchQuery.isBlank() -> channels.size
+                                                    selectedProviderFilter == 0L -> totalLiveCount
+                                                    else -> null
+                                                },
                                                 selected = selectedCategoryExtId.isEmpty() && !hasSelectedCustomGroup && smartGroup == LiveSmartGroup.ALL,
+                                                selectedFocus = if (isTelevision) selectedGroupFocus else null,
                                                 icon = Icons.Default.LiveTv,
                                                 onClick = {
+                                                    if (!isReorderGroupsMode) returnToGrid()
                                                     smartGroup = LiveSmartGroup.ALL
                                                     onSelectCustomGroupById(null)
                                                     onSelectCategory(null)
@@ -1024,9 +1115,11 @@ fun LiveEpgScreen(
                                                 label = tr("vcat_favorites"),
                                                 count = liveFavs.size,
                                                 selected = selectedCategoryExtId.isEmpty() && !hasSelectedCustomGroup && smartGroup == LiveSmartGroup.FAVORITES,
+                                                selectedFocus = if (isTelevision) selectedGroupFocus else null,
                                                 icon = Icons.Default.Star,
                                                 iconTint = RatingGold,
                                                 onClick = {
+                                                    if (!isReorderGroupsMode) returnToGrid()
                                                     smartGroup = LiveSmartGroup.FAVORITES
                                                     onSelectCustomGroupById(null)
                                                     onSelectCategory(null)
@@ -1041,9 +1134,11 @@ fun LiveEpgScreen(
                                                 label = tr("and_recent"),
                                                 count = recentChannels.size,
                                                 selected = selectedCategoryExtId.isEmpty() && !hasSelectedCustomGroup && smartGroup == LiveSmartGroup.RECENT,
+                                                selectedFocus = if (isTelevision) selectedGroupFocus else null,
                                                 icon = Icons.Default.History,
                                                 iconTint = CatchUpSky,
                                                 onClick = {
+                                                    if (!isReorderGroupsMode) returnToGrid()
                                                     smartGroup = LiveSmartGroup.RECENT
                                                     onSelectCustomGroupById(null)
                                                     onSelectCategory(null)
@@ -1066,9 +1161,11 @@ fun LiveEpgScreen(
                                                 label = group.name,
                                                 count = customGroupCounts[group.id],
                                                 selected = isSelectedCg,
+                                                selectedFocus = if (isTelevision) selectedGroupFocus else null,
                                                 icon = if (group.isLocked) Icons.Default.Lock else Icons.Default.FolderSpecial,
                                                 iconTint = if (group.isLocked) RecordingRose else RatingGold,
                                                 onClick = {
+                                                    if (!isReorderGroupsMode) returnToGrid()
                                                     smartGroup = LiveSmartGroup.ALL
                                                     onSelectCustomGroupById(group.id)
                                                 },
@@ -1091,9 +1188,11 @@ fun LiveEpgScreen(
                                                 label = cg,
                                                 count = null,
                                                 selected = selectedCustomGroupId == null && selectedCustomGroup == cg,
+                                                selectedFocus = if (isTelevision) selectedGroupFocus else null,
                                                 icon = Icons.Default.FolderSpecial,
                                                 iconTint = RatingGold,
                                                 onClick = {
+                                                    if (!isReorderGroupsMode) returnToGrid()
                                                     smartGroup = LiveSmartGroup.ALL
                                                     onSelectCustomGroup(cg)
                                                 },
@@ -1113,6 +1212,7 @@ fun LiveEpgScreen(
                                                 label = cat.effectiveName(),
                                                 count = categoryCounts[cat.externalId],
                                                 selected = selectedCategoryExtId == cat.externalId && !hasSelectedCustomGroup,
+                                                selectedFocus = if (isTelevision) selectedGroupFocus else null,
                                                 icon = when {
                                                     cat.isLocked -> Icons.Default.Lock
                                                     cat.isPinned -> Icons.Default.PushPin
@@ -1120,6 +1220,7 @@ fun LiveEpgScreen(
                                                 },
                                                 iconTint = if (cat.isLocked) RecordingRose else null,
                                                 onClick = {
+                                                    if (!isReorderGroupsMode) returnToGrid()
                                                     smartGroup = LiveSmartGroup.ALL
                                                     onSelectCustomGroupById(null)
                                                     onSelectCategory(cat)
@@ -1146,7 +1247,7 @@ fun LiveEpgScreen(
 
                     // Right Pane: Compact Category Chips (phones) + Preview Deck + Quick Tools + 2D EPG Grid
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isTelevision) 4.dp else 8.dp),
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     ) {
                         if (!canShowVerticalSidebar && (categories.isNotEmpty() || customGroups.isNotEmpty() || legacyCustomGroupNames.isNotEmpty())) {
@@ -1257,8 +1358,7 @@ fun LiveEpgScreen(
                                 )
                             }
                         } else {
-                            // Top TiviMate Preview & Info Deck
-                            if (previewChannel != null) {
+                            if (previewChannel != null && !gridOnly) {
                                 val previewPrograms = remember(
                                     previewChannel.id,
                                     previewChannel.customEpgChannelId,
@@ -1270,7 +1370,7 @@ fun LiveEpgScreen(
                                 }
                                 val previewEpgOffsetMs = effectiveEpgOffsetMs(settings, previewChannel)
                                 val shiftedNow = nowMs - previewEpgOffsetMs
-                                val previewNow = previewPrograms.firstOrNull { shiftedNow in it.startTimeMs..it.endTimeMs }
+                                val previewNow = previewPrograms.firstOrNull { shiftedNow in it.startTimeMs until it.endTimeMs }
                                 val previewNext = previewPrograms.firstOrNull { it.startTimeMs > shiftedNow }
                                 val previewRec = previewChannel.id in recordingChannelIds
                                 val cleanedPreviewTitle = remember(
@@ -1285,6 +1385,7 @@ fun LiveEpgScreen(
                                 }
 
                                 LiveEpgPreviewDeck(
+                                    compact = isTelevision,
                                     channel = previewChannel,
                                     cleanedTitle = cleanedPreviewTitle,
                                     currentProgram = previewNow,
@@ -1387,113 +1488,48 @@ fun LiveEpgScreen(
                                     }
                                 }
 
-                                !isBulkCopyMoveMode -> {
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        contentPadding = PaddingValues(horizontal = 2.dp),
-                                        modifier = Modifier.fillMaxWidth().testTag("epg_quick_toolbar")
-                                    ) {
-                                        item(key = "tool_favs") {
-                                            VortixPillChip(
-                                                label = "Manage Favorites",
-                                                selected = false,
-                                                leadingIcon = Icons.Default.Star,
-                                                compact = true,
-                                                onClick = { enterBulkFavorites(toggle = false) },
-                                                modifier = Modifier.testTag("epg_bulk_favorites_btn")
-                                            )
-                                        }
-                                        item(key = "tool_copymove") {
-                                            VortixPillChip(
-                                                label = "Copy / Move",
-                                                selected = false,
-                                                leadingIcon = Icons.Default.DriveFileMove,
-                                                compact = true,
-                                                onClick = { enterBulkCopyMove(toggle = false) },
-                                                modifier = Modifier.testTag("epg_bulk_copy_move_btn")
-                                            )
-                                        }
-                                        item(key = "tool_reorder") {
-                                            VortixPillChip(
-                                                label = "Reorder",
-                                                selected = false,
-                                                leadingIcon = Icons.Default.SwapVert,
-                                                compact = true,
-                                                onClick = { enterReorderChannels(toggle = false) },
-                                                modifier = Modifier.testTag("epg_reorder_channels_btn")
-                                            )
-                                        }
-                                        item(key = "tool_sort") {
-                                            val nextSort = remember(settings.channelsSortMode) {
-                                                val all = LiveSortMode.entries
-                                                all[(settings.channelsSortMode.ordinal + 1) % all.size]
-                                            }
-                                            VortixPillChip(
-                                                label = "Sort: ${settings.channelsSortMode.label}",
-                                                selected = settings.channelsSortMode != LiveSortMode.PLAYLIST_ORDER,
-                                                leadingIcon = Icons.Default.Sort,
-                                                compact = true,
-                                                onClick = { onSetChannelsSortMode(nextSort) },
-                                                modifier = Modifier.testTag("epg_channels_sort_btn")
-                                            )
-                                        }
-                                        item(key = "tool_group_opts") {
-                                            val activeTarget: GroupOptionsTarget = remember(
-                                                selectedCustomGroupId,
-                                                selectedCategoryExtId,
-                                                customGroups,
-                                                categories
-                                            ) {
-                                                val cg = selectedCustomGroupId?.let { id -> customGroups.firstOrNull { it.id == id } }
-                                                val cat = selectedCategoryExtId.takeIf { it.isNotEmpty() }
-                                                    ?.let { ext -> categories.firstOrNull { it.externalId == ext } }
-                                                when {
-                                                    cg != null -> GroupOptionsTarget.Custom(cg)
-                                                    cat != null -> GroupOptionsTarget.Category(cat)
-                                                    else -> GroupOptionsTarget.General
-                                                }
-                                            }
-                                            VortixPillChip(
-                                                label = "Group Options",
-                                                selected = false,
-                                                leadingIcon = Icons.Default.Tune,
-                                                compact = true,
-                                                onClick = { groupOptionsTarget = activeTarget },
-                                                modifier = Modifier.testTag("epg_active_group_options_btn")
-                                            )
-                                        }
-                                    }
+                                !isBulkCopyMoveMode && !isTelevision -> {
+                                    ChannelTools(
+                                        sort = settings.channelsSortMode,
+                                        onSort = onSetChannelsSortMode,
+                                        onFavorites = { enterBulkFavorites(false) },
+                                        onCopyMove = { enterBulkCopyMove(false) },
+                                        onReorder = { enterReorderChannels(false) },
+                                        onGroupOptions = { openActiveGroupOptions() }
+                                    )
                                 }
                             }
 
-                            // 2D Timeline Ruler
-                            val timelineScroll = rememberScrollState()
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.glassSurface)
-                                    .padding(horizontal = 12.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = tr("and_channel_col"),
-                                    style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold),
-                                    color = colors.textMuted,
-                                    modifier = Modifier.width(if (isReorderChannelsMode || isBulkFavoritesMode) 268.dp else 218.dp)
-                                )
+                            if (compactGrid) {
+                                TvGuideRuler(tvWindow, nowMs, timeFmt, timelineScroll, hasSchedule)
+                            } else {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.horizontalScroll(timelineScroll)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.glassSurface)
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
                                 ) {
-                                    timelineSlots.forEach { slotMs ->
-                                        val isCurrentHour = nowMs in slotMs until (slotMs + 3_600_000L)
-                                        Text(
-                                            text = timeFmt.format(Date(slotMs)),
-                                            style = VortixMonoStyle.copy(fontWeight = if (isCurrentHour) FontWeight.Bold else FontWeight.Normal),
-                                            color = if (isCurrentHour) Color.White else colors.textMuted,
-                                            modifier = Modifier.width(170.dp)
-                                        )
+                                    Text(
+                                        text = tr("and_channel_col"),
+                                        style = VortixMonoStyle.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.textMuted,
+                                        modifier = Modifier.width(if (isReorderChannelsMode || isBulkFavoritesMode) 268.dp else 218.dp)
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.horizontalScroll(timelineScroll)
+                                    ) {
+                                        timelineSlots.forEach { slotMs ->
+                                            val isCurrentHour = nowMs in slotMs until (slotMs + 3_600_000L)
+                                            Text(
+                                                text = timeFmt.format(Date(slotMs)),
+                                                style = VortixMonoStyle.copy(fontWeight = if (isCurrentHour) FontWeight.Bold else FontWeight.Normal),
+                                                color = if (isCurrentHour) Color.White else colors.textMuted,
+                                                modifier = Modifier.width(170.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1501,9 +1537,13 @@ fun LiveEpgScreen(
                             // Bottom 2D Channel & EPG Grid
                             LazyColumn(
                                 state = epgGridListState,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (compactGrid) 4.dp else 8.dp),
+                                contentPadding = if (compactGrid) PaddingValues(0.dp)
+                                    else PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 24.dp),
                                 modifier = Modifier.weight(1f).fillMaxWidth()
+                                    .onFocusChanged { gridHasFocus = it.hasFocus }
+                                    .then(if (compactGrid && hasSchedule) Modifier.guidePlayhead(tvWindow, nowMs, timelineScroll) else Modifier)
+                                    .testTag("epg_grid")
                             ) {
                                 itemsIndexed(displayedChannels, key = { _, ch -> ch.id }) { idx, ch ->
                                     val programs = remember(
@@ -1529,7 +1569,42 @@ fun LiveEpgScreen(
                                     val isRec = ch.id in recordingChannelIds
                                     val isSelected = previewChannel?.id == ch.id
 
+                                    val channelModifier = if (isTelevision && isSelected) {
+                                        Modifier.focusRequester(channelFocus)
+                                    } else Modifier
+                                    if (compactGrid) {
+                                        TvGuideRow(
+                                            channel = ch,
+                                            title = cleanedTitle,
+                                            programs = programs,
+                                            window = tvWindow,
+                                            now = nowMs,
+                                            offset = chEpgOffsetMs,
+                                            scroll = timelineScroll,
+                                            selected = isSelected,
+                                            recording = isRec,
+                                            numbers = settings.showChannelNumbers,
+                                            catchUp = ch.hasCatchUpSupport(),
+                                            hasSchedule = hasSchedule,
+                                            onHighlight = { highlightedChannelId = ch.id },
+                                            onPlay = {
+                                                highlightedChannelId = ch.id
+                                                onPlayChannel(ch, displayedChannels)
+                                            },
+                                            onArchive = {
+                                                highlightedChannelId = ch.id
+                                                onPlayCatchUp(ch, it)
+                                            },
+                                            onSchedule = { schedulingDvrTarget = ch to it },
+                                            onGroups = { openGroups() },
+                                            onProgramFocus = { programHasFocus = it },
+                                            channelModifier = channelModifier
+                                        )
+                                        return@itemsIndexed
+                                    }
+
                                     EpgChannelRow(
+                                        channelModifier = channelModifier,
                                         channel = ch,
                                         cleanedTitle = cleanedTitle,
                                         hasCatchUp = ch.hasCatchUpSupport(),
@@ -1675,6 +1750,54 @@ fun LiveEpgScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 200.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(previewChannel == null) {
+        if (previewChannel == null) showGuideMenu = false
+    }
+    if (showGuideMenu && previewChannel != null) {
+        Dialog(onDismissRequest = { showGuideMenu = false }) {
+            VortixGlassPanel(
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(18.dp),
+                modifier = Modifier.width(350.dp).background(colors.canvasBackground, RoundedCornerShape(16.dp))
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(displayChannelTitle(previewChannel, settings), style = MaterialTheme.typography.titleLarge,
+                        color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val initialAction = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { initialAction.requestFocus() }
+                    VortixTvButton(
+                        label = tr("and_manage_channel"), leadingIcon = Icons.Default.Tune, compact = true,
+                        onClick = { showGuideMenu = false; openChannelOptions(previewChannel) },
+                        modifier = Modifier.fillMaxWidth().focusRequester(initialAction).testTag("epg_menu_channel")
+                    )
+                    VortixTvButton(
+                        label = tr("help_favorite"),
+                        leadingIcon = if (previewChannel.isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
+                        compact = true, onClick = { showGuideMenu = false; onToggleFavorite(previewChannel) },
+                        modifier = Modifier.fillMaxWidth().testTag("epg_menu_favorite")
+                    )
+                    if (previewChannel.hasCatchUpSupport()) {
+                        VortixTvButton(
+                            label = tr("and_catchup_archive"), leadingIcon = Icons.Rounded.History, compact = true,
+                            onClick = { showGuideMenu = false; showCatchUpDaysForChannel = previewChannel },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    HorizontalDivider(color = colors.glassBorder)
+                    ChannelTools(
+                        vertical = true,
+                        sort = settings.channelsSortMode,
+                        onSort = onSetChannelsSortMode,
+                        onFavorites = { showGuideMenu = false; enterBulkFavorites(false); returnToGrid() },
+                        onCopyMove = { showGuideMenu = false; enterBulkCopyMove(false); returnToGrid() },
+                        onReorder = { showGuideMenu = false; enterReorderChannels(false); returnToGrid() },
+                        onGroupOptions = { showGuideMenu = false; openActiveGroupOptions() }
                     )
                 }
             }
@@ -1924,2132 +2047,4 @@ fun LiveEpgScreen(
             }
         )
     }
-}
-
-@kotlin.OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun GroupSidebarRow(
-    label: String,
-    count: Int?,
-    selected: Boolean,
-    icon: ImageVector? = null,
-    iconTint: Color? = null,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    onOpenOptions: (() -> Unit)? = null,
-    isReorderMode: Boolean = false,
-    canMoveUp: Boolean = true,
-    canMoveDown: Boolean = true,
-    onMoveUp: (() -> Unit)? = null,
-    onMoveDown: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalVortixColors.current
-    var isFocused by remember { mutableStateOf(false) }
-    val bg = when {
-        isFocused -> Color.White
-        selected -> colors.accent.copy(alpha = 0.28f)
-        else -> Color.Transparent
-    }
-    val fg = when {
-        isFocused -> Color.Black
-        selected -> Color.White
-        else -> colors.textMuted
-    }
-    val shape = RoundedCornerShape(8.dp)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            modifier = Modifier
-                .weight(1f)
-                .clip(shape)
-                .background(bg)
-                .border(
-                    width = if (isFocused) 2.dp else if (selected) 1.dp else 0.dp,
-                    color = if (isFocused) Color.White else if (selected) colors.accent else Color.Transparent,
-                    shape = shape
-                )
-                .onFocusChanged { isFocused = it.isFocused }
-                .then(
-                    if (onLongClick != null) {
-                        Modifier.combinedClickable(
-                            onClick = onClick,
-                            onLongClick = onLongClick
-                        )
-                    } else {
-                        Modifier.clickable(onClick = onClick)
-                    }
-                )
-                .padding(horizontal = 8.dp, vertical = 8.dp)
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isFocused) Color.Black else (iconTint ?: fg),
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (selected || isFocused) FontWeight.SemiBold else FontWeight.Normal
-                ),
-                color = fg,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (count != null && count > 0) {
-                Text(
-                    text = count.toString(),
-                    style = VortixMonoStyle,
-                    color = if (isFocused) Color.Black.copy(alpha = 0.72f) else colors.textMuted
-                )
-            }
-        }
-
-        if (isReorderMode && (onMoveUp != null || onMoveDown != null)) {
-            VortixTvIconButton(
-                icon = Icons.Default.ArrowUpward,
-                contentDescription = tr("and_move_up"),
-                tint = if (canMoveUp) Color.White else colors.textMuted.copy(alpha = 0.35f),
-                onClick = { if (canMoveUp) onMoveUp?.invoke() },
-                size = 26.dp,
-                iconSize = 14.dp,
-                modifier = Modifier.alpha(if (canMoveUp) 1f else 0.45f)
-            )
-            VortixTvIconButton(
-                icon = Icons.Default.ArrowDownward,
-                contentDescription = tr("and_move_down"),
-                tint = if (canMoveDown) Color.White else colors.textMuted.copy(alpha = 0.35f),
-                onClick = { if (canMoveDown) onMoveDown?.invoke() },
-                size = 26.dp,
-                iconSize = 14.dp,
-                modifier = Modifier.alpha(if (canMoveDown) 1f else 0.45f)
-            )
-        } else if (onOpenOptions != null) {
-            VortixTvIconButton(
-                icon = Icons.Default.MoreVert,
-                contentDescription = "Group options",
-                tint = colors.textMuted,
-                onClick = onOpenOptions,
-                size = 26.dp,
-                iconSize = 14.dp
-            )
-        }
-    }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-private fun LiveEpgPreviewDeck(
-    channel: StreamItemEntity,
-    cleanedTitle: String,
-    currentProgram: EpgProgramEntity?,
-    nextProgram: EpgProgramEntity?,
-    isRecording: Boolean,
-    nowMs: Long,
-    epgOffsetMs: Long,
-    timeFmt: SimpleDateFormat,
-    settings: VortixSettings,
-    showPreview: Boolean = settings.showEpgPreview,
-    okHttpClient: OkHttpClient,
-    resolvePlayableUrl: suspend (StreamItemEntity) -> String,
-    effectiveUserAgentFor: (StreamItemEntity) -> String,
-    onRefreshCredentials: ((StreamItemEntity) -> RefreshedStreamCredentials?)? = null,
-    onWatchFullscreen: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onAddToMultiView: () -> Unit,
-    onToggleRecord: () -> Unit,
-    onOpenCatchUpDays: () -> Unit = {},
-    onManageChannel: () -> Unit = {}
-) {
-    val context = LocalContext.current
-
-    var isMuted by remember { mutableStateOf(false) }
-    var isBuffering by remember(channel.id) { mutableStateOf(true) }
-    var candidateIndex by remember(channel.id) { mutableIntStateOf(0) }
-    var previewUrlOverride by remember(channel.id, candidateIndex) { mutableStateOf<String?>(null) }
-    var lastPreparedPreviewUrl by remember(channel.id, candidateIndex) { mutableStateOf("") }
-    var autoTsToHlsTried by remember(channel.id, candidateIndex) { mutableStateOf(false) }
-    val candidates = remember(channel.id, channel.backupLinksJson) {
-        VortixDrmEngine.extractFailoverCandidates(channel)
-    }
-
-    val previewPlayer = remember(showPreview, settings.preferHardwareDecoding, settings.audioPassthroughEnabled) {
-        if (showPreview) {
-            VortixPlayerFactory.createPlayer(
-                context = context,
-                bufferProfile = BufferProfile.LOW_LATENCY,
-                preferHardwareDecoding = settings.preferHardwareDecoding,
-                preferredAudioLanguage = settings.preferredAudioLanguage,
-                preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
-                handleAudioFocus = false,
-                audioPassthroughEnabled = settings.audioPassthroughEnabled
-            )
-        } else null
-    }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(previewPlayer) {
-        onDispose { previewPlayer?.release() }
-    }
-
-    DisposableEffect(lifecycleOwner, previewPlayer) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_STOP -> previewPlayer?.pause()
-                Lifecycle.Event.ON_START -> previewPlayer?.play()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    DisposableEffect(previewPlayer, channel.id, candidates.size, lastPreparedPreviewUrl) {
-        val p = previewPlayer ?: return@DisposableEffect onDispose {}
-        val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                isBuffering = state == Player.STATE_BUFFERING
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                val hlsUrl = if (!autoTsToHlsTried && lastPreparedPreviewUrl.isNotBlank()) {
-                    VortixPlayerFactory.buildTsToHlsFallbackUrl(lastPreparedPreviewUrl)
-                } else null
-                if (hlsUrl != null && hlsUrl != lastPreparedPreviewUrl) {
-                    autoTsToHlsTried = true
-                    previewUrlOverride = hlsUrl
-                    isBuffering = true
-                } else if (candidateIndex + 1 < candidates.size) {
-                    candidateIndex += 1
-                } else {
-                    isBuffering = false
-                }
-            }
-        }
-        p.addListener(listener)
-        onDispose { p.removeListener(listener) }
-    }
-
-    LaunchedEffect(previewPlayer, isMuted) {
-        previewPlayer?.volume = if (isMuted) 0f else 1f
-    }
-
-    // Debounced live tuning (450ms) so fast D-pad scrolling never spams Stalker/DRM requests
-    LaunchedEffect(previewPlayer, channel.id, candidateIndex, previewUrlOverride, settings.userAgentPreset) {
-        val p = previewPlayer ?: return@LaunchedEffect
-        isBuffering = true
-        if (candidateIndex == 0 && previewUrlOverride == null) delay(450L)
-        val activeCandidate = candidates.getOrNull(candidateIndex) ?: channel
-        val resolved = previewUrlOverride ?: if (candidateIndex == 0) {
-            runCatching { resolvePlayableUrl(activeCandidate) }.getOrDefault(activeCandidate.streamUrl)
-        } else {
-            activeCandidate.streamUrl
-        }
-        lastPreparedPreviewUrl = resolved
-        VortixPlayerFactory.prepareStream(
-            player = p,
-            context = context,
-            okHttpClient = okHttpClient,
-            stream = activeCandidate,
-            resolvedUrl = resolved,
-            defaultUserAgent = effectiveUserAgentFor(activeCandidate),
-            credentialRefresher = onRefreshCredentials?.let { fn -> { _ -> fn(activeCandidate) } }
-        )
-    }
-
-    VortixGlassPanel(
-        shape = RoundedCornerShape(14.dp),
-        contentPadding = PaddingValues(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("epg_live_preview_deck")
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val isWide = maxWidth >= 480.dp
-
-            if (isWide) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().height(if (previewPlayer != null) 126.dp else 108.dp)
-                ) {
-                    PreviewInfoColumn(
-                        channel = channel,
-                        cleanedTitle = cleanedTitle,
-                        currentProgram = currentProgram,
-                        nextProgram = nextProgram,
-                        isRecording = isRecording,
-                        showChannelNumbers = settings.showChannelNumbers,
-                        nowMs = nowMs,
-                        epgOffsetMs = epgOffsetMs,
-                        timeFmt = timeFmt,
-                        onWatchFullscreen = onWatchFullscreen,
-                        onToggleFavorite = onToggleFavorite,
-                        onAddToMultiView = onAddToMultiView,
-                        onToggleRecord = onToggleRecord,
-                        onOpenCatchUpDays = onOpenCatchUpDays,
-                        onManageChannel = onManageChannel,
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
-                    if (previewPlayer != null) {
-                        PreviewVideoSurface(
-                            player = previewPlayer,
-                            isBuffering = isBuffering,
-                            isMuted = isMuted,
-                            onToggleMute = { isMuted = !isMuted },
-                            onExpand = onWatchFullscreen,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .aspectRatio(16f / 9f)
-                        )
-                    }
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (previewPlayer != null) {
-                        PreviewVideoSurface(
-                            player = previewPlayer,
-                            isBuffering = isBuffering,
-                            isMuted = isMuted,
-                            onToggleMute = { isMuted = !isMuted },
-                            onExpand = onWatchFullscreen,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(16f / 9f)
-                        )
-                    }
-                    PreviewInfoColumn(
-                        channel = channel,
-                        cleanedTitle = cleanedTitle,
-                        currentProgram = currentProgram,
-                        nextProgram = nextProgram,
-                        isRecording = isRecording,
-                        showChannelNumbers = settings.showChannelNumbers,
-                        nowMs = nowMs,
-                        epgOffsetMs = epgOffsetMs,
-                        timeFmt = timeFmt,
-                        onWatchFullscreen = onWatchFullscreen,
-                        onToggleFavorite = onToggleFavorite,
-                        onAddToMultiView = onAddToMultiView,
-                        onToggleRecord = onToggleRecord,
-                        onOpenCatchUpDays = onOpenCatchUpDays,
-                        onManageChannel = onManageChannel,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(UnstableApi::class)
-@Composable
-private fun PreviewVideoSurface(
-    player: androidx.media3.exoplayer.ExoPlayer,
-    isBuffering: Boolean,
-    isMuted: Boolean,
-    onToggleMute: () -> Unit,
-    onExpand: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalVortixColors.current
-    val shape = RoundedCornerShape(10.dp)
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(Color.Black)
-            .border(BorderStroke(1.dp, colors.glassBorder), shape)
-            .clickable(onClick = onExpand)
-            .testTag("epg_preview_video_surface")
-    ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    this.player = player
-                    useController = false
-                    keepScreenOn = true
-                }
-            },
-            update = { it.player = player },
-            onRelease = { it.player = null },
-            modifier = Modifier.fillMaxSize()
-        )
-        if (isBuffering) {
-            CircularProgressIndicator(
-                color = colors.accentGlow,
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(26.dp).align(Alignment.Center)
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(5.dp)
-        ) {
-            VortixTvIconButton(
-                icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                contentDescription = if (isMuted) tr("remote_unmuted") else tr("remote_muted"),
-                onClick = onToggleMute,
-                size = 32.dp,
-                iconSize = 15.dp,
-                modifier = Modifier.testTag("epg_preview_mute_button")
-            )
-            VortixTvIconButton(
-                icon = Icons.Default.Fullscreen,
-                contentDescription = tr("and_mv_fullscreen"),
-                onClick = onExpand,
-                size = 32.dp,
-                iconSize = 16.dp,
-                modifier = Modifier.testTag("epg_preview_fullscreen_button")
-            )
-        }
-    }
-}
-
-@Composable
-private fun PreviewInfoColumn(
-    channel: StreamItemEntity,
-    cleanedTitle: String,
-    currentProgram: EpgProgramEntity?,
-    nextProgram: EpgProgramEntity?,
-    isRecording: Boolean,
-    showChannelNumbers: Boolean,
-    nowMs: Long,
-    epgOffsetMs: Long,
-    timeFmt: SimpleDateFormat,
-    onWatchFullscreen: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onAddToMultiView: () -> Unit,
-    onToggleRecord: () -> Unit,
-    onOpenCatchUpDays: () -> Unit = {},
-    onManageChannel: () -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalVortixColors.current
-    val hasCatchUp = channel.hasCatchUpSupport()
-    Column(
-        verticalArrangement = Arrangement.SpaceBetween,
-        modifier = modifier
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val resolvedLogo = remember(channel.id, channel.customLogoUrl, channel.logoUrl) {
-                    ChannelLogoResolver.resolveLogoUrl(channel)
-                }
-                VortixChannelLogoBox(
-                    logoUrl = resolvedLogo,
-                    title = cleanedTitle,
-                    fallbackIcon = Icons.Default.LiveTv,
-                    compact = true,
-                    modifier = Modifier
-                        .size(width = 42.dp, height = 28.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        VortixLiveDotBadge(isRecording = isRecording)
-                        VortixDrmBadge(channel.drmScheme)
-                        if (hasCatchUp) {
-                            Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = tr("title_catchup_avail"),
-                                tint = CatchUpSky,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                        if (showChannelNumbers && channel.channelNumber > 0) {
-                            Text("#${channel.channelNumber}", style = VortixMonoStyle, color = colors.textMuted)
-                        }
-                        if (channel.categoryName.isNotBlank()) {
-                            Text(
-                                text = channel.categoryName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Text(
-                        text = cleanedTitle,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            if (currentProgram != null) {
-                val adjStart = currentProgram.startTimeMs + epgOffsetMs
-                val adjEnd = currentProgram.endTimeMs + epgOffsetMs
-                val pct = if (adjEnd > adjStart) {
-                    ((nowMs - adjStart).toFloat() / (adjEnd - adjStart).toFloat()).coerceIn(0f, 1f)
-                } else 0f
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = currentProgram.title,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                        color = Color.White.copy(alpha = 0.92f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = "${timeFmt.format(Date(adjStart))}–${timeFmt.format(Date(adjEnd))}",
-                        style = VortixMonoStyle,
-                        color = colors.accentGlow
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = { pct },
-                    modifier = Modifier.fillMaxWidth().height(2.5.dp).clip(RoundedCornerShape(2.dp))
-                )
-                if (nextProgram != null) {
-                    Text(
-                        text = tr(
-                            "and_next_program",
-                            "time" to timeFmt.format(Date(nextProgram.startTimeMs + epgOffsetMs)),
-                            "title" to nextProgram.title
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            VortixTvButton(
-                label = tr("help_watch"),
-                leadingIcon = Icons.Default.PlayArrow,
-                primary = true,
-                compact = true,
-                onClick = onWatchFullscreen,
-                modifier = Modifier.testTag("epg_preview_watch_button")
-            )
-            VortixTvIconButton(
-                icon = if (channel.isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
-                contentDescription = tr("help_favorite"),
-                tint = if (channel.isFavorite) RatingGold else Color.White,
-                selected = channel.isFavorite,
-                onClick = onToggleFavorite,
-                size = 36.dp,
-                iconSize = 17.dp,
-                modifier = Modifier.testTag("epg_preview_fav_button")
-            )
-            if (hasCatchUp) {
-                VortixTvIconButton(
-                    icon = Icons.Rounded.History,
-                    contentDescription = "Catch-Up Days",
-                    tint = CatchUpSky,
-                    onClick = onOpenCatchUpDays,
-                    size = 36.dp,
-                    iconSize = 17.dp,
-                    modifier = Modifier.testTag("epg_preview_catchup_button")
-                )
-            }
-            VortixTvIconButton(
-                icon = Icons.Default.GridView,
-                contentDescription = tr("qa_multiview"),
-                tint = CatchUpSky,
-                onClick = onAddToMultiView,
-                size = 36.dp,
-                iconSize = 17.dp,
-                modifier = Modifier.testTag("epg_preview_mv_button")
-            )
-            VortixTvIconButton(
-                icon = Icons.Default.FiberManualRecord,
-                contentDescription = if (isRecording) tr("dvr_btn_stop") else tr("and_record"),
-                tint = if (isRecording) RecordingRose else Color.White,
-                selected = isRecording,
-                onClick = onToggleRecord,
-                size = 36.dp,
-                iconSize = 17.dp,
-                modifier = Modifier.testTag("epg_preview_rec_button")
-            )
-            VortixTvIconButton(
-                icon = Icons.Default.Tune,
-                contentDescription = tr("and_manage_channel"),
-                tint = Color.White,
-                onClick = onManageChannel,
-                size = 36.dp,
-                iconSize = 17.dp,
-                modifier = Modifier.testTag("epg_manage_channel_button")
-            )
-        }
-    }
-}
-
-@Composable
-private fun EpgChannelRow(
-    channel: StreamItemEntity,
-    cleanedTitle: String,
-    hasCatchUp: Boolean,
-    programs: List<EpgProgramEntity>,
-    isSelected: Boolean,
-    isRecording: Boolean,
-    isWideViewport: Boolean,
-    showChannelNumbers: Boolean,
-    nowMs: Long,
-    epgOffsetMs: Long,
-    timeFmt: SimpleDateFormat,
-    sharedScrollState: ScrollState,
-    isBulkFavoritesMode: Boolean = false,
-    isBulkCopyMoveMode: Boolean = false,
-    isBulkSelected: Boolean = false,
-    isReorderChannelsMode: Boolean = false,
-    canMoveUp: Boolean = true,
-    canMoveDown: Boolean = true,
-    onHighlight: () -> Unit,
-    onPlay: () -> Unit,
-    onPlayCatchUp: (EpgProgramEntity) -> Unit,
-    onOpenCatchUpDays: () -> Unit = {},
-    onScheduleProgram: (EpgProgramEntity) -> Unit = {},
-    onToggleFavorite: () -> Unit = {},
-    onToggleBulkSelect: () -> Unit = {},
-    onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {}
-) {
-    val colors = LocalVortixColors.current
-    val shiftedNow = nowMs - epgOffsetMs
-    val visiblePrograms = remember(programs, shiftedNow / 3_600_000L, epgOffsetMs) {
-        val minEnd = shiftedNow - 3L * 3_600_000L
-        val maxStart = shiftedNow + 8L * 3_600_000L
-        programs.asSequence()
-            .filter { it.endTimeMs >= minEnd && it.startTimeMs <= maxStart }
-            .take(12)
-            .toList()
-    }
-    val resolvedLogo = remember(channel.id, channel.customLogoUrl, channel.logoUrl) {
-        ChannelLogoResolver.resolveLogoUrl(channel)
-    }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-    ) {
-        // Optional Interactive Mode Controls beside Channel Tile
-        if (isBulkFavoritesMode) {
-            VortixTvIconButton(
-                icon = if (channel.isFavorite) Icons.Default.Star else Icons.Outlined.StarOutline,
-                contentDescription = tr("help_favorite"),
-                tint = if (channel.isFavorite) RatingGold else Color.White,
-                selected = channel.isFavorite,
-                onClick = onToggleFavorite,
-                size = 36.dp,
-                iconSize = 19.dp,
-                modifier = Modifier.testTag("epg_bulk_fav_toggle_${channel.id}")
-            )
-        } else if (isReorderChannelsMode) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                VortixTvIconButton(
-                    icon = Icons.Default.ArrowUpward,
-                    contentDescription = tr("and_move_up"),
-                    tint = if (canMoveUp) Color.White else colors.textMuted.copy(alpha = 0.35f),
-                    onClick = { if (canMoveUp) onMoveUp() },
-                    size = 30.dp,
-                    iconSize = 16.dp,
-                    modifier = Modifier
-                        .alpha(if (canMoveUp) 1f else 0.45f)
-                        .testTag("epg_reorder_up_${channel.id}")
-                )
-                VortixTvIconButton(
-                    icon = Icons.Default.ArrowDownward,
-                    contentDescription = tr("and_move_down"),
-                    tint = if (canMoveDown) Color.White else colors.textMuted.copy(alpha = 0.35f),
-                    onClick = { if (canMoveDown) onMoveDown() },
-                    size = 30.dp,
-                    iconSize = 16.dp,
-                    modifier = Modifier
-                        .alpha(if (canMoveDown) 1f else 0.45f)
-                        .testTag("epg_reorder_down_${channel.id}")
-                )
-            }
-        }
-
-        // Channel Tile with Logo + Optional Checkbox / #Num / Catch-Up Clock Icon + Cleaned Title
-        VortixGlassCard(
-            onClick = {
-                when {
-                    isBulkFavoritesMode -> onToggleFavorite()
-                    isBulkCopyMoveMode -> onToggleBulkSelect()
-                    isReorderChannelsMode -> onHighlight()
-                    isSelected -> onPlay()
-                    else -> onHighlight()
-                }
-            },
-            onFocused = onHighlight,
-            selected = isSelected || (isBulkCopyMoveMode && isBulkSelected) || (isBulkFavoritesMode && channel.isFavorite),
-            shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            modifier = Modifier
-                .width(214.dp)
-                .testTag("epg_channel_${channel.id}")
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (isBulkCopyMoveMode) {
-                    Icon(
-                        imageVector = if (isBulkSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                        contentDescription = if (isBulkSelected) "Selected" else "Not selected",
-                        tint = if (isBulkSelected) colors.accentGlow else colors.textMuted,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .testTag("epg_bulk_select_${channel.id}")
-                    )
-                }
-                VortixChannelLogoBox(
-                    logoUrl = resolvedLogo,
-                    title = cleanedTitle,
-                    fallbackIcon = Icons.Default.LiveTv,
-                    compact = true,
-                    modifier = Modifier
-                        .size(width = 34.dp, height = 24.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showChannelNumbers && channel.channelNumber > 0) {
-                            Text(
-                                text = "#${channel.channelNumber}",
-                                style = VortixMonoStyle,
-                                color = colors.textMuted
-                            )
-                        }
-                        VortixDrmBadge(channel.drmScheme)
-                        if (isRecording) VortixLiveDotBadge(isRecording = true)
-                        if (channel.isFavorite) {
-                            Icon(Icons.Default.Star, contentDescription = null, tint = RatingGold, modifier = Modifier.size(12.dp))
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = cleanedTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (hasCatchUp) {
-                            var clockFocused by remember { mutableStateOf(false) }
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(if (clockFocused) Color.White else CatchUpSky.copy(alpha = 0.14f))
-                                    .onFocusChanged { clockFocused = it.isFocused }
-                                    .clickable(onClick = onOpenCatchUpDays)
-                                    .testTag("epg_catchup_icon_${channel.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = "Catch-Up Days",
-                                    tint = if (clockFocused) Color.Black else CatchUpSky,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2D EPG Program Cells synchronized with Timeline Ruler
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(sharedScrollState)
-                .padding(horizontal = 4.dp, vertical = 4.dp)
-        ) {
-            if (visiblePrograms.isEmpty()) {
-                VortixGlassCard(
-                    onClick = {
-                        when {
-                            isBulkFavoritesMode -> onToggleFavorite()
-                            isBulkCopyMoveMode -> onToggleBulkSelect()
-                            else -> onPlay()
-                        }
-                    },
-                    onFocused = onHighlight,
-                    selected = isSelected,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                    modifier = Modifier.width(if (isWideViewport) 380.dp else 230.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            VortixLiveDotBadge(isRecording = isRecording)
-                            Text(
-                                text = cleanedTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (channel.categoryName.isNotBlank()) {
-                            Text(
-                                text = channel.categoryName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            } else {
-                visiblePrograms.forEach { prog ->
-                    val adjStart = prog.startTimeMs + epgOffsetMs
-                    val adjEnd = prog.endTimeMs + epgOffsetMs
-                    val isLive = nowMs in adjStart..adjEnd
-                    val isUpcoming = adjStart > nowMs
-                    val isPastArchive = adjEnd < nowMs && (prog.hasArchive || hasCatchUp)
-                    val pct = if (isLive && adjEnd > adjStart) {
-                        ((nowMs - adjStart).toFloat() / (adjEnd - adjStart).toFloat()).coerceIn(0f, 1f)
-                    } else 0f
-
-                    VortixGlassCard(
-                        onClick = {
-                            when {
-                                isBulkFavoritesMode -> onToggleFavorite()
-                                isBulkCopyMoveMode -> onToggleBulkSelect()
-                                isPastArchive -> onPlayCatchUp(prog)
-                                isUpcoming -> onScheduleProgram(prog)
-                                else -> onPlay()
-                            }
-                        },
-                        onFocused = onHighlight,
-                        selected = isLive && isSelected,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(10.dp),
-                        modifier = Modifier
-                            .width(196.dp)
-                            .testTag("epg_prog_${prog.id}")
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "${timeFmt.format(Date(adjStart))}–${timeFmt.format(Date(adjEnd))}",
-                                    style = VortixMonoStyle,
-                                    color = if (isLive) Color.White else colors.textMuted
-                                )
-                                when {
-                                    isPastArchive -> VortixStatusBadge(text = tr("and_catchup_badge"), tint = CatchUpSky)
-                                    isUpcoming -> Icon(
-                                        imageVector = Icons.Default.Schedule,
-                                        contentDescription = tr("and_schedule_dvr"),
-                                        tint = RatingGold,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = prog.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (isLive) {
-                                LinearProgressIndicator(
-                                    progress = { pct },
-                                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp))
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class CatchUpDayBucket(
-    val dayKey: Long,
-    val label: String,
-    val programs: List<EpgProgramEntity>
-)
-
-private fun startOfLocalDayMs(epochMs: Long): Long {
-    val cal = Calendar.getInstance()
-    cal.timeInMillis = epochMs
-    cal.set(Calendar.HOUR_OF_DAY, 0)
-    cal.set(Calendar.MINUTE, 0)
-    cal.set(Calendar.SECOND, 0)
-    cal.set(Calendar.MILLISECOND, 0)
-    return cal.timeInMillis
-}
-
-@Composable
-private fun CatchUpDaysDialog(
-    channel: StreamItemEntity,
-    cleanedTitle: String,
-    nowMs: Long,
-    epgOffsetMs: Long,
-    timeFmt: SimpleDateFormat,
-    fallbackPrograms: List<EpgProgramEntity>,
-    onLoadPrograms: suspend () -> List<EpgProgramEntity>,
-    onDismiss: () -> Unit,
-    onPlayCatchUp: (EpgProgramEntity) -> Unit,
-    onPlayLive: () -> Unit,
-    onScheduleProgram: (EpgProgramEntity) -> Unit
-) {
-    val colors = LocalVortixColors.current
-    val dayFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
-    var isLoading by remember(channel.id) { mutableStateOf(true) }
-    var loadedPrograms by remember(channel.id) { mutableStateOf<List<EpgProgramEntity>>(emptyList()) }
-
-    LaunchedEffect(channel.id) {
-        isLoading = true
-        val fetched = runCatching { onLoadPrograms() }.getOrDefault(emptyList())
-        loadedPrograms = if (fetched.isNotEmpty()) fetched else fallbackPrograms
-        isLoading = false
-    }
-
-    val dayBuckets = remember(loadedPrograms, nowMs, epgOffsetMs) {
-        val todayStart = startOfLocalDayMs(nowMs)
-        val dayMs = 24L * 60L * 60L * 1000L
-        val byDay = loadedPrograms
-            .sortedBy { it.startTimeMs }
-            .groupBy { startOfLocalDayMs(it.startTimeMs + epgOffsetMs) }
-
-        val standardDays = (0..6).map { offset -> todayStart - offset * dayMs }
-        val extraDays = byDay.keys.filter { it !in standardDays && it <= todayStart + dayMs }
-        val orderedDays = (standardDays + extraDays).distinct().sortedDescending()
-
-        orderedDays.map { dayKey ->
-            val diffDays = ((todayStart - dayKey) / dayMs).toInt()
-            val label = when (diffDays) {
-                0 -> "Today"
-                1 -> "Yesterday"
-                else -> dayFmt.format(Date(dayKey))
-            }
-            CatchUpDayBucket(
-                dayKey = dayKey,
-                label = label,
-                programs = byDay[dayKey].orEmpty()
-            )
-        }
-    }
-
-    var selectedDayKey by remember(channel.id, dayBuckets.size) {
-        val defaultBucket = dayBuckets.firstOrNull { it.programs.isNotEmpty() } ?: dayBuckets.firstOrNull()
-        mutableLongStateOf(defaultBucket?.dayKey ?: startOfLocalDayMs(nowMs))
-    }
-
-    val activeBucket = remember(dayBuckets, selectedDayKey) {
-        dayBuckets.firstOrNull { it.dayKey == selectedDayKey } ?: dayBuckets.firstOrNull()
-    }
-    val hasCatchUp = channel.hasCatchUpSupport()
-    val resolvedLogo = remember(channel.id, channel.customLogoUrl, channel.logoUrl) {
-        ChannelLogoResolver.resolveLogoUrl(channel)
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .widthIn(max = 780.dp)
-            .fillMaxWidth(0.94f),
-        containerColor = colors.glassSurfaceElevated,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                VortixChannelLogoBox(
-                    logoUrl = resolvedLogo,
-                    title = cleanedTitle,
-                    fallbackIcon = Icons.Default.LiveTv,
-                    compact = true,
-                    modifier = Modifier
-                        .size(width = 44.dp, height = 30.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.History, contentDescription = null, tint = CatchUpSky, modifier = Modifier.size(18.dp))
-                        Text("Catch-Up Days & Schedule", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                    }
-                    Text(
-                        text = buildString {
-                            append(cleanedTitle)
-                            if (channel.catchupDays > 0) append(" • ${channel.catchupDays}d Archive")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.accentGlow,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        },
-        text = {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 280.dp, max = 460.dp)
-                    .testTag("catchup_days_dialog")
-            ) {
-                val wideSheet = maxWidth >= 520.dp
-                if (isLoading) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(color = CatchUpSky, strokeWidth = 2.5.dp)
-                            Text("Loading 7-day schedule…", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
-                        }
-                    }
-                } else if (wideSheet) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        // Left Rail: Days List
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .width(172.dp)
-                                .fillMaxHeight()
-                                .testTag("catchup_days_list")
-                        ) {
-                            items(dayBuckets, key = { it.dayKey }) { bucket ->
-                                val archiveCount = bucket.programs.count { prog ->
-                                    val adjEnd = prog.endTimeMs + epgOffsetMs
-                                    adjEnd <= nowMs && (prog.hasArchive || hasCatchUp)
-                                }
-                                GroupSidebarRow(
-                                    label = bucket.label,
-                                    count = if (archiveCount > 0) archiveCount else bucket.programs.size.takeIf { it > 0 },
-                                    selected = bucket.dayKey == activeBucket?.dayKey,
-                                    icon = Icons.Rounded.History,
-                                    iconTint = if (archiveCount > 0) CatchUpSky else colors.textMuted,
-                                    onClick = { selectedDayKey = bucket.dayKey },
-                                    modifier = Modifier.testTag("catchup_day_${bucket.dayKey}")
-                                )
-                            }
-                        }
-
-                        // Right Pane: Vertical Program Schedule for Selected Day
-                        CatchUpDayScheduleList(
-                            programs = activeBucket?.programs.orEmpty(),
-                            hasCatchUp = hasCatchUp,
-                            nowMs = nowMs,
-                            epgOffsetMs = epgOffsetMs,
-                            timeFmt = timeFmt,
-                            onPlayCatchUp = onPlayCatchUp,
-                            onPlayLive = onPlayLive,
-                            onScheduleProgram = onScheduleProgram,
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
-                    }
-                } else {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("catchup_days_list")
-                        ) {
-                            items(dayBuckets, key = { it.dayKey }) { bucket ->
-                                VortixPillChip(
-                                    label = bucket.label,
-                                    selected = bucket.dayKey == activeBucket?.dayKey,
-                                    badgeText = bucket.programs.size.takeIf { it > 0 }?.toString(),
-                                    compact = true,
-                                    onClick = { selectedDayKey = bucket.dayKey },
-                                    modifier = Modifier.testTag("catchup_day_${bucket.dayKey}")
-                                )
-                            }
-                        }
-                        CatchUpDayScheduleList(
-                            programs = activeBucket?.programs.orEmpty(),
-                            hasCatchUp = hasCatchUp,
-                            nowMs = nowMs,
-                            epgOffsetMs = epgOffsetMs,
-                            timeFmt = timeFmt,
-                            onPlayCatchUp = onPlayCatchUp,
-                            onPlayLive = onPlayLive,
-                            onScheduleProgram = onScheduleProgram,
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            VortixTvButton(label = tr("btn_close"), compact = true, primary = true, onClick = onDismiss)
-        }
-    )
-}
-
-@Composable
-private fun CatchUpDayScheduleList(
-    programs: List<EpgProgramEntity>,
-    hasCatchUp: Boolean,
-    nowMs: Long,
-    epgOffsetMs: Long,
-    timeFmt: SimpleDateFormat,
-    onPlayCatchUp: (EpgProgramEntity) -> Unit,
-    onPlayLive: () -> Unit,
-    onScheduleProgram: (EpgProgramEntity) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalVortixColors.current
-    if (programs.isEmpty()) {
-        Box(contentAlignment = Alignment.Center, modifier = modifier) {
-            Text(tr("and_no_archive_items"), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted)
-        }
-        return
-    }
-
-    LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(vertical = 2.dp),
-        modifier = modifier.testTag("catchup_schedule_list")
-    ) {
-        items(programs, key = { "cud_${it.id}_${it.startTimeMs}" }) { prog ->
-            val adjStart = prog.startTimeMs + epgOffsetMs
-            val adjEnd = prog.endTimeMs + epgOffsetMs
-            val isLive = nowMs in adjStart..adjEnd
-            val isUpcoming = adjStart > nowMs
-            val isArchivePlayable = adjEnd <= nowMs && (prog.hasArchive || hasCatchUp)
-
-            VortixGlassCard(
-                onClick = {
-                    when {
-                        isArchivePlayable -> onPlayCatchUp(prog)
-                        isLive -> onPlayLive()
-                        isUpcoming -> onScheduleProgram(prog)
-                        else -> onPlayCatchUp(prog)
-                    }
-                },
-                selected = isArchivePlayable || isLive,
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("catchup_sched_prog_${prog.id}")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "${timeFmt.format(Date(adjStart))}–${timeFmt.format(Date(adjEnd))}",
-                                style = VortixMonoStyle,
-                                color = when {
-                                    isArchivePlayable -> CatchUpSky
-                                    isLive -> Color.White
-                                    else -> colors.textMuted
-                                }
-                            )
-                            when {
-                                isArchivePlayable -> VortixStatusBadge(tr("and_catchup_badge"), CatchUpSky)
-                                isLive -> VortixLiveDotBadge(isRecording = false)
-                                isUpcoming -> VortixStatusBadge("UPCOMING", RatingGold)
-                            }
-                        }
-                        Text(
-                            text = prog.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (isArchivePlayable || isLive || isUpcoming) Color.White else colors.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (prog.description.isNotBlank()) {
-                            Text(
-                                text = prog.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textMuted,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    when {
-                        isArchivePlayable -> Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = tr("help_play"),
-                            tint = CatchUpSky,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        isLive -> Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = tr("help_watch"),
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        isUpcoming -> Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = tr("and_schedule_dvr"),
-                            tint = RatingGold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@kotlin.OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun GroupOptionsDialog(
-    target: GroupOptionsTarget,
-    providers: List<ProviderEntity>,
-    currentGroupsSortMode: LiveSortMode,
-    isReorderGroupsMode: Boolean,
-    onDismiss: () -> Unit,
-    onCreateGroup: () -> Unit,
-    onRenameGroup: (String) -> Unit = {},
-    onToggleHidden: () -> Unit,
-    onToggleLocked: () -> Unit,
-    onDeleteCustomGroup: () -> Unit,
-    onSelectGroupsSortMode: (LiveSortMode) -> Unit,
-    onToggleReorderGroupsMode: () -> Unit,
-    onOpenBulkFavorites: () -> Unit,
-    onOpenBulkCopyMove: () -> Unit,
-    onOpenReorderChannels: () -> Unit
-) {
-    val colors = LocalVortixColors.current
-    val titleText = when (target) {
-        is GroupOptionsTarget.Category -> target.entity.effectiveName()
-        is GroupOptionsTarget.Custom -> target.entity.name
-        GroupOptionsTarget.General -> "Groups & Guide Options"
-    }
-    var renameGroupInput by remember(target) {
-        mutableStateOf(
-            when (target) {
-                is GroupOptionsTarget.Category -> target.entity.effectiveName()
-                is GroupOptionsTarget.Custom -> target.entity.name
-                GroupOptionsTarget.General -> ""
-            }
-        )
-    }
-    val subtitleText = when (target) {
-        is GroupOptionsTarget.Category -> "Playlist Category"
-        is GroupOptionsTarget.Custom -> {
-            val scopeName = if (target.entity.providerId == 0L) {
-                tr("and_all_playlists")
-            } else {
-                providers.firstOrNull { it.id == target.entity.providerId }?.name ?: "Playlist"
-            }
-            "Custom Group • $scopeName"
-        }
-        GroupOptionsTarget.General -> "Organize groups, sorting & channels"
-    }
-    val isHidden = when (target) {
-        is GroupOptionsTarget.Category -> target.entity.isHidden
-        is GroupOptionsTarget.Custom -> target.entity.isHidden
-        GroupOptionsTarget.General -> false
-    }
-    val isLocked = when (target) {
-        is GroupOptionsTarget.Category -> target.entity.isLocked
-        is GroupOptionsTarget.Custom -> target.entity.isLocked
-        GroupOptionsTarget.General -> false
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .widthIn(max = 560.dp)
-            .fillMaxWidth(0.92f),
-        containerColor = colors.glassSurfaceElevated,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(titleText, style = MaterialTheme.typography.headlineSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitleText, style = MaterialTheme.typography.bodySmall, color = colors.accentGlow)
-            }
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .testTag("group_options_dialog")
-            ) {
-                // Rename Group (Playlist Category or Custom Group)
-                if (target !is GroupOptionsTarget.General) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Rename Group", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            OutlinedTextField(
-                                value = renameGroupInput,
-                                onValueChange = { renameGroupInput = it },
-                                placeholder = { Text("Enter group name") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("group_opt_rename_input")
-                            )
-                            VortixTvButton(
-                                label = "Rename Group",
-                                leadingIcon = Icons.Default.Edit,
-                                compact = true,
-                                primary = true,
-                                enabled = target is GroupOptionsTarget.Category || renameGroupInput.trim().isNotEmpty(),
-                                onClick = { onRenameGroup(renameGroupInput.trim()) },
-                                modifier = Modifier.testTag("group_opt_rename_save")
-                            )
-                        }
-                        if (target is GroupOptionsTarget.Category && target.entity.customName.isNotBlank()) {
-                            VortixTvButton(
-                                label = "Reset Name (${target.entity.name})",
-                                compact = true,
-                                onClick = {
-                                    renameGroupInput = target.entity.name
-                                    onRenameGroup("")
-                                },
-                                modifier = Modifier.testTag("group_opt_rename_reset")
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                }
-
-                // Group Sorting Chips
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Groups Sorting", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        LiveSortMode.entries.forEach { mode ->
-                            VortixPillChip(
-                                label = mode.label,
-                                selected = currentGroupsSortMode == mode,
-                                compact = true,
-                                onClick = { onSelectGroupsSortMode(mode) },
-                                modifier = Modifier.testTag("group_sort_${mode.name}")
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-
-                // Group Management Actions
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    VortixTvButton(
-                        label = "Create Group",
-                        leadingIcon = Icons.Default.CreateNewFolder,
-                        primary = true,
-                        compact = true,
-                        onClick = onCreateGroup,
-                        modifier = Modifier.testTag("group_opt_create")
-                    )
-                    VortixTvButton(
-                        label = if (isReorderGroupsMode) "Exit Reorder Groups" else "Reorder Groups",
-                        leadingIcon = Icons.Default.SwapVert,
-                        compact = true,
-                        onClick = onToggleReorderGroupsMode,
-                        modifier = Modifier.testTag("group_opt_reorder_groups")
-                    )
-                    if (target !is GroupOptionsTarget.General) {
-                        VortixTvButton(
-                            label = if (isHidden) "Show Group" else "Hide Group",
-                            leadingIcon = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            compact = true,
-                            onClick = onToggleHidden,
-                            modifier = Modifier.testTag("group_opt_toggle_hidden")
-                        )
-                        VortixTvButton(
-                            label = if (isLocked) "Unblock Group (PIN)" else "Block Group (PIN)",
-                            leadingIcon = if (isLocked) Icons.Default.LockOpen else Icons.Default.Lock,
-                            compact = true,
-                            onClick = onToggleLocked,
-                            modifier = Modifier.testTag("group_opt_toggle_locked")
-                        )
-                    }
-                    if (target is GroupOptionsTarget.Custom) {
-                        VortixTvButton(
-                            label = "Delete Group",
-                            leadingIcon = Icons.Default.Delete,
-                            compact = true,
-                            onClick = onDeleteCustomGroup,
-                            modifier = Modifier.testTag("group_opt_delete")
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-
-                // Bulk Channel Organization Shortcuts
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Channel Actions", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        VortixTvButton(
-                            label = "Manage Favorites",
-                            leadingIcon = Icons.Default.Star,
-                            compact = true,
-                            onClick = onOpenBulkFavorites
-                        )
-                        VortixTvButton(
-                            label = "Copy / Move Channels",
-                            leadingIcon = Icons.Default.DriveFileMove,
-                            compact = true,
-                            onClick = onOpenBulkCopyMove
-                        )
-                        VortixTvButton(
-                            label = "Reorder Channels",
-                            leadingIcon = Icons.Default.SwapVert,
-                            compact = true,
-                            onClick = onOpenReorderChannels
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            VortixTvButton(label = tr("and_done"), compact = true, primary = true, onClick = onDismiss)
-        }
-    )
-}
-
-@kotlin.OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CreateCustomGroupDialog(
-    providers: List<ProviderEntity>,
-    initialScopeProviderId: Long,
-    onDismiss: () -> Unit,
-    onCreate: (name: String, providerId: Long) -> Unit
-) {
-    val colors = LocalVortixColors.current
-    var nameInput by remember { mutableStateOf("") }
-    var selectedScopeId by remember(initialScopeProviderId) { mutableLongStateOf(initialScopeProviderId) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .widthIn(max = 520.dp)
-            .fillMaxWidth(0.92f),
-        containerColor = colors.glassSurfaceElevated,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.CreateNewFolder, contentDescription = null, tint = RatingGold)
-                Text("Create Custom Group", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-            }
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .testTag("create_custom_group_dialog")
-            ) {
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text("Group Name") },
-                    placeholder = { Text(tr("cg_placeholder")) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_custom_group_name_input")
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Playlist Scope", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        VortixPillChip(
-                            label = tr("and_all_playlists"),
-                            selected = selectedScopeId == 0L,
-                            compact = true,
-                            onClick = { selectedScopeId = 0L },
-                            modifier = Modifier.testTag("create_group_scope_all")
-                        )
-                        providers.forEach { provider ->
-                            VortixPillChip(
-                                label = provider.name,
-                                selected = selectedScopeId == provider.id,
-                                compact = true,
-                                onClick = { selectedScopeId = provider.id },
-                                modifier = Modifier.testTag("create_group_scope_${provider.id}")
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            VortixTvButton(
-                label = "Create Group",
-                leadingIcon = Icons.Default.Add,
-                primary = true,
-                compact = true,
-                enabled = nameInput.trim().isNotEmpty(),
-                onClick = { onCreate(nameInput.trim(), selectedScopeId) },
-                modifier = Modifier.testTag("create_custom_group_confirm")
-            )
-        },
-        dismissButton = {
-            VortixTvButton(label = tr("btn_cancel"), compact = true, onClick = onDismiss)
-        }
-    )
-}
-
-@kotlin.OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BulkDestinationGroupDialog(
-    selectedCount: Int,
-    isMoveMode: Boolean,
-    sourceCustomGroupId: Long?,
-    customGroups: List<CustomGroupEntity>,
-    customGroupCounts: Map<Long, Int>,
-    providers: List<ProviderEntity>,
-    defaultScopeProviderId: Long,
-    onDismiss: () -> Unit,
-    onSelectGroup: (Long) -> Unit,
-    onCreateAndTransfer: (name: String, providerId: Long) -> Unit
-) {
-    val colors = LocalVortixColors.current
-    var showInlineCreate by remember(customGroups.isEmpty()) { mutableStateOf(customGroups.isEmpty()) }
-    var newGroupName by remember { mutableStateOf("") }
-    var newGroupScopeId by remember(defaultScopeProviderId) { mutableLongStateOf(defaultScopeProviderId) }
-
-    val destinationGroups = remember(customGroups, isMoveMode, sourceCustomGroupId) {
-        if (isMoveMode && sourceCustomGroupId != null) {
-            customGroups.filter { it.id != sourceCustomGroupId }
-        } else {
-            customGroups
-        }
-    }
-    val actionVerb = if (isMoveMode) "Move" else "Copy"
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .widthIn(max = 560.dp)
-            .fillMaxWidth(0.92f),
-        containerColor = colors.glassSurfaceElevated,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("$actionVerb $selectedCount Channels to Group", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                Text("Select an existing custom group or create a new one", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
-            }
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState())
-                    .testTag("bulk_destination_group_dialog")
-            ) {
-                if (destinationGroups.isNotEmpty()) {
-                    destinationGroups.forEach { group ->
-                        val count = customGroupCounts[group.id] ?: 0
-                        VortixGlassCard(
-                            onClick = { onSelectGroup(group.id) },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("bulk_dest_group_${group.id}")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(
-                                    imageVector = if (group.isLocked) Icons.Default.Lock else Icons.Default.FolderSpecial,
-                                    contentDescription = null,
-                                    tint = if (group.isLocked) RecordingRose else RatingGold,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = group.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                VortixStatusBadge("$count CH", colors.accentGlow)
-                            }
-                        }
-                    }
-                } else {
-                    Text(
-                        text = if (isMoveMode) "No other custom groups available yet. Create one below." else "No custom groups yet. Create one below.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted
-                    )
-                }
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-
-                if (!showInlineCreate) {
-                    VortixTvButton(
-                        label = "+ Create New Group",
-                        leadingIcon = Icons.Default.CreateNewFolder,
-                        compact = true,
-                        onClick = { showInlineCreate = true },
-                        modifier = Modifier.fillMaxWidth().testTag("bulk_dest_show_create")
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("+ Create New Group", style = MaterialTheme.typography.titleSmall, color = RatingGold)
-                        OutlinedTextField(
-                            value = newGroupName,
-                            onValueChange = { newGroupName = it },
-                            placeholder = { Text(tr("cg_placeholder")) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("bulk_dest_new_group_input")
-                        )
-                        if (providers.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                VortixPillChip(
-                                    label = tr("and_all_playlists"),
-                                    selected = newGroupScopeId == 0L,
-                                    compact = true,
-                                    onClick = { newGroupScopeId = 0L }
-                                )
-                                providers.forEach { p ->
-                                    VortixPillChip(
-                                        label = p.name,
-                                        selected = newGroupScopeId == p.id,
-                                        compact = true,
-                                        onClick = { newGroupScopeId = p.id }
-                                    )
-                                }
-                            }
-                        }
-                        VortixTvButton(
-                            label = "Create & $actionVerb",
-                            leadingIcon = Icons.Default.Add,
-                            primary = true,
-                            compact = true,
-                            enabled = newGroupName.trim().isNotEmpty(),
-                            onClick = { onCreateAndTransfer(newGroupName.trim(), newGroupScopeId) },
-                            modifier = Modifier.fillMaxWidth().testTag("bulk_dest_create_confirm")
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            VortixTvButton(label = tr("btn_cancel"), compact = true, onClick = onDismiss)
-        }
-    )
-}
-
-@kotlin.OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ManageChannelDialog(
-    channel: StreamItemEntity,
-    cleanedTitle: String,
-    existingCustomGroups: List<String>,
-    availableEpgIds: List<String> = emptyList(),
-    onDismiss: () -> Unit,
-    onOpenCatchUpDays: () -> Unit = {},
-    onRenameChannel: (String) -> Unit = {},
-    onSetChannelEpgOffset: (Int) -> Unit = {},
-    onSaveCustomGroup: (String) -> Unit,
-    onSaveCustomEpgId: (String) -> Unit,
-    onSaveCustomLogoUrl: (String) -> Unit,
-    onMoveFavorite: (Boolean) -> Unit,
-    onHideChannel: () -> Unit
-) {
-    val colors = LocalVortixColors.current
-    var customTitleInput by remember(channel.id, channel.customTitle) {
-        mutableStateOf(channel.effectiveTitle())
-    }
-    var channelEpgOffsetMin by remember(channel.id, channel.epgOffsetMinutes) {
-        mutableIntStateOf(channel.epgOffsetMinutes)
-    }
-    var customGroupInput by remember(channel.id) { mutableStateOf(channel.customGroupName) }
-    var customEpgInput by remember(channel.id) { mutableStateOf(channel.customEpgChannelId) }
-    var customLogoInput by remember(channel.id) { mutableStateOf(channel.customLogoUrl) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .widthIn(max = 560.dp)
-            .fillMaxWidth(0.92f),
-        containerColor = colors.glassSurfaceElevated,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(tr("and_manage_channel"), style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                Text(cleanedTitle, style = MaterialTheme.typography.bodySmall, color = colors.accentGlow, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .testTag("manage_channel_dialog")
-            ) {
-                // Quick Catch-Up Days launcher
-                VortixTvButton(
-                    label = if (channel.hasCatchUpSupport()) "Catch-Up Days (7-Day Archive)" else "Browse 7-Day Program Schedule",
-                    leadingIcon = Icons.Rounded.History,
-                    compact = true,
-                    onClick = onOpenCatchUpDays,
-                    modifier = Modifier.fillMaxWidth().testTag("manage_channel_catchup_days")
-                )
-
-                // Inline Rename Channel
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Rename Channel", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = customTitleInput,
-                            onValueChange = { customTitleInput = it },
-                            placeholder = { Text(channel.title) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("manage_channel_rename_input")
-                        )
-                        VortixTvButton(
-                            label = tr("and_save"),
-                            leadingIcon = Icons.Default.Edit,
-                            compact = true,
-                            primary = true,
-                            onClick = { onRenameChannel(customTitleInput.trim()) },
-                            modifier = Modifier.testTag("manage_channel_rename_save")
-                        )
-                    }
-                    if (channel.customTitle.isNotBlank()) {
-                        VortixTvButton(
-                            label = "Reset Name (${channel.title})",
-                            compact = true,
-                            onClick = {
-                                customTitleInput = channel.title
-                                onRenameChannel("")
-                            },
-                            modifier = Modifier.testTag("manage_channel_rename_reset")
-                        )
-                    }
-                }
-
-                // Per-Channel EPG Time Offset (-720..+720m in 30m steps)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Channel EPG Offset", style = MaterialTheme.typography.titleSmall, color = Color.White)
-                        VortixStatusBadge(
-                            text = formatEpgOffsetMinutes(channelEpgOffsetMin),
-                            tint = if (channelEpgOffsetMin == 0) colors.textMuted else colors.accentGlow,
-                            modifier = Modifier.testTag("manage_channel_epg_offset_badge")
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        VortixTvButton(
-                            label = "−30m",
-                            compact = true,
-                            enabled = channelEpgOffsetMin > -720,
-                            onClick = {
-                                val next = (channelEpgOffsetMin - 30).coerceIn(-720, 720)
-                                channelEpgOffsetMin = next
-                                onSetChannelEpgOffset(next)
-                            },
-                            modifier = Modifier.testTag("manage_channel_epg_offset_minus")
-                        )
-                        VortixTvButton(
-                            label = "+30m",
-                            compact = true,
-                            enabled = channelEpgOffsetMin < 720,
-                            onClick = {
-                                val next = (channelEpgOffsetMin + 30).coerceIn(-720, 720)
-                                channelEpgOffsetMin = next
-                                onSetChannelEpgOffset(next)
-                            },
-                            modifier = Modifier.testTag("manage_channel_epg_offset_plus")
-                        )
-                        VortixTvButton(
-                            label = "Reset 0m",
-                            compact = true,
-                            enabled = channelEpgOffsetMin != 0,
-                            onClick = {
-                                channelEpgOffsetMin = 0
-                                onSetChannelEpgOffset(0)
-                            },
-                            modifier = Modifier.testTag("manage_channel_epg_offset_reset")
-                        )
-                    }
-                }
-
-                // Custom Group assignment
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(tr("and_custom_group"), style = MaterialTheme.typography.titleSmall, color = Color.White)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = customGroupInput,
-                            onValueChange = { customGroupInput = it },
-                            placeholder = { Text(tr("and_custom_group_ph")) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("manage_channel_group_input")
-                        )
-                        VortixTvButton(
-                            label = tr("and_save"),
-                            compact = true,
-                            primary = true,
-                            onClick = { onSaveCustomGroup(customGroupInput) },
-                            modifier = Modifier.testTag("manage_channel_group_save")
-                        )
-                    }
-                    if (existingCustomGroups.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            existingCustomGroups.forEach { cg ->
-                                VortixPillChip(
-                                    label = cg,
-                                    selected = customGroupInput == cg,
-                                    compact = true,
-                                    onClick = {
-                                        customGroupInput = cg
-                                        onSaveCustomGroup(cg)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Custom EPG Channel ID Override
-                val matchingEpgIds = remember(customEpgInput, availableEpgIds, cleanedTitle) {
-                    val query = customEpgInput.trim()
-                    when {
-                        query.length >= 2 -> availableEpgIds
-                            .filter { it.contains(query, ignoreCase = true) }
-                            .take(6)
-                        query.isEmpty() -> {
-                            val titleToken = cleanedTitle
-                                .replace(Regex("[^A-Za-z0-9 ]"), " ")
-                                .split(Regex("\\s+"))
-                                .firstOrNull { it.length >= 3 }
-                            if (!titleToken.isNullOrBlank()) {
-                                availableEpgIds
-                                    .filter { it.contains(titleToken, ignoreCase = true) }
-                                    .take(6)
-                            } else {
-                                emptyList()
-                            }
-                        }
-                        else -> emptyList()
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(tr("and_custom_epg_id"), style = MaterialTheme.typography.titleSmall, color = Color.White)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = customEpgInput,
-                            onValueChange = { customEpgInput = it },
-                            placeholder = {
-                                Text(
-                                    if (channel.epgChannelId.isNotBlank()) channel.epgChannelId else tr("and_xmltv_channel_id")
-                                )
-                            },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("manage_channel_epg_input")
-                        )
-                        VortixTvButton(
-                            label = tr("and_apply"),
-                            compact = true,
-                            onClick = { onSaveCustomEpgId(customEpgInput) },
-                            modifier = Modifier.testTag("manage_channel_epg_save")
-                        )
-                    }
-                    if (matchingEpgIds.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.testTag("manage_channel_epg_suggestions")
-                        ) {
-                            matchingEpgIds.forEach { epgId ->
-                                VortixPillChip(
-                                    label = epgId,
-                                    selected = customEpgInput.equals(epgId, ignoreCase = true),
-                                    compact = true,
-                                    onClick = {
-                                        customEpgInput = epgId
-                                        onSaveCustomEpgId(epgId)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Custom Logo URL Override
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(tr("and_custom_logo_url"), style = MaterialTheme.typography.titleSmall, color = Color.White)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = customLogoInput,
-                            onValueChange = { customLogoInput = it },
-                            placeholder = { Text(tr("and_custom_logo_ph")) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("manage_channel_logo_input")
-                        )
-                        VortixTvButton(
-                            label = tr("and_apply"),
-                            compact = true,
-                            onClick = { onSaveCustomLogoUrl(customLogoInput) },
-                            modifier = Modifier.testTag("manage_channel_logo_save")
-                        )
-                    }
-                }
-
-                // Favorite Ordering
-                if (channel.isFavorite) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(tr("and_favorite_position"), style = MaterialTheme.typography.titleSmall, color = Color.White)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VortixTvButton(
-                                label = tr("and_move_up"),
-                                leadingIcon = Icons.Default.ArrowUpward,
-                                compact = true,
-                                onClick = { onMoveFavorite(true) },
-                                modifier = Modifier.testTag("manage_channel_fav_up")
-                            )
-                            VortixTvButton(
-                                label = tr("and_move_down"),
-                                leadingIcon = Icons.Default.ArrowDownward,
-                                compact = true,
-                                onClick = { onMoveFavorite(false) },
-                                modifier = Modifier.testTag("manage_channel_fav_down")
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-
-                VortixTvButton(
-                    label = tr("and_hide_channel_guide"),
-                    leadingIcon = Icons.Default.VisibilityOff,
-                    compact = true,
-                    onClick = onHideChannel,
-                    modifier = Modifier.fillMaxWidth().testTag("manage_channel_hide_button")
-                )
-            }
-        },
-        confirmButton = {
-            VortixTvButton(label = tr("and_done"), compact = true, primary = true, onClick = onDismiss)
-        }
-    )
-}
-
-@kotlin.OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ScheduleDvrDialog(
-    channel: StreamItemEntity,
-    cleanedChannelTitle: String,
-    program: EpgProgramEntity,
-    epgOffsetMs: Long,
-    timeFmt: SimpleDateFormat,
-    onDismiss: () -> Unit,
-    onRemindMe: () -> Unit,
-    onScheduleDvr: () -> Unit,
-    onSeriesLink: () -> Unit = {}
-) {
-    val colors = LocalVortixColors.current
-    val adjStart = program.startTimeMs + epgOffsetMs
-    val adjEnd = program.endTimeMs + epgOffsetMs
-    val durationMin = ((adjEnd - adjStart) / 60_000L).coerceAtLeast(1L)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .widthIn(max = 540.dp)
-            .fillMaxWidth(0.92f),
-        containerColor = colors.glassSurfaceElevated,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = RatingGold)
-                Text(tr("and_upcoming_program"), style = MaterialTheme.typography.headlineSmall, color = Color.White)
-            }
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.testTag("schedule_dvr_dialog")
-            ) {
-                Text(program.title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text(
-                    text = "$cleanedChannelTitle  •  ${timeFmt.format(Date(adjStart))}–${timeFmt.format(Date(adjEnd))} (${tr("and_n_minutes", "n" to durationMin)})",
-                    style = VortixMonoStyle,
-                    color = colors.accentGlow
-                )
-                if (program.description.isNotBlank()) {
-                    Text(
-                        text = program.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(
-                    text = tr("and_upcoming_program_desc"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted
-                )
-            }
-        },
-        confirmButton = {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                VortixTvButton(
-                    label = tr("and_schedule_dvr"),
-                    leadingIcon = Icons.Default.Schedule,
-                    compact = true,
-                    onClick = onScheduleDvr,
-                    modifier = Modifier.testTag("epg_schedule_dvr_button")
-                )
-                VortixTvButton(
-                    label = "Series-Link Auto-Record",
-                    leadingIcon = Icons.Default.Repeat,
-                    compact = true,
-                    onClick = onSeriesLink,
-                    modifier = Modifier.testTag("epg_series_link_button")
-                )
-                VortixTvButton(
-                    label = tr("and_remind_me"),
-                    leadingIcon = Icons.Default.NotificationsActive,
-                    primary = true,
-                    compact = true,
-                    onClick = onRemindMe,
-                    modifier = Modifier.testTag("epg_remind_me_button")
-                )
-            }
-        },
-        dismissButton = {
-            VortixTvButton(label = tr("btn_cancel"), compact = true, onClick = onDismiss)
-        }
-    )
 }

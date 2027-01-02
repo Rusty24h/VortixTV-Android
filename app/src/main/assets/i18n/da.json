@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Forbliv vågen (+15m)",
   "and_sleep_cancel": "Annuller timer",
   "and_sleep_stop_now": "Stop nu",
-  "and_mv_conn_limit": "Udbyderens forbindelsesgrænse er nået"
+  "and_mv_conn_limit": "Udbyderens forbindelsesgrænse er nået",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Udløber ⁨{date}⁩",
+  "settings_connections": "Forbindelser ⁨{n}⁩",
+  "settings_remove_playlist": "Slet denne afspilningsliste?"
 }

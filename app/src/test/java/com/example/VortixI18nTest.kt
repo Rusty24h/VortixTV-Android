@@ -50,7 +50,7 @@ class VortixI18nTest {
             for ((k, enVal) in enBundle) {
                 val localized = bundle[k].orEmpty()
                 assertTrue("Empty translation for ${lang.code}.$k", localized.isNotBlank())
-                if (k.startsWith("and_")) {
+                if (k.startsWith("and_") || k.startsWith("settings_")) {
                     val expectedPh = placeholderRegex.findAll(enVal).map { it.value }.sorted().toList()
                     val actualPh = placeholderRegex.findAll(localized).map { it.value }.sorted().toList()
                     assertEquals("Placeholder mismatch for ${lang.code}.$k", expectedPh, actualPh)
@@ -97,7 +97,7 @@ class VortixI18nTest {
         val enState = VortixI18n.setLanguage("en")
         assertFalse(enState.isRtl)
         assertEquals("Settings", enState.format("settings_title"))
-        assertEquals("Connected Playlists (4)", enState.format("and_connected_playlists_n", "n" to 4))
+        assertEquals("Playlists (4)", enState.format("and_connected_playlists_n", "n" to 4))
 
         // Restore system default so subsequent tests see clean English under JVM default locale
         VortixI18n.setLanguage(VortixI18n.SYSTEM_LANGUAGE_CODE, Locale.US)

@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,10 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -108,7 +103,7 @@ fun VortixAtmosphericCanvas(
 }
 
 private fun focusedForegroundFor(highlight: Color): Color =
-    if (highlight.luminance() > 0.32f) Color.Black else Color.White
+    if (highlight.luminance() > 0.179f) Color.Black else Color.White
 
 @Composable
 fun VortixGlassCard(
@@ -122,11 +117,6 @@ fun VortixGlassCard(
 ) {
     val colors = LocalVortixColors.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (!colors.lowRamMode && isFocused) 1.02f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "tv_focus_scale"
-    )
 
     val borderColor = when {
         isFocused -> colors.focusedBorder
@@ -145,7 +135,7 @@ fun VortixGlassCard(
         Box(
             modifier = modifier
                 .zIndex(if (isFocused) 2f else 0f)
-                .scale(scale)
+
                 .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(shape)
                 .background(bgBrush)
@@ -197,22 +187,17 @@ fun VortixPillChip(
 ) {
     val colors = LocalVortixColors.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (!colors.lowRamMode && isFocused) 1.04f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "pill_focus_scale"
-    )
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(8.dp)
     val focusedFg = focusedForegroundFor(colors.focusedBorder)
     val bgColor = when {
         isFocused -> colors.focusedBorder
-        selected -> colors.accent
-        else -> colors.glassSurface
+        selected -> colors.accent.copy(alpha = 0.22f)
+        else -> colors.glassSurfaceElevated
     }
     val borderColor = when {
         isFocused -> colors.focusedBorder
-        selected -> colors.accentGlow
-        else -> colors.glassBorder
+        selected -> colors.accent.copy(alpha = 0.52f)
+        else -> Color.White.copy(alpha = 0.08f)
     }
     val fgColor = if (isFocused) focusedFg else Color.White
 
@@ -221,7 +206,7 @@ fun VortixPillChip(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
             .zIndex(if (isFocused) 2f else 0f)
-            .scale(scale)
+
             .defaultMinSize(minWidth = 48.dp, minHeight = if (compact) 38.dp else 44.dp)
             .semantics {
                 role = Role.Button
@@ -232,7 +217,7 @@ fun VortixPillChip(
             .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(onClick = onClick)
-            .padding(horizontal = if (compact) 13.dp else 16.dp, vertical = if (compact) 7.dp else 9.dp)
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 8.dp)
     ) {
         if (leadingIcon != null) {
             Icon(
@@ -275,28 +260,24 @@ fun VortixTvButton(
 ) {
     val colors = LocalVortixColors.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (!colors.lowRamMode && isFocused && enabled) 1.04f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "tv_btn_scale"
-    )
     val shape = RoundedCornerShape(10.dp)
     val focusedFg = focusedForegroundFor(colors.focusedBorder)
     val bgColor = when {
         !enabled -> Color.White.copy(alpha = 0.12f)
         isFocused -> colors.focusedBorder
-        primary -> colors.accent
+        primary -> colors.accentGlow
         else -> colors.glassSurfaceElevated
     }
     val fgColor = when {
         !enabled -> Color.White.copy(alpha = 0.4f)
         isFocused -> focusedFg
+        primary -> focusedForegroundFor(colors.accentGlow)
         else -> Color.White
     }
     val borderColor = when {
         isFocused -> colors.focusedBorder
-        primary -> colors.accentGlow.copy(alpha = 0.7f)
-        else -> Color.White.copy(alpha = 0.24f)
+        primary -> Color.Transparent
+        else -> Color.White.copy(alpha = 0.08f)
     }
 
     Row(
@@ -304,7 +285,7 @@ fun VortixTvButton(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         modifier = modifier
             .zIndex(if (isFocused) 2f else 0f)
-            .scale(scale)
+
             .defaultMinSize(minWidth = 48.dp, minHeight = if (compact) 40.dp else 44.dp)
             .semantics { role = Role.Button }
             .clip(shape)
@@ -312,7 +293,7 @@ fun VortixTvButton(
             .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 8.dp else 10.dp)
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 8.dp else 12.dp)
     ) {
         if (leadingIcon != null) {
             Icon(
@@ -325,7 +306,7 @@ fun VortixTvButton(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = if (primary || isFocused) FontWeight.Bold else FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             ),
             color = fgColor,
             maxLines = 1,
@@ -347,11 +328,6 @@ fun VortixTvIconButton(
 ) {
     val colors = LocalVortixColors.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (!colors.lowRamMode && isFocused) 1.08f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "tv_icon_btn_scale"
-    )
     val focusedFg = focusedForegroundFor(colors.focusedBorder)
     val bgColor = when {
         isFocused -> colors.focusedBorder
@@ -362,14 +338,14 @@ fun VortixTvIconButton(
     val borderColor = when {
         isFocused -> colors.focusedBorder
         selected -> colors.accentGlow
-        else -> Color.White.copy(alpha = 0.16f)
+        else -> Color.Transparent
     }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .zIndex(if (isFocused) 2f else 0f)
-            .scale(scale)
+
             .size(size)
             .semantics { role = Role.Button }
             .clip(CircleShape)
@@ -404,10 +380,6 @@ fun formatRatingBadge(raw: String): String {
     }
 }
 
-private val ChannelLogoBackgroundBrush = Brush.radialGradient(
-    colors = listOf(Color(0xFF232D40), Color(0xFF0E1420))
-)
-
 @Composable
 fun VortixChannelLogoBox(
     logoUrl: String,
@@ -421,7 +393,7 @@ fun VortixChannelLogoBox(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.background(ChannelLogoBackgroundBrush)
+        modifier = modifier.background(colors.glassSurfaceElevated)
     ) {
         if (logoUrl.isNotBlank() && !loadFailed) {
             if (compact) {
@@ -539,14 +511,13 @@ fun VortixStatusBadge(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = tint.copy(alpha = 0.18f),
+        color = Color.White.copy(alpha = 0.07f),
         shape = RoundedCornerShape(4.dp),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
         Text(
             text = text,
-            style = VortixMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
             color = tint,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             maxLines = 1
@@ -570,7 +541,7 @@ fun VortixDrmBadge(scheme: DrmScheme, modifier: Modifier = Modifier) {
 fun VortixLiveDotBadge(isRecording: Boolean = false, modifier: Modifier = Modifier) {
     val tint = if (isRecording) RecordingRose else LiveRed
     Surface(
-        color = tint,
+        color = if (isRecording) tint else Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(4.dp),
         modifier = modifier
     ) {
@@ -581,13 +552,13 @@ fun VortixLiveDotBadge(isRecording: Boolean = false, modifier: Modifier = Modifi
         ) {
             Box(
                 modifier = Modifier
-                    .size(5.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(if (isRecording) Color.White else tint)
             )
             Text(
                 text = if (isRecording) "REC" else tr("osd_live"),
-                style = VortixMonoStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
                 color = Color.White,
                 maxLines = 1
             )

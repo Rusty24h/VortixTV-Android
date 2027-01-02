@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Wach bleiben (+15 Min.)",
   "and_sleep_cancel": "Timer abbrechen",
   "and_sleep_stop_now": "Jetzt stoppen",
-  "and_mv_conn_limit": "Verbindungslimit des Anbieters erreicht"
+  "and_mv_conn_limit": "Verbindungslimit des Anbieters erreicht",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Gültig bis ⁨{date}⁩",
+  "settings_connections": "Verbindungen ⁨{n}⁩",
+  "settings_remove_playlist": "Diese Wiedergabeliste löschen?"
 }

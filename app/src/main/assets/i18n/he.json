@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "הישאר ער (+15 דק׳)",
   "and_sleep_cancel": "בטל טיימר",
   "and_sleep_stop_now": "עצור עכשיו",
-  "and_mv_conn_limit": "הגעת למגבלת החיבורים של הספק"
+  "and_mv_conn_limit": "הגעת למגבלת החיבורים של הספק",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "תוקף עד ⁨{date}⁩",
+  "settings_connections": "חיבורים ⁨{n}⁩",
+  "settings_remove_playlist": "למחוק את רשימת ההשמעה הזו?"
 }

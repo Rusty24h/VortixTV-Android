@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Bly wakker (+15m)",
   "and_sleep_cancel": "Kanselleer tydhouer",
   "and_sleep_stop_now": "Stop nou",
-  "and_mv_conn_limit": "Verskaffer se verbindingslimiet bereik"
+  "and_mv_conn_limit": "Verskaffer se verbindingslimiet bereik",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Verval ⁨{date}⁩",
+  "settings_connections": "Verbindings ⁨{n}⁩",
+  "settings_remove_playlist": "Verwyder hierdie snitlys?"
 }

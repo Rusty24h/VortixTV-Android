@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Остани укључен (+15 мин)",
   "and_sleep_cancel": "Откажи тајмер",
   "and_sleep_stop_now": "Заустави одмах",
-  "and_mv_conn_limit": "Достигнуто је ограничење веза провајдера"
+  "and_mv_conn_limit": "Достигнуто је ограничење веза провајдера",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Истиче ⁨{date}⁩",
+  "settings_connections": "Везе ⁨{n}⁩",
+  "settings_remove_playlist": "Избрисати ову листу за репродукцију?"
 }

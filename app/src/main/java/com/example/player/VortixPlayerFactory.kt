@@ -80,14 +80,15 @@ object VortixPlayerFactory {
         audioSyncProcessor: AudioSyncOffsetProcessor? = null,
         timeshiftBackBufferMinutes: Int = 0,
         handleAudioFocus: Boolean = true,
-        audioPassthroughEnabled: Boolean = false
+        audioPassthroughEnabled: Boolean = false,
+        live: Boolean = false
     ): ExoPlayer {
         val backBufferMs = (timeshiftBackBufferMinutes.coerceIn(0, 30) * 60_000)
         val loadControlBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 bufferProfile.minBufferMs,
                 bufferProfile.maxBufferMs,
-                bufferProfile.bufferForPlaybackMs,
+                PlaybackRecovery.startBufferMs(bufferProfile, live),
                 bufferProfile.bufferForRebufferMs
             )
         if (backBufferMs > 0) {

@@ -1,0 +1,19 @@
+# Application startup and the first remote action on Home
+Lcom/example/VortixApplication;
+Lcom/example/MainActivity;
+Lcom/example/di/AppContainer;
+Lcom/example/ui/viewmodel/VortixViewModel;
+HSPLcom/example/VortixApplication;->onCreate()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/di/AppContainer;-><init>(Landroid/content/Context;)V
+HSPLcom/example/MainActivityKt;->VortixTVRoot(**)**
+HSPLcom/example/ui/screens/HomeAndSourceScreensKt;->HomeScreen(**)**
+HSPLcom/example/ui/screens/HomeLibraryKt;->CinemaArtwork(**)**
+HSPLcom/example/ui/screens/HomeLibraryKt;->SignalArtwork(**)**
+HSPLcom/example/ui/components/GlassComponentsKt;->VortixTvButton(**)**
+HSPLcom/example/ui/components/GlassComponentsKt;->VortixGlassCard(**)**
+# Opening the guide and tuning a live stream
+HPLcom/example/ui/screens/LiveEpgScreenKt;->LiveEpgScreen(**)**
+HPLcom/example/ui/screens/PlayerOverlayScreenKt;->FullscreenPlayerScreen(**)**
+HPLcom/example/ui/viewmodel/VortixViewModel;->playStream(**)**
+HPLcom/example/player/VortixPlayerFactory;->prepareStream(**)**

@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "視聴を続ける (+15分)",
   "and_sleep_cancel": "タイマーをキャンセル",
   "and_sleep_stop_now": "今すぐ停止",
-  "and_mv_conn_limit": "プロバイダーの同時接続上限に達しました"
+  "and_mv_conn_limit": "プロバイダーの同時接続上限に達しました",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "有効期限 ⁨{date}⁩",
+  "settings_connections": "接続数 ⁨{n}⁩",
+  "settings_remove_playlist": "このプレイリストを削除しますか？"
 }

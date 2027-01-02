@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "Kekal Aktif (+15m)",
   "and_sleep_cancel": "Batal Pemasa",
   "and_sleep_stop_now": "Hentikan Sekarang",
-  "and_mv_conn_limit": "Had Sambungan Pembekal Dicapai"
+  "and_mv_conn_limit": "Had Sambungan Pembekal Dicapai",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "Tamat tempoh ⁨{date}⁩",
+  "settings_connections": "Sambungan ⁨{n}⁩",
+  "settings_remove_playlist": "Padam senarai main ini?"
 }

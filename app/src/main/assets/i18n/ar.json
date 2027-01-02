@@ -1223,5 +1223,9 @@
   "and_sleep_stay_awake": "البقاء قيد التشغيل (+15 د)",
   "and_sleep_cancel": "إلغاء المؤقت",
   "and_sleep_stop_now": "إيقاف الآن",
-  "and_mv_conn_limit": "تم الوصول إلى حد اتصالات المزود"
+  "and_mv_conn_limit": "تم الوصول إلى حد اتصالات المزود",
+  "settings_services": "Trakt & TMDB",
+  "settings_expires": "تاريخ الانتهاء ⁨{date}⁩",
+  "settings_connections": "الاتصالات ⁨{n}⁩",
+  "settings_remove_playlist": "هل تريد حذف قائمة التشغيل هذه؟"
 }
